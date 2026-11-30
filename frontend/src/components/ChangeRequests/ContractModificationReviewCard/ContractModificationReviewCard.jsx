@@ -60,35 +60,14 @@ function ContractModificationReviewCard({ request }) {
                 <h2 className="margin-0 font-sans-sm">Contract Modification</h2>
             </div>
 
-            {/* Row 1, Cols 2-5: Agreement name */}
+            {/* Row 1, Cols 2-6: Agreement name */}
             <dl
                 className="font-12px margin-0 display-flex flex-column"
-                style={{ gridColumn: "2 / 6", gap: "0.5rem" }}
+                style={{ gridColumn: "2 / 7", gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Agreement</dt>
                 <dd className="margin-0">{agreementName}</dd>
             </dl>
-
-            {/* Row 1, Col 6: Review Agreement link */}
-            <div
-                className="grid-col-6 display-flex flex-justify-end flex-align-start"
-                style={{ gap: "0.5rem" }}
-            >
-                <button
-                    type="button"
-                    onClick={handleViewClick}
-                    className="usa-button--unstyled text-primary font-12px cursor-pointer"
-                    data-cy="review-agreement-button"
-                    aria-label={`Review agreement ${agreementName}`}
-                >
-                    Review Agreement
-                    <FontAwesomeIcon
-                        icon={faEye}
-                        size="3x"
-                        className="height-2 width-2 margin-left-1"
-                    />
-                </button>
-            </div>
 
             {/* Modification Type */}
             <dl
@@ -108,9 +87,9 @@ function ContractModificationReviewCard({ request }) {
                 <dd className="margin-0">{requestorName || "Unknown"}</dd>
             </dl>
 
-            {/* Footer: request date */}
+            {/* Footer Row: Date and Review Agreement link */}
             <footer
-                className="font-12px display-flex flex-align-center"
+                className="font-12px display-flex flex-justify flex-align-center"
                 style={{ gridColumn: "1 / 7" }}
             >
                 <div className="text-base-dark display-flex flex-align-center">
@@ -121,6 +100,20 @@ function ContractModificationReviewCard({ request }) {
                     />
                     {formatDateToMonthDayYear(request.created_on)}
                 </div>
+                <button
+                    type="button"
+                    onClick={handleViewClick}
+                    className="usa-button--unstyled text-primary font-12px cursor-pointer"
+                    data-cy="review-agreement-button"
+                    aria-label={`Review agreement ${agreementName}`}
+                >
+                    Review Agreement
+                    <FontAwesomeIcon
+                        icon={faEye}
+                        size="3x"
+                        className="height-2 width-2 margin-left-1"
+                    />
+                </button>
             </footer>
         </div>
     );
