@@ -6,6 +6,7 @@ import { useNavigate } from "react-router-dom";
 import { formatDateToMonthDayYear } from "../../../helpers/utils";
 import { useGetAgreementName } from "../../../hooks/lookup.hooks";
 import useGetUserFullNameFromId from "../../../hooks/user.hooks";
+import Tag from "../../UI/Tag";
 
 const MOD_TYPE_LABEL = {
     MODIFIED_LOE: "Modified LOE",
@@ -75,7 +76,12 @@ function ContractModificationReviewCard({ request }) {
                 style={{ gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Modification Type</dt>
-                <dd className="margin-0">{MOD_TYPE_LABEL[request.modification_type] ?? request.modification_type}</dd>
+                <dd className="margin-0">
+                    <Tag
+                        tagStyle="primaryDarkTextLightBackground"
+                        text={MOD_TYPE_LABEL[request.modification_type] ?? request.modification_type}
+                    />
+                </dd>
             </dl>
 
             {/* Requested by */}
