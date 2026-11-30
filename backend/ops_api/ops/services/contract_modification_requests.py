@@ -171,8 +171,15 @@ class ContractModificationRequestService:
             raise ValidationError({"action": "Must be APPROVE or DECLINE."})
         try:
             # Lock the request so two concurrent reviews can't both pass the IN_REVIEW check.
+            # Eager-load edits/budget_line_items (as get_for_agreement/get_pending_for_user
+            # already do) so the post-commit dump below doesn't lazy-load each collection with
+            # its own extra query once the commit expires this instance.
             request = self.db_session.scalars(
                 select(ContractModificationRequest)
+                .options(
+                    selectinload(ContractModificationRequest.edits),
+                    selectinload(ContractModificationRequest.budget_line_items),
+                )
                 .where(ContractModificationRequest.id == request_id)
                 .with_for_update()
                 .execution_options(populate_existing=True)
