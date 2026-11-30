@@ -178,8 +178,11 @@ const ContractModificationEditCard = ({ edit }) => {
                             value={edit.budget_line_item_id}
                             className="margin-0"
                         />
+                        {/* "Amount", not "Total": edit.amount is the budget line's gross amount, with no
+                            fee data available here (see ExecuteBudgetLineModCard) -- labeling it "Total"
+                            would misrepresent it as amount+fees. */}
                         <TermTag
-                            label="Total"
+                            label="Amount"
                             value={renderField("amount", "amount", edit.amount)}
                             className="margin-0"
                         />
@@ -279,13 +282,30 @@ const ContractModificationEditCard = ({ edit }) => {
                 </>
             )}
             {edit.in_review && (
-                <Tag
-                    tagStyle="lightTextRedBackground"
-                    // Inline nowrap: Tag's own inline whiteSpace would override a class.
-                    style={{ gridColumn: "-2 / -1", justifySelf: "end", whiteSpace: "nowrap" }}
-                    text="In Review"
-                    dataCy="contract-modification-edit-in-review"
-                />
+                // Mirrors TermTag's own dt/dd structure (font-12px label, dd pushed down by
+                // margin-top-105) so this tag lines up with the other columns' value row, not
+                // their label row -- align-items: start on the grid otherwise aligns it with the
+                // "Change To"/"From"/"To" labels above the [Status]/[Planned]/[Executing] tags.
+                <dl
+                    className="font-12px margin-0"
+                    style={{ gridColumn: "-2 / -1", justifySelf: "end" }}
+                >
+                    <dt
+                        className="text-base-dark"
+                        aria-hidden="true"
+                    >
+                        &nbsp;
+                    </dt>
+                    <dd className="margin-left-0 margin-top-105">
+                        <Tag
+                            tagStyle="lightTextRedBackground"
+                            // Inline nowrap: Tag's own inline whiteSpace would override a class.
+                            style={{ whiteSpace: "nowrap" }}
+                            text="In Review"
+                            dataCy="contract-modification-edit-in-review"
+                        />
+                    </dd>
+                </dl>
             )}
         </div>
     );

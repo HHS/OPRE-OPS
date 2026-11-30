@@ -117,6 +117,14 @@ describe("Start a Contract Modification", () => {
         cy.contains("h2", "Contract Modification In Review").should("be.visible");
         cy.get('[data-cy="start-modification-btn"]').should("be.disabled");
 
+        // The selected budget line is also listed as an execute card -- who submitted it and the
+        // Planned -> Executing status change -- marked In Review (OPS-1008).
+        cy.get('[data-cy="contract-modification-edit-card"]')
+            .should("contain", String(budgetLineId))
+            .and("contain", "Planned")
+            .and("contain", "Executing");
+        cy.get('[data-cy="contract-modification-edit-in-review"]').should("be.visible");
+
         // At 200% zoom on a 1280px screen (640 CSS px) the edit cards must still fit, and the From/To
         // values must stay on one line rather than being squeezed under the In Review tag.
         cy.viewport(640, 800);

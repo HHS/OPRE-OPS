@@ -87,3 +87,27 @@ describe("ContractModificationEditCard — De-obligation (OPS-6489)", () => {
         expect(screen.getByText("$100,000.00")).toBeInTheDocument(); // Total De-obligated to Date (as of before this approval)
     });
 });
+
+describe("ContractModificationEditCard — execute selection (Planned -> Executing, OPS-1008)", () => {
+    it("labels the dollar field Amount, not Total, since no fee data is available here", () => {
+        render(
+            <ContractModificationEditCard
+                edit={{
+                    id: "execute-15003",
+                    budget_line_item_id: 15003,
+                    amount: 1000000.0,
+                    field: "status",
+                    old_value: "PLANNED",
+                    new_value: "EXECUTING",
+                    requested_by: { full_name: "Basic User" },
+                    requested_on: "2026-11-18T12:00:00Z"
+                }}
+            />
+        );
+
+        expect(screen.getByText("Amount")).toBeInTheDocument();
+        expect(screen.queryByText("Total")).not.toBeInTheDocument();
+        expect(screen.getByText("$1,000,000.00")).toBeInTheDocument();
+        expect(screen.queryByText("Modification Type")).not.toBeInTheDocument();
+    });
+});
