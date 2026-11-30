@@ -215,14 +215,22 @@ const useServicesComponents = (
         );
         const hardDeletedCount = budgetLinesToDelete.length - pendingApproval.length;
 
-        let message;
-        if (pendingApproval.length > 0) {
-            // Short on purpose: this is a timed toast, and the line's own status tag already
-            // shows "In Review" once the page reflects it -- no need to restate that detail here.
+        // Short on purpose: this is a timed toast, and the line's own status tag already shows
+        // "In Review" once the page reflects it -- no need to restate that detail here.
+        const pendingApprovalClause = () => {
             const plural = pendingApproval.length > 1;
-            message = `${selectedServicesComponent.display_title} has been deleted; ${
-                plural ? `${pendingApproval.length} budget lines' deletions are` : "1 budget line's deletion is"
-            } pending Division Director approval.`;
+            return plural
+                ? `${pendingApproval.length} budget lines' deletions are pending Division Director approval`
+                : "1 budget line's deletion is pending Division Director approval";
+        };
+
+        let message;
+        if (hardDeletedCount > 0 && pendingApproval.length > 0) {
+            // Mixed choice (e.g. a Draft + Planned pair chosen together): name both outcomes
+            // so the hard-deleted line doesn't silently drop out of the toast.
+            message = `${selectedServicesComponent.display_title} has been deleted, along with ${hardDeletedCount} budget line${hardDeletedCount > 1 ? "s" : ""}; ${pendingApprovalClause()}.`;
+        } else if (pendingApproval.length > 0) {
+            message = `${selectedServicesComponent.display_title} has been deleted; ${pendingApprovalClause()}.`;
         } else {
             const budgetLinesNote = hardDeletedCount > 0 ? " and its budget lines" : "";
             message = `${selectedServicesComponent.display_title}${budgetLinesNote} ${hardDeletedCount > 0 ? "have" : "has"} been successfully deleted.`;

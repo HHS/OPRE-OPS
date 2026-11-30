@@ -22,7 +22,8 @@ export default {
         heading: { control: "text" },
         description: { control: "text" },
         actionButtonText: { control: "text" },
-        secondaryButtonText: { control: "text" }
+        secondaryButtonText: { control: "text" },
+        tertiaryButtonText: { control: "text" }
     }
 };
 
@@ -64,5 +65,19 @@ export const CustomButtonText = {
         secondaryButtonText: "Not Yet",
         setShowModal: fn(),
         handleConfirm: fn()
+    }
+};
+
+export const ThreeWayChoice = {
+    args: {
+        heading: "Delete Optional Period 3's Draft and Planned budget lines too?",
+        description:
+            "This Services Component has Draft and/or Planned budget lines. Choose whether to delete them along with it, or keep them unassigned.",
+        actionButtonText: "Delete",
+        tertiaryButtonText: "Keep",
+        secondaryButtonText: "Cancel",
+        setShowModal: fn(),
+        handleConfirm: fn(),
+        handleTertiary: fn()
     }
 };
