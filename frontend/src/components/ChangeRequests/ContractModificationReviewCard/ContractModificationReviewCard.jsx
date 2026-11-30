@@ -54,14 +54,17 @@ function ContractModificationReviewCard({ request }) {
             }}
         >
             {/* Row 1, Col 1: Heading -- wraps over two lines in its narrow column, per Figma */}
-            <div className="grid-col-1">
+            <div
+                className="grid-col-1"
+                style={{ gridColumn: "1 / 2", gridRow: "1" }}
+            >
                 <h2 className="margin-0 font-sans-sm">Contract Modifications</h2>
             </div>
 
             {/* Row 1, Cols 2-6: Agreement name */}
             <dl
                 className="font-12px margin-0 display-flex flex-column"
-                style={{ gridColumn: "2 / 7", gap: "0.5rem" }}
+                style={{ gridColumn: "2 / 7", gridRow: "1", gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Agreement</dt>
                 <dd className="margin-0 text-bold">{agreementName}</dd>
@@ -70,7 +73,7 @@ function ContractModificationReviewCard({ request }) {
             {/* Row 2, Col 1: Requested by -- sits under the heading, not Modification Type */}
             <dl
                 className="font-12px margin-0 display-flex flex-column"
-                style={{ gap: "0.5rem" }}
+                style={{ gridColumn: "1 / 2", gridRow: "2", gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Requested by</dt>
                 <dd className="margin-0">{requestorName || "Unknown"}</dd>
@@ -79,7 +82,7 @@ function ContractModificationReviewCard({ request }) {
             {/* Row 2, Cols 2-6: Modification Type -- sits under Agreement */}
             <dl
                 className="font-12px margin-0 display-flex flex-column"
-                style={{ gridColumn: "2 / 7", gap: "0.5rem" }}
+                style={{ gridColumn: "2 / 7", gridRow: "2", gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Modification Type</dt>
                 <dd className="margin-0">
@@ -93,7 +96,7 @@ function ContractModificationReviewCard({ request }) {
             {/* Footer Row: Date and Review Agreement link */}
             <footer
                 className="font-12px display-flex flex-justify flex-align-center"
-                style={{ gridColumn: "1 / 7" }}
+                style={{ gridColumn: "1 / 7", gridRow: "3" }}
             >
                 <div className="text-base-dark display-flex flex-align-center">
                     <FontAwesomeIcon
