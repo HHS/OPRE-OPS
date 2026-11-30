@@ -4,12 +4,15 @@ from typing import Type
 
 from flask import Response, current_app, request
 from flask_jwt_extended import get_current_user
+from sqlalchemy import select
 
 from models import (
     PROJECT_OFFICER_EDIT_FIELD,
     Agreement,
+    BudgetLineItem,
     ContractModificationRequest,
     ContractModificationRequestStatus,
+    ModificationEditType,
     OpsEventType,
     ServicesComponentChangeRequest,
 )
@@ -41,6 +44,20 @@ def _project_officer_change(edits: list[dict]) -> dict | None:
         if edit["field"] == PROJECT_OFFICER_EDIT_FIELD:
             return {"old": edit["old_value"], "new": edit["new_value"]}
     return None
+
+
+def _prime_de_obligation_budget_lines(session, edits: list) -> None:
+    """Warms the session identity map with every DE_OBLIGATION edit's budget line in one query
+    (OPS-6489), so ContractModificationEditSchema's per-edit ``Session.get()`` calls -- there's no
+    FK/relationship to eager-load, by design -- hit the identity map instead of issuing one query
+    per edit when the caller then dumps these edits."""
+    bli_ids = {
+        edit.budget_line_item_id
+        for edit in edits
+        if edit.modification_type == ModificationEditType.DE_OBLIGATION and edit.budget_line_item_id is not None
+    }
+    if bli_ids:
+        session.scalars(select(BudgetLineItem).where(BudgetLineItem.id.in_(bli_ids))).all()
 
 
 def _de_obligations_applied(edits: list[dict]) -> list[dict]:
@@ -86,6 +103,7 @@ class AgreementContractModificationEditsAPI(BaseItemAPI):
         """
         edits = ContractModificationEditService(current_app.db_session).get_pending_for_agreement(id)
         in_review_ids = ContractModificationRequestService(current_app.db_session).get_in_review_edit_ids(id)
+        _prime_de_obligation_budget_lines(current_app.db_session, edits)
         data = ContractModificationEditSchema(many=True).dump(edits)
         for edit in data:
             edit["in_review"] = edit["id"] in in_review_ids
@@ -110,6 +128,7 @@ class AgreementContractModificationsAPI(BaseItemAPI):
         """
         service = ContractModificationRequestService(current_app.db_session)
         requests = service.get_for_agreement(id)
+        _prime_de_obligation_budget_lines(current_app.db_session, [edit for r in requests for edit in r.edits])
         data = ContractModificationRequestSchema(many=True).dump(requests)
         user = get_current_user()
         for dumped, mod_request in zip(data, requests):
@@ -141,6 +160,7 @@ class AgreementContractModificationsAPI(BaseItemAPI):
                 requestor_notes=payload["requestor_notes"],
             )
 
+            _prime_de_obligation_budget_lines(current_app.db_session, mod_request.edits)
             data = ContractModificationRequestSchema().dump(mod_request)
             meta.metadata.update(
                 {
@@ -174,6 +194,7 @@ class ContractModificationRequestsPendingReviewAPI(BaseListAPI):
         """
         service = ContractModificationRequestService(current_app.db_session)
         requests = service.get_pending_for_user(get_current_user())
+        _prime_de_obligation_budget_lines(current_app.db_session, [edit for r in requests for edit in r.edits])
         data = ContractModificationRequestSchema(many=True).dump(requests)
         for dumped, mod_request in zip(data, requests):
             dumped["can_review"] = True
@@ -210,6 +231,7 @@ class ContractModificationRequestItemAPI(BaseItemAPI):
             service = ContractModificationRequestService(current_app.db_session)
             mod_request = service.review(id, payload["action"], payload["reviewer_notes"])
 
+            _prime_de_obligation_budget_lines(current_app.db_session, mod_request.edits)
             data = ContractModificationRequestSchema().dump(mod_request)
             meta.metadata.update(
                 {

@@ -235,9 +235,12 @@ class ContractModificationRequestService:
         de_obligation_edits = [
             edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
         ]
+        # One query for every de-obligation edit's budget line, shared by validate and apply
+        # below instead of each fetching it separately.
+        de_obligation_budget_lines = self._budget_lines_for_edits(de_obligation_edits)
         # Validated here, before anything is written, so a stale de-obligation (OPS-6489) leaves
         # the request pending exactly like a stale budget line does above.
-        self._validate_de_obligation_edits(de_obligation_edits)
+        self._validate_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
 
         agreement_mod = AgreementMod(agreement_id=request.agreement_id, mod_type=mod_type(request))
         self.db_session.add(agreement_mod)
@@ -246,7 +249,7 @@ class ContractModificationRequestService:
         self._edit_service.attach_pending_edits_to_mod(
             request.agreement_id, agreement_mod.id, [edit.id for edit in request.edits]
         )
-        self._apply_de_obligation_edits(de_obligation_edits)
+        self._apply_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
         # Set directly: the BLI update and change request paths reject Executing on an Awarded
         # agreement (validate_no_execution_status_change_on_awarded), because this approval is
         # the only way to get there.
@@ -265,12 +268,11 @@ class ContractModificationRequestService:
         budget_line_items = self.db_session.scalars(select(BudgetLineItem).where(BudgetLineItem.id.in_(bli_ids))).all()
         return {bli.id: bli for bli in budget_line_items}
 
-    def _validate_de_obligation_edits(self, de_obligation_edits: list) -> None:
+    def _validate_de_obligation_edits(self, de_obligation_edits: list, budget_lines_by_id: dict) -> None:
         """Re-validate each pending de-obligation's budget line is still Obligated and the
         requested amount still fits its current (possibly already-reduced) amount -- the line may
         have changed since the request was sent, the same risk already checked for executable
         budget lines above."""
-        budget_lines_by_id = self._budget_lines_for_edits(de_obligation_edits)
         errors = []
         for edit in de_obligation_edits:
             bli = budget_lines_by_id.get(edit.budget_line_item_id)
@@ -284,12 +286,11 @@ class ContractModificationRequestService:
         if errors:
             raise ValidationError({"budget_line_item_ids": errors})
 
-    def _apply_de_obligation_edits(self, de_obligation_edits: list) -> None:
+    def _apply_de_obligation_edits(self, de_obligation_edits: list, budget_lines_by_id: dict) -> None:
         """Reduce each line's obligated amount by its approved de-obligation (OPS-6489). The line
         stays Obligated even at $0 (AC6). ``original_obligated_amount`` is set once -- the first
         time a line is de-obligated -- so it and the cumulative total de-obligated to date stay
         correct and viewable across any later, repeat de-obligation of the same line."""
-        budget_lines_by_id = self._budget_lines_for_edits(de_obligation_edits)
         for edit in de_obligation_edits:
             bli = budget_lines_by_id[edit.budget_line_item_id]
             if bli.original_obligated_amount is None:
