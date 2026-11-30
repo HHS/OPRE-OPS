@@ -115,13 +115,16 @@ describe("StartModification", () => {
         expect(screen.getByText("123456789")).toBeInTheDocument();
     });
 
-    it("shows a selected budget line's fee-inclusive total, not its pre-fee amount", () => {
+    it("shows a selected budget line's gross amount, not its fee-inclusive total (OPS-1008)", () => {
+        // Fee-exclusive, matching what the Award & Modifications tab's execute card shows post-submission
+        // for the same line (its ContractModificationBudgetLineSummarySchema carries no fee data) -- the
+        // wizard preview must agree, or the figure would change between here and the request being in review.
         renderPage({
             selectedBudgetLines: [{ id: 15003, amount: 1000000.0, total: 1048000.0, date_needed: "2026-10-01" }]
         });
 
-        expect(screen.getByText("$1,048,000.00")).toBeInTheDocument();
-        expect(screen.queryByText("$1,000,000.00")).not.toBeInTheDocument();
+        expect(screen.getByText("$1,000,000.00")).toBeInTheDocument();
+        expect(screen.queryByText("$1,048,000.00")).not.toBeInTheDocument();
     });
 
     it("shows the empty-state message, not a table, for a services component with no budget lines", () => {

@@ -9,7 +9,8 @@ import ContractModificationRequestReviewCard from "./ContractModificationRequest
 const mockReview = vi.fn();
 
 vi.mock("../../../api/opsAPI", () => ({
-    useReviewContractModificationMutation: vi.fn()
+    useReviewContractModificationMutation: vi.fn(),
+    useGetUserByIdQuery: vi.fn(() => ({ data: undefined, isSuccess: false }))
 }));
 
 vi.mock("../../../hooks/lookup.hooks", () => ({

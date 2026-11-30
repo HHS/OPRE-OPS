@@ -16,6 +16,10 @@ vi.mock("../../../hooks/lookup.hooks", () => ({
     useGetAgreementName: () => "Agreement Name B"
 }));
 
+vi.mock("../../../hooks/user.hooks", () => ({
+    useGetUserDisplayNameFromId: (id) => (id ? `Requester-${id}` : "")
+}));
+
 vi.mock("../../../hooks/use-alert.hooks", () => ({
     __esModule: true,
     default: () => ({ setAlert: mockSetAlert })
@@ -62,11 +66,13 @@ describe("ContractModificationRequestReviewCard", () => {
         vi.clearAllMocks();
     });
 
-    it("renders the submitter's notes, bundled edits, and selected budget lines with their amount/CAN/FY", () => {
+    it("renders the submitter's notes, bundled edits, and selected budget lines as execute cards (OPS-1008)", () => {
         useReviewContractModificationMutation.mockReturnValue([mockReview, { isLoading: false }]);
 
         renderCard({
             requestor_notes: "Please review by Friday",
+            created_by: 520,
+            created_on: "2026-11-24T10:00:00",
             edits: [AMOUNT_EDIT],
             budget_line_item_ids: [123459],
             budget_line_items: [BUDGET_LINE_SUMMARY]
@@ -74,13 +80,13 @@ describe("ContractModificationRequestReviewCard", () => {
 
         expect(screen.getByText("Please review by Friday")).toBeInTheDocument();
         expect(screen.getByText("123458")).toBeInTheDocument(); // the bundled edit's BL ID
-        // The budget line to execute, now shown with enough detail to actually review it
-        // (OPS-1008 follow-up: previously only the bare id rendered).
+        // The budget line to execute, rendered the same way as the Award & Modifications tab:
+        // who submitted the request, the BL ID/Total, and the Planned -> Executing status change.
         expect(screen.getByText("123459")).toBeInTheDocument();
-        expect(screen.getByText("Research support")).toBeInTheDocument();
-        expect(screen.getByText("G994426")).toBeInTheDocument();
+        expect(screen.getByText("Requester-520")).toBeInTheDocument();
         expect(screen.getByText("$250,000.00")).toBeInTheDocument();
-        expect(screen.getByText("2044")).toBeInTheDocument();
+        expect(screen.getByText("Planned")).toBeInTheDocument();
+        expect(screen.getByText("Executing")).toBeInTheDocument();
     });
 
     it("approves: confirming the modal calls the mutation with APPROVE and the typed notes, and alerts success", async () => {

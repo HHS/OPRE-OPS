@@ -3,16 +3,21 @@ import {
     useGetAgreementContractModificationEditsByIdQuery,
     useGetAgreementContractModificationsByIdQuery
 } from "../../../api/opsAPI";
-import { useCanEditByRole } from "../../../hooks/user.hooks";
+import { useCanEditByRole, useGetUserDisplayNameFromId } from "../../../hooks/user.hooks";
 import DisabledButtonWithTooltip from "../../UI/Button/DisabledButtonWithTooltip";
 import ContractModificationEditCard from "./ContractModificationEditCard";
+import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
 
 /**
  * "Contract Modifications" section of the Award & Modifications tab. Lists the edits made in
  * OPS since the agreement was awarded that still require a contract modification to update the
- * actual contract: approved Modified LOE edits (OPS-3072), and COR changes recorded on save as
- * pending Admin Changes (OPS-3153). Starts the modification (#3268).
- * Edits stay listed, marked In Review, until the Division Director approves the modification.
+ * actual contract: approved Modified LOE edits (OPS-3072), COR changes recorded on save as
+ * pending Admin Changes (OPS-3153), and -- while a modification is in review -- the Planned
+ * budget lines it would execute as-is (OPS-1008), rendered via `ExecuteBudgetLineModCard`, the
+ * same card the Start Modification wizard previews before submission, just with the request's
+ * actual submitter and submission date instead of the current viewer. Starts the modification (#3268).
+ * Edits stay listed, marked In Review, until the Division Director approves the modification, for
+ * every viewer regardless of role; approving or declining is #3331's job, not shown here.
  * The submitter's Approved/Declined outcome alert lives at the agreement level
  * (`ContractModificationApprovalAlert`, #6546) so it's visible regardless of which tab is active,
  * not just here.
@@ -38,28 +43,43 @@ const ContractModificationEdits = ({ agreementId, isAgreementEditable = false })
         refetchOnMountOrArgChange: true
     });
     const canEditByRole = useCanEditByRole();
+    const inReviewRequest = modificationRequests.find((request) => request.status === "IN_REVIEW");
+    // Unlike the wizard's own preview (current user, nothing submitted yet), "Requested by" here
+    // is whoever actually submitted this modification.
+    const requestedByName = useGetUserDisplayNameFromId(inReviewRequest?.created_by);
 
     if (isLoading) {
         return null;
     }
 
-    const inReviewRequest = modificationRequests.find((request) => request.status === "IN_REVIEW");
     const isInReview = Boolean(inReviewRequest);
+    const executeCards = (inReviewRequest?.budget_line_items ?? []).map((budgetLineItem) => (
+        <li key={`execute-${budgetLineItem.id}`}>
+            <ExecuteBudgetLineModCard
+                budgetLineId={budgetLineItem.id}
+                amount={budgetLineItem.amount}
+                requestedByName={requestedByName}
+                requestedOn={inReviewRequest.created_on}
+                inReview={true}
+            />
+        </li>
+    ));
 
     let content;
     if (isError) {
         content = <div>Error loading edits that require a contract modification.</div>;
-    } else if (edits?.length) {
+    } else if (edits?.length || executeCards.length) {
         content = (
             <ul
                 className="usa-list--unstyled display-flex flex-column"
                 style={{ gap: "1rem" }}
             >
-                {edits.map((edit) => (
+                {edits?.map((edit) => (
                     <li key={edit.id}>
                         <ContractModificationEditCard edit={edit} />
                     </li>
                 ))}
+                {executeCards}
             </ul>
         );
     }

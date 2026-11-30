@@ -1,11 +1,11 @@
 import * as React from "react";
-import { formatCurrency } from "../../../helpers/currencyFormat.helpers";
 import useContractModificationReview from "../../../hooks/useContractModificationReview.hooks";
+import { useGetUserDisplayNameFromId } from "../../../hooks/user.hooks";
 import SimpleAlert from "../../UI/Alert/SimpleAlert";
 import TextArea from "../../UI/Form/TextArea";
 import ConfirmationModal from "../../UI/Modals/ConfirmationModal";
-import TermTag from "../../ChangeRequests/TermTag";
 import ContractModificationEditCard from "./ContractModificationEditCard";
+import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
 
 /**
  * @typedef {Object} ContractModificationBudgetLineSummary
@@ -24,15 +24,17 @@ import ContractModificationEditCard from "./ContractModificationEditCard";
  * @property {import("./ContractModificationEditCard").ContractModificationEdit[]} edits
  * @property {number[]} budget_line_item_ids
  * @property {ContractModificationBudgetLineSummary[]} budget_line_items
+ * @property {number} [created_by] - Who submitted the request; shown as "Requested by" on its execute cards.
+ * @property {string} [created_on] - When the request was submitted.
  */
 
 /**
  * The Division Director's Approve/Decline card for the agreement's in-review contract
  * modification (#1008), for viewers authorized to review it (`request.can_review`). Not rendered
- * for now: the Award & Modifications tab shows everyone the read-only "In Review" alert until the
- * review UI ships (#3331) — a lo-fi quick-approve version of that review UI now lives on the For
- * Review list instead (`ContractModificationReviewCard`, #6546), sharing this card's approve/
- * decline logic via `useContractModificationReview`.
+ * for now: the Award & Modifications tab shows everyone the read-only "In Review" alert plus the
+ * same `ExecuteBudgetLineModCard`s (OPS-1008 follow-up) until the review UI ships (#3331) — a lo-fi quick-approve
+ * version of that review UI now lives on the For Review list instead (`ContractModificationReviewCard`,
+ * #6546), sharing this card's approve/decline logic via `useContractModificationReview`.
  *
  * @component
  * @param {Object} props
@@ -43,6 +45,7 @@ const ContractModificationRequestReviewCard = ({ request }) => {
     const { showModal, setShowModal, modalProps, handleReview, isSubmitDisabled, submitError } =
         useContractModificationReview(request);
     const [reviewerNotes, setReviewerNotes] = React.useState("");
+    const requestedByName = useGetUserDisplayNameFromId(request.created_by);
 
     return (
         <div
@@ -55,7 +58,7 @@ const ContractModificationRequestReviewCard = ({ request }) => {
                     <strong>Submitter notes:</strong> {request.requestor_notes}
                 </p>
             )}
-            {request.edits.length > 0 && (
+            {(request.edits.length > 0 || request.budget_line_items?.length > 0) && (
                 <ul
                     className="usa-list--unstyled display-flex flex-column"
                     style={{ gap: "1rem" }}
@@ -65,54 +68,18 @@ const ContractModificationRequestReviewCard = ({ request }) => {
                             <ContractModificationEditCard edit={edit} />
                         </li>
                     ))}
+                    {(request.budget_line_items ?? []).map((budgetLineItem) => (
+                        <li key={`execute-${budgetLineItem.id}`}>
+                            <ExecuteBudgetLineModCard
+                                budgetLineId={budgetLineItem.id}
+                                amount={budgetLineItem.amount}
+                                requestedByName={requestedByName}
+                                requestedOn={request.created_on}
+                                inReview={true}
+                            />
+                        </li>
+                    ))}
                 </ul>
-            )}
-            {request.budget_line_items?.length > 0 && (
-                <div className="margin-top-2">
-                    <p className="font-12px text-base-dark margin-0 margin-bottom-1">
-                        <strong>Budget Lines to Execute</strong>
-                    </p>
-                    <ul
-                        className="usa-list--unstyled display-flex flex-column"
-                        style={{ gap: "1rem" }}
-                    >
-                        {request.budget_line_items.map((budgetLineItem) => (
-                            <li key={budgetLineItem.id}>
-                                <div
-                                    className="padding-205 bg-white border-1px border-base-light radius-md display-flex flex-wrap"
-                                    style={{ gap: "1rem" }}
-                                    data-cy="contract-modification-budget-line-summary"
-                                >
-                                    <TermTag
-                                        label="BL ID"
-                                        value={budgetLineItem.id}
-                                        className="margin-0"
-                                    />
-                                    <TermTag
-                                        label="Description"
-                                        value={budgetLineItem.line_description}
-                                        className="margin-0"
-                                    />
-                                    <TermTag
-                                        label="CAN"
-                                        value={budgetLineItem.can_display_name}
-                                        className="margin-0"
-                                    />
-                                    <TermTag
-                                        label="Amount"
-                                        value={formatCurrency(budgetLineItem.amount)}
-                                        className="margin-0"
-                                    />
-                                    <TermTag
-                                        label="FY"
-                                        value={budgetLineItem.fiscal_year}
-                                        className="margin-0"
-                                    />
-                                </div>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
             )}
             <div className="margin-top-2">
                 <TextArea
