@@ -9,8 +9,9 @@ export default {
         docs: {
             description: {
                 component:
-                    "Two-action modal with confirm and cancel buttons. Includes keyboard focus trapping " +
-                    "(Tab wraps around) and Escape to close. Renders inline using USWDS modal markup."
+                    "Two-action modal with confirm and cancel buttons, plus an optional third (tertiary) " +
+                    "button for a 3-way choice. Includes keyboard focus trapping (Tab wraps around) and " +
+                    "Escape to close. Renders inline using USWDS modal markup."
             },
             story: {
                 inline: false,

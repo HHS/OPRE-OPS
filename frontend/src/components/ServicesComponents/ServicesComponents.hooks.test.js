@@ -735,6 +735,35 @@ describe("useServicesComponents", () => {
             );
         });
 
+        it("pluralizes both clauses when multiple lines are hard-deleted and multiple are sent for approval (OPS-3268)", () => {
+            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
+            const draftLineA = { id: 900, status: "DRAFT", services_component_id: 1 };
+            const draftLineB = { id: 901, status: "DRAFT", services_component_id: 1 };
+            const plannedLineA = { id: 902, status: "PLANNED", services_component_id: 1 };
+            const plannedLineB = { id: 903, status: "PLANNED", services_component_id: 1 };
+            const { result } = renderUseServicesComponents(
+                vi.fn(),
+                undefined,
+                [],
+                [draftLineA, draftLineB, plannedLineA, plannedLineB]
+            );
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: expect.stringContaining(
+                        "has been deleted, along with 2 budget lines; 2 budget lines' deletions are pending Division Director approval"
+                    )
+                })
+            );
+        });
+
         it("excludes an in_review (locked) Planned line from the delete-or-keep set, like OBE (OPS-3268)", () => {
             // A locked line can never be hard-deleted via the standalone per-line delete icon
             // either (it's disabled for in_review lines) -- bundling it into this bulk delete
