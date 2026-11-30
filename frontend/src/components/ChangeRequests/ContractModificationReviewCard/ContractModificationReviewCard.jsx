@@ -53,12 +53,9 @@ function ContractModificationReviewCard({ request }) {
                 gap: "1rem"
             }}
         >
-            {/* Row 1, Col 1: Heading */}
-            <div
-                className="grid-col-1"
-                style={{ whiteSpace: "nowrap" }}
-            >
-                <h2 className="margin-0 font-sans-sm">Contract Modification</h2>
+            {/* Row 1, Col 1: Heading -- wraps over two lines in its narrow column, per Figma */}
+            <div className="grid-col-1">
+                <h2 className="margin-0 font-sans-sm">Contract Modifications</h2>
             </div>
 
             {/* Row 1, Cols 2-6: Agreement name */}
@@ -67,13 +64,22 @@ function ContractModificationReviewCard({ request }) {
                 style={{ gridColumn: "2 / 7", gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Agreement</dt>
-                <dd className="margin-0">{agreementName}</dd>
+                <dd className="margin-0 text-bold">{agreementName}</dd>
             </dl>
 
-            {/* Modification Type */}
+            {/* Row 2, Col 1: Requested by -- sits under the heading, not Modification Type */}
             <dl
                 className="font-12px margin-0 display-flex flex-column"
                 style={{ gap: "0.5rem" }}
+            >
+                <dt className="text-base-dark">Requested by</dt>
+                <dd className="margin-0">{requestorName || "Unknown"}</dd>
+            </dl>
+
+            {/* Row 2, Cols 2-6: Modification Type -- sits under Agreement */}
+            <dl
+                className="font-12px margin-0 display-flex flex-column"
+                style={{ gridColumn: "2 / 7", gap: "0.5rem" }}
             >
                 <dt className="text-base-dark">Modification Type</dt>
                 <dd className="margin-0">
@@ -82,15 +88,6 @@ function ContractModificationReviewCard({ request }) {
                         text={MOD_TYPE_LABEL[request.modification_type] ?? request.modification_type}
                     />
                 </dd>
-            </dl>
-
-            {/* Requested by */}
-            <dl
-                className="font-12px margin-0 display-flex flex-column"
-                style={{ gap: "0.5rem" }}
-            >
-                <dt className="text-base-dark">Requested by</dt>
-                <dd className="margin-0">{requestorName || "Unknown"}</dd>
             </dl>
 
             {/* Footer Row: Date and Review Agreement link */}

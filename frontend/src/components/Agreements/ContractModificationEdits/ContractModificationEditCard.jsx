@@ -202,16 +202,25 @@ const ContractModificationEditCard = ({ edit }) => {
                 </>
             ) : isDeObligation ? (
                 <>
-                    <TermTag
-                        label="BL ID"
-                        value={edit.budget_line_item_id}
-                        className="margin-0"
-                    />
-                    <TermTag
-                        label="Original Amount"
-                        value={formatCurrency(edit.budget_line_original_obligated_amount ?? edit.old_value)}
-                        className="margin-0"
-                    />
+                    {/* BL ID and Original Amount render together as one flex group, like
+                        isExecuteSelection's BL ID/Total pair -- this branch has one more field
+                        than the card's 6 content tracks (the 7th is reserved for In Review), and
+                        fr-based tracks can't shrink a short BL ID without fighting the others. */}
+                    <div
+                        className="display-flex"
+                        style={{ gap: "1.5rem" }}
+                    >
+                        <TermTag
+                            label="BL ID"
+                            value={edit.budget_line_item_id}
+                            className="margin-0"
+                        />
+                        <TermTag
+                            label="Original Amount"
+                            value={formatCurrency(edit.budget_line_original_obligated_amount ?? edit.old_value)}
+                            className="margin-0"
+                        />
+                    </div>
                     <TermTag
                         label="Requested De-obligation"
                         value={formatCurrency(edit.new_value)}

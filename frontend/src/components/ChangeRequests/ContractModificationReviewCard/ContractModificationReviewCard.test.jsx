@@ -44,7 +44,7 @@ describe("ContractModificationReviewCard", () => {
         (modificationType, label) => {
             renderCard({ modification_type: modificationType });
 
-            expect(screen.getByText("Contract Modification")).toBeInTheDocument();
+            expect(screen.getByText("Contract Modifications")).toBeInTheDocument();
             expect(screen.getByText("Agreement Name B")).toBeInTheDocument();
             expect(screen.getByText(label)).toBeInTheDocument();
             expect(screen.getByText("Sheila Celentano")).toBeInTheDocument();
