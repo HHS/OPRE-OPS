@@ -215,11 +215,17 @@ const useServicesComponents = (
         );
         const hardDeletedCount = budgetLinesToDelete.length - pendingApproval.length;
 
-        const budgetLinesNote = hardDeletedCount > 0 ? " and its budget lines" : "";
-        let message = `${selectedServicesComponent.display_title}${budgetLinesNote} ${hardDeletedCount > 0 ? "have" : "has"} been successfully deleted.`;
+        let message;
         if (pendingApproval.length > 0) {
+            // Short on purpose: this is a timed toast, and the line's own status tag already
+            // shows "In Review" once the page reflects it -- no need to restate that detail here.
             const plural = pendingApproval.length > 1;
-            message += ` The deletion of ${plural ? `${pendingApproval.length} budget lines` : "1 budget line"} has been queued and will be sent to your Division Director for approval when you save, and ${plural ? "they are" : "it is"} unassigned from any Services Component in the meantime.`;
+            message = `${selectedServicesComponent.display_title} has been deleted; ${
+                plural ? `${pendingApproval.length} budget lines' deletions are` : "1 budget line's deletion is"
+            } pending Division Director approval.`;
+        } else {
+            const budgetLinesNote = hardDeletedCount > 0 ? " and its budget lines" : "";
+            message = `${selectedServicesComponent.display_title}${budgetLinesNote} ${hardDeletedCount > 0 ? "have" : "has"} been successfully deleted.`;
         }
         message += ` When you're done editing, click ${continueBtnText} below.`;
 

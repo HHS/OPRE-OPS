@@ -663,9 +663,7 @@ describe("useServicesComponents", () => {
 
             expect(setAlertMock).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    message: expect.stringContaining(
-                        "The deletion of 1 budget line has been queued and will be sent to your Division Director for approval when you save"
-                    )
+                    message: expect.stringContaining("1 budget line's deletion is pending Division Director approval")
                 })
             );
             expect(setAlertMock).toHaveBeenCalledWith(
