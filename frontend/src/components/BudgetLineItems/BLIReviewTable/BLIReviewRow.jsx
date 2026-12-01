@@ -252,9 +252,9 @@ const BLIReviewRow = ({
         const amountDisplay = amount != null ? formatCurrency(getNetAmount(budgetLine)) : NO_DATA;
         // Use explicit null check — 0 is a valid amount and must not be flagged as missing.
         const amountErrorClasses = rowInReviewMode && amount == null ? "table-item-error" : "";
-        const amountHighlightClasses = highlightedField === "amount" ? "border-bottom-2px border-primary" : "";
+        const amountHighlightClasses = highlightedField === "amount" ? "contract-modification-highlight" : "";
         const amountClasses = `${showCellErrors ? amountErrorClasses : ""} ${amountHighlightClasses}`.trim();
-        const statusHighlightClasses = highlightedField === "status" ? "border-bottom-2px border-primary" : "";
+        const statusHighlightClasses = highlightedField === "status" ? "contract-modification-highlight" : "";
 
         const feeValue = feeTotal || 0;
         const totalWithFees = budgetLineTotalPlusFees || 0;

@@ -475,9 +475,8 @@ describe("BLIReviewRow", () => {
 
             const highlightedCell = screen
                 .getAllByRole("cell")
-                .find((cell) => cell.className.includes("border-bottom-2px"));
+                .find((cell) => cell.className.includes("contract-modification-highlight"));
             expect(highlightedCell).toHaveTextContent("$1,000,000.00");
-            expect(highlightedCell.className).toContain("border-primary");
             expect(screen.getByText("(Updated by this modification)")).toBeInTheDocument();
         });
 
@@ -486,9 +485,8 @@ describe("BLIReviewRow", () => {
 
             const highlightedCell = screen
                 .getAllByRole("cell")
-                .find((cell) => cell.className.includes("border-bottom-2px"));
+                .find((cell) => cell.className.includes("contract-modification-highlight"));
             expect(highlightedCell).toHaveTextContent("Draft");
-            expect(highlightedCell.className).toContain("border-primary");
             expect(screen.getByText("(Updated by this modification)")).toBeInTheDocument();
         });
 
