@@ -267,16 +267,35 @@ const useServicesComponents = (
         // (e.g. parent "2" and sub-component "2-A" both have number 2), so matching on number
         // alone would treat a sub-component's lines as belonging to its parent (or vice versa)
         // and wrongly include/exclude them from the delete set below (OPS-3268, caught in human
-        // review). The id fallback only applies once the SC itself has a persisted id: an unsaved
-        // new SC's id is undefined, and so is an unassigned local budget line's
-        // services_component_id, so without this guard the two would incorrectly match each
-        // other and the line would look like it belongs to the new SC.
+        // review).
         const selectedScGroupingLabel = getServiceComponentGroupingLabel(selectedServicesComponent);
-        const isOnSelectedSc = (budgetLine) =>
-            budgetLine.serviceComponentGroupingLabel != null
-                ? budgetLine.serviceComponentGroupingLabel === selectedScGroupingLabel
-                : selectedServicesComponent.id != null &&
-                  budgetLine.services_component_id === selectedServicesComponent.id;
+        const isOnSelectedSc = (budgetLine) => {
+            if (budgetLine.serviceComponentGroupingLabel != null) {
+                return budgetLine.serviceComponentGroupingLabel === selectedScGroupingLabel;
+            }
+            // The id fallback only applies once the SC itself has a persisted id: an unsaved new
+            // SC's id is undefined, and so is an unassigned local budget line's
+            // services_component_id, so without this guard the two would incorrectly match each
+            // other and the line would look like it belongs to the new SC.
+            if (budgetLine.services_component_id != null) {
+                return (
+                    selectedServicesComponent.id != null &&
+                    budgetLine.services_component_id === selectedServicesComponent.id
+                );
+            }
+            // A brand-new, not-yet-saved line (buildNewBudgetLineItem) has neither a grouping
+            // label nor a persisted id -- only services_component_number (OPS-3268, caught by
+            // Copilot after the sub-component fix above). The SC dropdown never offers a
+            // sub-component as a target (AllServicesComponentSelect.jsx filters them out), so a
+            // brand-new line can only ever be assigned to a parent SC; comparing its bare number
+            // against the selected SC's own grouping label still correctly matches a parent
+            // (whose label is just its number) and correctly excludes a sub-component (whose
+            // label carries a suffix no brand-new line could have been given).
+            return (
+                budgetLine.services_component_number != null &&
+                String(budgetLine.services_component_number) === selectedScGroupingLabel
+            );
+        };
         // Every budget line on this SC, not just non-draft ones (OPS-3268 UX feedback item): an
         // empty SC deletes with no prompt, and Draft/Planned lines get their own delete-or-keep
         // choice. Computed up front so both proactive blocks below (Executing/Obligated, and
@@ -302,7 +321,7 @@ const useServicesComponents = (
         }
 
         // A line locked by a submitted, undecided Modified-LOE contract-modification request
-        // (_meta.isDeletable false; a separate lock from in_review, OPS-3072) blocks the WHOLE
+        // (_meta.inReviewModification; a separate lock from in_review, OPS-3072) blocks the WHOLE
         // SC's deletion server-side (ServicesComponentService._check_not_in_review_modification),
         // regardless of which lines the user chooses to hard-delete vs. keep -- even just
         // unassigning it still requires deleting the SC itself, which the backend rejects outright
@@ -310,8 +329,14 @@ const useServicesComponents = (
         // on its own: the Draft line's DELETE would still commit on Save while the SC's own DELETE
         // then 400s, deleting a budget line without ever deleting the SC the user asked for. Block
         // proactively here instead, the same as Executing/Obligated above.
+        //
+        // Deliberately narrower than _meta.isDeletable === false (used below for the per-line
+        // delete-set exclusion): isDeletable is also false for an OBE line or a plain in_review
+        // line, neither of which blocks the SC's own deletion server-side -- they're already
+        // correctly kept/unassigned with no further action needed. Using the broader flag here
+        // would wrongly block deleting an otherwise-unlocked SC (OPS-3268, caught by Copilot).
         const hasLockedBudgetLines = allMatchedBudgetLines.some(
-            (budgetLine) => budgetLine._meta?.isDeletable === false
+            (budgetLine) => budgetLine._meta?.inReviewModification === true
         );
         if (hasLockedBudgetLines) {
             setAlert({

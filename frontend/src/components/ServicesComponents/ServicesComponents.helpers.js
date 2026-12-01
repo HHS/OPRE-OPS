@@ -101,8 +101,10 @@ export const getServicesComponentChangeMessages = (changeRequests) =>
  */
 export function hasObligatedBudgetLines(servicesComponent, allBudgetLines = []) {
     // Match a line by its SC's grouping label when it has one -- a bare number isn't enough,
-    // since a legacy sub-component shares its parent's number (OPS-3268). Mirrors
-    // ServicesComponents.hooks.js's isOnSelectedSc.
+    // since a legacy sub-component shares its parent's number (OPS-3268). Only 2 branches, unlike
+    // isOnSelectedSc's 3: OBLIGATED is reachable only via persisted data (buildNewBudgetLineItem
+    // always sets DRAFT), and a persisted line always has a grouping label, so there's no
+    // brand-new-unsaved-line case here to fall back for. Revisit if that ever changes.
     const scGroupingLabel = getServiceComponentGroupingLabel(servicesComponent);
     const isOnSc = (budgetLine) =>
         budgetLine.serviceComponentGroupingLabel != null

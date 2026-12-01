@@ -871,6 +871,59 @@ describe("useServicesComponents", () => {
             );
         });
 
+        it("does not block the whole SC for an OBE line that merely has _meta.isDeletable false, only for inReviewModification (OPS-3268)", () => {
+            // _meta.isDeletable is also false for an OBE line (and for a plain in_review line) --
+            // neither blocks the SC's own deletion server-side, since both are already correctly
+            // kept/unassigned with no further action needed. Only inReviewModification does.
+            // Using the broader isDeletable flag here would wrongly block an otherwise-unlocked
+            // SC (caught by Copilot after the locked-line fix above).
+            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
+            const draftLine = { id: 900, status: "DRAFT", services_component_id: 1 };
+            const obeLine = {
+                id: 901,
+                status: "PLANNED",
+                is_obe: true,
+                services_component_id: 1,
+                _meta: { isDeletable: false }
+            };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [draftLine, obeLine]);
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+
+            expect(result.current.showModal).toBe(true);
+            expect(setAlertMock).not.toHaveBeenCalled();
+        });
+
+        it("matches a brand-new, not-yet-saved line to its parent SC even though it has no grouping label or id yet (OPS-3268)", () => {
+            // buildNewBudgetLineItem stamps only services_component_number on a brand-new line --
+            // no serviceComponentGroupingLabel and no services_component_id (that's only added
+            // post-save). The grouping-label-first match (added for the sub-component fix above)
+            // must still fall back to matching this kind of line by its bare number, or it's
+            // silently excluded from the delete set and left attached to the deleted SC's number
+            // (caught by Copilot after the sub-component fix above).
+            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
+            const newUnsavedDraftLine = { id: "temp-id-abc123", status: "DRAFT", services_component_number: 1 };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [newUnsavedDraftLine]);
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+
+            expect(result.current.showModal).toBe(true);
+            expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
+
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "DELETE_BUDGET_LINE_ITEM",
+                payload: newUnsavedDraftLine
+            });
+        });
+
         it("falls through to the generic delete confirmation when the SC's only lines are OBE", () => {
             useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
             const obeLine = { id: 900, status: "PLANNED", is_obe: true, services_component_id: 1 };
