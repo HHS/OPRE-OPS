@@ -60,7 +60,7 @@ export const ApproveModApproval = () => {
     if (!request || !hasPermission) {
         return (
             <App
-                breadCrumbName="Mod Approval"
+                breadCrumbName="Modification Approval"
                 breadCrumbParent={agreementCrumb(agreement)}
             >
                 <SimpleAlert
@@ -79,11 +79,11 @@ export const ApproveModApproval = () => {
 
     return (
         <App
-            breadCrumbName="Mod Approval"
+            breadCrumbName="Modification Approval"
             breadCrumbParent={agreementCrumb(agreement)}
         >
             <PageHeader
-                title="Mod Approval"
+                title="Modification Approval"
                 subTitle={getAgreementDisplayName(agreement)}
             />
 

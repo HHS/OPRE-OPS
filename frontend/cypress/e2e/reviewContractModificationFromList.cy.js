@@ -110,7 +110,7 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         cy.get("@modCard").find('[data-cy="review-agreement-button"]').click();
 
         cy.url().should("match", new RegExp(`/agreements/${AGREEMENT_ID}/review-modification$`));
-        cy.contains("h1", "Mod Approval").should("be.visible");
+        cy.contains("h1", "Modification Approval").should("be.visible");
         cy.get('[data-cy="approve-mod-approval-btn"]').click();
         cy.get(".usa-modal__content").should("exist");
         cy.get(".usa-modal__content").contains("This will start the procurement process for budget lines selected to change status from Planned to Executing.");

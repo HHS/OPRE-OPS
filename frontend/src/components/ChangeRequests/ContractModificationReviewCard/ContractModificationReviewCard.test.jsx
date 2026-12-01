@@ -59,13 +59,13 @@ describe("ContractModificationReviewCard", () => {
         expect(screen.queryByRole("button", { name: "Decline" })).not.toBeInTheDocument();
     });
 
-    it("navigates to the Mod Approval page for this agreement when clicked", async () => {
+    it("navigates to the Modification Approval page for this agreement when clicked", async () => {
         const router = createMemoryRouter(
             [
                 { path: "/", element: <ContractModificationReviewCard request={baseRequest} /> },
                 {
                     path: "/agreements/:id/review-modification",
-                    element: <div data-testid="mod-approval-page">Mod Approval</div>
+                    element: <div data-testid="mod-approval-page">Modification Approval</div>
                 }
             ],
             { initialEntries: ["/"] }

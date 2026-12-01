@@ -165,7 +165,7 @@ describe("ApproveModApproval", () => {
         renderComponent();
 
         expect(screen.getByTestId("page-header")).toBeInTheDocument();
-        expect(screen.getByText("Mod Approval")).toBeInTheDocument();
+        expect(screen.getByText("Modification Approval")).toBeInTheDocument();
         expect(screen.getByText("Agreement 001")).toBeInTheDocument();
         expect(screen.getByTestId("edit-card-100")).toBeInTheDocument();
         expect(screen.getByTestId("agreement-meta-accordion")).toBeInTheDocument();
