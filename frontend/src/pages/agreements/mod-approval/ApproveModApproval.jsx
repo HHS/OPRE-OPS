@@ -179,6 +179,15 @@ export const ApproveModApproval = () => {
                 totalGrantNumbers={totalGrantNumbers}
                 executingTotal={executingTotal}
                 highlightedFieldByBudgetLineId={highlightedFieldByBudgetLineId}
+                // The default copy names a Requisition Request from the Budget Team, which only
+                // applies when this modification is actually executing budget lines -- not for a
+                // pure de-obligation (or Admin/COR-only) request, whose budget_line_items is
+                // always empty (mirrors approveConfirmationHeading's same branch).
+                executingTotalInstructions={
+                    request?.budget_line_items?.length
+                        ? undefined
+                        : "Review the total of all budget lines in Executing Status."
+                }
             />
 
             {/* CAN Impact */}

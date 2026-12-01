@@ -38,7 +38,12 @@ vi.mock("../../../components/Agreements/AgreementCANReviewAccordion", () => ({
 }));
 
 vi.mock("../../../components/BudgetLineItems/ReviewExecutingTotalAccordion/ReviewExecutingTotalAccordion", () => ({
-    default: () => <div data-testid="review-executing-total-accordion">Review Executing Total</div>
+    default: (/** @type {{ instructions?: string }} */ { instructions }) => (
+        <div data-testid="review-executing-total-accordion">
+            Review Executing Total
+            {instructions && <p>{instructions}</p>}
+        </div>
+    )
 }));
 
 vi.mock("../../../components/Agreements/ContractModificationEdits/ContractModificationEditCard", () => ({
@@ -170,6 +175,27 @@ describe("ApproveModApproval", () => {
         expect(screen.getByTestId("edit-card-100")).toBeInTheDocument();
         expect(screen.getByTestId("agreement-meta-accordion")).toBeInTheDocument();
         expect(screen.getByTestId("agreement-can-review-accordion")).toBeInTheDocument();
+    });
+
+    it("overrides the Executing Total copy when the request has no budget lines to execute (a pure de-obligation/Admin-only mod)", () => {
+        renderComponent({ ...mockHookData, request: { ...baseRequest, budget_line_items: [] } });
+
+        expect(screen.getByTestId("review-executing-total-accordion")).toHaveTextContent(
+            "Review the total of all budget lines in Executing Status."
+        );
+        expect(screen.queryByText(/Requisition Request from the Budget Team/)).not.toBeInTheDocument();
+    });
+
+    it("leaves the default Executing Total copy alone when the request does have budget lines to execute", () => {
+        renderComponent({
+            ...mockHookData,
+            request: { ...baseRequest, budget_line_items: [{ id: 200, amount: 1000 }] }
+        });
+
+        // No override passed through -- ReviewExecutingTotalAccordion's own default applies.
+        expect(screen.getByTestId("review-executing-total-accordion")).not.toHaveTextContent(
+            "Review the total of all budget lines in Executing Status."
+        );
     });
 
     it("should show access denied when the user cannot review", () => {
