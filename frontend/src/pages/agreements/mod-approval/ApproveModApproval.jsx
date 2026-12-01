@@ -143,14 +143,16 @@ export const ApproveModApproval = () => {
                 showCLINColumn={showCLINColumn}
                 clinReadOnly={true}
                 highlightedFieldByBudgetLineId={highlightedFieldByBudgetLineId}
-                // The default copy names a Requisition Request from the Budget Team, which only
-                // applies when this modification is actually executing budget lines -- not for a
-                // pure de-obligation (or Admin/COR-only) request, whose budget_line_items is
-                // always empty (mirrors approveConfirmationHeading's same branch).
+                // executingTotal (see the hook) is this request's own selected-to-execute lines,
+                // not every Executing-status line on the agreement -- unlike the award/pre-award
+                // approval pages, which show the latter. The shared accordion's default copy
+                // describes that agreement-wide total, so it's always overridden here to describe
+                // what this page actually totals; a pure de-obligation (or Admin/COR-only)
+                // request has nothing to execute, so budget_line_items is always empty then.
                 executingTotalInstructions={
                     request?.budget_line_items?.length
-                        ? undefined
-                        : "Review the total of all budget lines in Executing Status."
+                        ? "Review the total of the budget lines this modification will move from Planned to Executing. This will be the amount of the Requisition Request from the Budget Team."
+                        : "This modification does not move any budget lines from Planned to Executing."
                 }
             />
 

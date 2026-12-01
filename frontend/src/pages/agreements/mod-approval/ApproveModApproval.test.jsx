@@ -177,24 +177,28 @@ describe("ApproveModApproval", () => {
         expect(screen.getByTestId("agreement-can-review-accordion")).toBeInTheDocument();
     });
 
-    it("overrides the Executing Total copy when the request has no budget lines to execute (a pure de-obligation/Admin-only mod)", () => {
+    it("describes there being nothing to execute when the request has no budget lines to execute (a pure de-obligation/Admin-only mod)", () => {
         renderComponent({ ...mockHookData, request: { ...baseRequest, budget_line_items: [] } });
 
         expect(screen.getByTestId("review-executing-total-accordion")).toHaveTextContent(
-            "Review the total of all budget lines in Executing Status."
+            "This modification does not move any budget lines from Planned to Executing."
         );
         expect(screen.queryByText(/Requisition Request from the Budget Team/)).not.toBeInTheDocument();
     });
 
-    it("leaves the default Executing Total copy alone when the request does have budget lines to execute", () => {
+    it("describes the request's own executing total, not the agreement-wide default, when it does have budget lines to execute", () => {
         renderComponent({
             ...mockHookData,
             request: { ...baseRequest, budget_line_items: [{ id: 200, amount: 1000 }] }
         });
 
-        // No override passed through -- ReviewExecutingTotalAccordion's own default applies.
-        expect(screen.getByTestId("review-executing-total-accordion")).not.toHaveTextContent(
-            "Review the total of all budget lines in Executing Status."
+        // The shared accordion's own default describes the agreement's entire Executing-status
+        // total, which isn't what executingTotal here actually is -- always overridden.
+        expect(screen.getByTestId("review-executing-total-accordion")).toHaveTextContent(
+            "Review the total of the budget lines this modification will move from Planned to Executing."
+        );
+        expect(screen.getByTestId("review-executing-total-accordion")).toHaveTextContent(
+            "Requisition Request from the Budget Team"
         );
     });
 
