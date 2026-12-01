@@ -103,7 +103,7 @@ describe("getContractModificationEditTerms", () => {
         ]);
     });
 
-    it("groups an execute selection's BL ID and Total, with no Modification Type", () => {
+    it("groups an execute selection's BL ID and Amount, with no Modification Type", () => {
         const edit = {
             budget_line_item_id: 16076,
             field: "status",
@@ -116,7 +116,7 @@ describe("getContractModificationEditTerms", () => {
         expect(terms.find((term) => term.label === "Modification Type")).toBeUndefined();
         expect(terms.filter((term) => term.group === "budget-line").map((term) => term.label)).toEqual([
             "BL ID",
-            "Total"
+            "Amount"
         ]);
     });
 });

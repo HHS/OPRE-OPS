@@ -70,7 +70,9 @@ export const getContractModificationEditTerms = (edit, { oldCan, newCan } = {}) 
     } else if (isExecuteSelection(edit)) {
         terms = [
             { label: "BL ID", value: edit.budget_line_item_id, group: "budget-line" },
-            { label: "Total", value: renderField("amount", "amount", edit.amount), group: "budget-line" },
+            // "Amount", not "Total": edit.amount is the budget line's gross amount, with no fee data
+            // available here (see ExecuteBudgetLineModCard) -- "Total" would read as amount+fees.
+            { label: "Amount", value: renderField("amount", "amount", edit.amount), group: "budget-line" },
             { label: "Change To", value: changeToLabel },
             ...statusTerms()
         ];

@@ -156,7 +156,12 @@ class ServicesComponentService:
         if not self._sc_associated_with_agreement(obj_id):
             raise AuthorizationError("User not authorized to update Services Component with this Agreement")
 
-        services_component = self.db_session.get(ServicesComponent, obj_id)
+        # Locked and re-read, so two saves to the same SC run one after the other: each then reads
+        # the pending period edits (and the SC's current dates) after the other has committed. A
+        # save that merged into a pending edit the other had just removed would otherwise fail.
+        services_component = self.db_session.get(
+            ServicesComponent, obj_id, with_for_update=True, populate_existing=True
+        )
         if not services_component:
             raise ResourceNotFoundError("ServicesComponent", obj_id)
 
@@ -178,7 +183,9 @@ class ServicesComponentService:
                 edit_service.record_services_component_edit(
                     services_component, field, old_value, new_value, get_current_user().id
                 )
-            self.db_session.merge(updated_service_component)
+            # Return the merged (persistent) instance: the transient one has only the fields in the
+            # request, and no session for the response's computed fields.
+            updated_service_component = self.db_session.merge(updated_service_component)
             if commit:
                 self.db_session.commit()
             else:
@@ -258,8 +265,7 @@ class ServicesComponentService:
         number, Optional flag or sub-component, and return its period-of-performance changes as
         ``{field: (old, new)}`` to record as Modified LOE edits (OPS-3268). For a superuser, return
         only the changes to a field that already has a pending edit (so that edit stays current).
-        Empty otherwise. A period change is rejected for every user while the SC's edits are in
-        review."""
+        Empty otherwise. Any change is rejected for every user while the SC's edits are in review."""
 
         def changed(field):
             return field in updated_fields and updated_fields[field] != getattr(services_component, field)
@@ -269,11 +275,11 @@ class ServicesComponentService:
             for field in SERVICES_COMPONENT_TRACKED_FIELDS
             if changed(field)
         }
-        # Locked for every user, superusers too, like the other in-review locks: the edits are
-        # what the Division Director is reviewing.
-        if tracked_changes and ContractModificationEditService(
-            self.db_session
-        ).services_component_in_review_modification(services_component.id):
+        # The whole SC is locked for every user, superusers too, like the other in-review locks
+        # (and as the UI shows it): its edits are what the Division Director is reviewing.
+        if ContractModificationEditService(self.db_session).services_component_in_review_modification(
+            services_component.id
+        ):
             raise ValidationError({"services_component": [SC_IN_REVIEW_MODIFICATION_MESSAGE]})
 
         if not sc_requires_approval_gate(services_component.agreement):
