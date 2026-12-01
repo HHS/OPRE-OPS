@@ -15,12 +15,14 @@ from models import (
 )
 from ops_api.ops.services.budget_line_items import BudgetLineItemService
 from ops_api.ops.utils.budget_line_items_helpers import (
+    PreAwardLock,
     compute_bli_editable,
     compute_bli_is_deletable,
     convert_BLI_status_name_to_pretty_string,
     create_budget_line_item_instance,
     get_bli_locked_message,
     get_division_for_budget_line_item,
+    get_pre_award_lock,
     is_post_pre_award_locked,
     is_pre_award_in_review,
     update_data,
@@ -541,6 +543,78 @@ def test_get_bli_locked_message_post_pre_award_locked():
         get_bli_locked_message(bli, in_review=False, is_super=True)
         == "This budget line can't be edited after Pre-Award Approval has been completed."
     )
+
+
+# ---------------------------------------------------------------------------
+# Two ACTIVE trackers (OPS-6513): a contract mod's tracker can start while the initial award's is
+# still ACTIVE (award approved, step 6 not yet completed). The locks must not depend on which one
+# the relationship happens to load first.
+# ---------------------------------------------------------------------------
+
+
+def _awarded_initial_tracker():
+    """The initial award's tracker after award approval, with step 6 not yet completed."""
+    return _FakeTracker(
+        ProcurementTrackerStatus.ACTIVE,
+        6,
+        steps=[
+            _FakeStep(
+                ProcurementTrackerStepType.PRE_AWARD,
+                approval_requested=True,
+                approval_status="APPROVED",
+                requisition_approved_by=42,
+            ),
+            _FakeStep(ProcurementTrackerStepType.AWARD, award_approval_status="APPROVED"),
+        ],
+    )
+
+
+@pytest.mark.parametrize("initial_first", [True, False])
+def test_mod_pre_award_in_review_locks_with_the_initial_tracker_still_active(initial_first):
+    mod_tracker = _FakeTracker(
+        ProcurementTrackerStatus.ACTIVE,
+        5,
+        steps=[_FakeStep(ProcurementTrackerStepType.PRE_AWARD, approval_requested=True, approval_status="PENDING")],
+    )
+    trackers = [_awarded_initial_tracker(), mod_tracker]
+    agreement = _FakeAgreement(trackers if initial_first else trackers[::-1])
+
+    assert is_pre_award_in_review(agreement) is True
+    assert get_pre_award_lock(agreement) == PreAwardLock.IN_REVIEW
+    assert (
+        compute_bli_editable(
+            _FakeBLI(BudgetLineItemStatus.PLANNED, agreement=agreement), in_review=False, is_super=False
+        )
+        is False
+    )
+
+
+@pytest.mark.parametrize("initial_first", [True, False])
+def test_mod_post_pre_award_lock_holds_with_the_initial_tracker_still_active(initial_first):
+    mod_tracker = _FakeTracker(
+        ProcurementTrackerStatus.ACTIVE,
+        6,
+        steps=[
+            _FakeStep(
+                ProcurementTrackerStepType.PRE_AWARD,
+                approval_requested=True,
+                approval_status="APPROVED",
+                requisition_approved_by=42,
+            ),
+            _FakeStep(ProcurementTrackerStepType.AWARD),
+        ],
+    )
+    trackers = [_awarded_initial_tracker(), mod_tracker]
+    agreement = _FakeAgreement(trackers if initial_first else trackers[::-1])
+
+    assert is_post_pre_award_locked(agreement) is True
+    assert get_pre_award_lock(agreement) == PreAwardLock.POST_APPROVAL
+
+
+def test_an_awarded_initial_tracker_alone_does_not_lock():
+    agreement = _FakeAgreement([_awarded_initial_tracker()])
+
+    assert get_pre_award_lock(agreement) is None
 
 
 # ---------------------------------------------------------------------------
