@@ -18841,7 +18841,7 @@
       agreement_id: 524,
       amount: 10000.0,
       status: "DRAFT",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 64,
       on_hold: false,
@@ -18859,7 +18859,7 @@
       agreement_id: 524,
       amount: 20000.0,
       status: "PLANNED",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 65,
       on_hold: false,
@@ -18877,7 +18877,7 @@
       agreement_id: 524,
       amount: 15000.0,
       status: "DRAFT",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 66,
       on_hold: false,
@@ -18895,7 +18895,7 @@
       agreement_id: 524,
       amount: 25000.0,
       status: "PLANNED",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 66,
       on_hold: false,
@@ -18913,7 +18913,7 @@
       agreement_id: 524,
       amount: 12000.0,
       status: "DRAFT",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 67,
       on_hold: false,
@@ -18931,7 +18931,7 @@
       agreement_id: 524,
       amount: 22000.0,
       status: "PLANNED",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 67,
       on_hold: false,
@@ -18940,7 +18940,11 @@
     },
     {
       // SC6 (Draft + Planned + OBE), OBE line -- must always survive unassigned, whichever
-      // button is picked for the Draft/Planned lines above.
+      // button is picked for the Draft/Planned lines above. Dated outside FY2044/2045
+      // deliberately: budget_line_items_test.py's fiscal-year tests count DB rows directly and
+      // compare against the API, which excludes OBE lines by default -- adding an OBE line to a
+      // fiscal year those tests hardcode (2043/2044) or the project test hardcodes (2045) would
+      // break their exact-count assertions, so this one lands in an untested year instead.
       id: 90007,
       budget_line_item_type: "CONTRACT",
       line_description: "SC6 OBE line",
@@ -18951,7 +18955,7 @@
       amount: 18000.0,
       status: "PLANNED",
       is_obe: true,
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2046-01-15T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 67,
       on_hold: false,
@@ -18959,7 +18963,8 @@
       closed: false,
     },
     {
-      // SC7 (OBE only, no Draft/Planned) -- falls through to the plain confirm modal.
+      // SC7 (OBE only, no Draft/Planned) -- falls through to the plain confirm modal. Dated
+      // outside FY2044/2045 for the same reason as SC6's OBE line above.
       id: 90008,
       budget_line_item_type: "CONTRACT",
       line_description: "SC7 OBE line",
@@ -18970,7 +18975,7 @@
       amount: 9000.0,
       status: "PLANNED",
       is_obe: true,
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2046-01-15T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 68,
       on_hold: false,
@@ -18988,7 +18993,7 @@
       agreement_id: 524,
       amount: 100000.0,
       status: "OBLIGATED",
-      date_needed: "2045-03-01T14:00:00",
+      date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 69,
       on_hold: false,
