@@ -865,6 +865,61 @@
         },
       ],
     },
+    {
+      // Seeded for manual testing of SC deletion with budget lines (OPS-3268 UX feedback,
+      // 11/18 collab): one SC per scenario, pre-seeded with the budget line(s) that scenario
+      // needs, so each of the 4 new AC can be exercised in isolation without constructing data
+      // by hand. Modeled on CONTRACT #523 above.
+      //
+      // Their budget lines (below, at the end of contract_budget_line_item) use explicit `id`s
+      // rather than relying on auto-increment: BudgetLineItem.id is one sequence shared by every
+      // BLI subtype (budget_line_item_id_seq), and ContractBudgetLineItem.id has no serial
+      // default of its own (see the migration: plain FK to budget_line_item.id, same reason the
+      // agreement-subtype reset special-case exists below in import_data.py) -- so an explicit id
+      // never calls nextval() and never consumes a sequence value, leaving every other table's
+      // auto-assigned ids (including what Cypress's reviewAgreement.cy.js hardcodes) untouched
+      // regardless of where in the file these rows sit. Picked well above any plausible growth of
+      // this file's ~1,100 existing BLI rows (budget_line_item_id_seq starts at 15000).
+      //
+      // SC1: scaffold (always delete-disabled regardless of its lines).
+      // SC2: AC1 -- empty, deletes immediately with no prompt.
+      // SC3: AC2 -- one DRAFT line, delete-or-keep modal (Draft is never approval-routed).
+      // SC4: AC2 -- one PLANNED line, delete-or-keep modal.
+      // SC5: AC2 -- a DRAFT + a PLANNED line, both deleted (or kept) together.
+      // SC6: AC2 + AC3 -- DRAFT + PLANNED + an OBE line; OBE is always kept/unassigned
+      //   regardless of what's chosen for the other two.
+      // SC7: AC3 -- only an OBE line; falls through to the plain confirm, not the 3-way
+      //   choice modal.
+      // SC8: AC4 -- one OBLIGATED line; delete icon is disabled with a tooltip.
+      // No SC9/Executing scenario: an Executing line on a genuinely Awarded agreement IS
+      // reachable (an approved Modified-LOE contract modification sets a Planned line straight
+      // to IN_EXECUTION -- see ContractModificationRequestService._approve), but reproducing it
+      // here would mean also running that separate, already-shipped flow. Not worth the extra
+      // fixture slot: the pre-existing reactive block for Executing lines is unchanged by this
+      // PR and already has its own coverage, independent of this fixture.
+      id: 524,
+      name: "CONTRACT #524: SC Deletion Test Fixture (OPS-3268)",
+      nick_name: "SC-DELETE-TEST",
+      description: "Fixture for manually testing SC deletion with budget lines (OPS-3268): one SC per scenario (empty, Draft, Planned, Draft+Planned, Draft+Planned+OBE, OBE only, Obligated). See the comment above for which scenario each SC is.",
+      product_service_code_id: 1,
+      agreement_reason: "NEW_REQ",
+      project_officer_id: 500,
+      agreement_type: "CONTRACT",
+      project_id: 1002,
+      awarding_entity_id: 4,
+      created_by: 503,
+      contract_number: "CTSCDEL524",
+      vendor_id: 100,
+      delivered_status: false,
+      contract_type: "FIRM_FIXED_PRICE",
+      contract_category: "RESEARCH",
+      service_requirement_type: "SEVERABLE",
+      support_contacts: [],
+      start_date: "2044-06-13T14:00:00",
+      end_date: "2045-06-13T14:00:00",
+      psc_contract_specialist: "PSC Contract Specialist",
+      cotr_id: 520,
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 25,
@@ -1236,6 +1291,79 @@
       period_start: "2026-11-01T14:00:00",
       period_end: "2027-09-30T14:00:00",
       agreement_id: 28,
+    },
+    // OPS-3268 SC-deletion test fixture (CONTRACT #524) -- see the agreement comment above.
+    {
+      id: 62,
+      number: 1,
+      optional: false,
+      description: "Base Period (scaffold -- not a test case; SC1 is always delete-disabled)",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 63,
+      number: 2,
+      optional: false,
+      description: "Empty SC -- AC1: deletes immediately with no prompt",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 64,
+      number: 3,
+      optional: false,
+      description: "Draft-only SC -- AC2: delete-or-keep modal",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 65,
+      number: 4,
+      optional: false,
+      description: "Planned-only SC -- AC2: delete-or-keep modal",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 66,
+      number: 5,
+      optional: false,
+      description: "Draft + Planned SC -- AC2: both lines deleted or kept together",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 67,
+      number: 6,
+      optional: false,
+      description: "Draft + Planned + OBE SC -- AC2/AC3: the OBE line is always kept regardless of choice",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 68,
+      number: 7,
+      optional: false,
+      description: "OBE-only SC -- falls through to the plain confirm, not the delete-or-keep modal",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
+    },
+    {
+      id: 69,
+      number: 8,
+      optional: false,
+      description: "Obligated SC -- AC4: delete icon is disabled with a tooltip",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 524,
     },
   ],
   agreement_mod: [
@@ -18745,7 +18873,7 @@
     },
     {
       // Executed by CONTRACT #523's approved As-Is mod (OPS-6513); linked to its procurement
-      // action 117. Appended last so it gets a fresh auto-assigned id.
+      // action 117. Placed after the other auto-numbered lines so it gets a fresh id.
       budget_line_item_type: "CONTRACT",
       line_description: "LI 9",
       comments: "",
@@ -18758,6 +18886,179 @@
       proc_shop_fee_percentage: 0,
       services_component_id: 54,
       procurement_action_id: 117,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    // OPS-3268 SC-deletion test fixture (CONTRACT #524) -- see the agreement comment above for
+    // why these use explicit `id`s (90001+) instead of the usual auto-increment, and which
+    // scenario each line belongs to.
+    {
+      // SC3 (Draft-only)
+      id: 90001,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC3 Draft line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 10000.0,
+      status: "DRAFT",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 64,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC4 (Planned-only)
+      id: 90002,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC4 Planned line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 20000.0,
+      status: "PLANNED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 65,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC5 (Draft + Planned), Draft line
+      id: 90003,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC5 Draft line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 15000.0,
+      status: "DRAFT",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 66,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC5 (Draft + Planned), Planned line
+      id: 90004,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC5 Planned line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 25000.0,
+      status: "PLANNED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 66,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC6 (Draft + Planned + OBE), Draft line
+      id: 90005,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC6 Draft line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 12000.0,
+      status: "DRAFT",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 67,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC6 (Draft + Planned + OBE), Planned line
+      id: 90006,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC6 Planned line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 22000.0,
+      status: "PLANNED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 67,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC6 (Draft + Planned + OBE), OBE line -- must always survive unassigned, whichever
+      // button is picked for the Draft/Planned lines above. Dated outside FY2044/2045
+      // deliberately: budget_line_items_test.py's fiscal-year tests count DB rows directly and
+      // compare against the API, which excludes OBE lines by default -- adding an OBE line to a
+      // fiscal year those tests hardcode (2043/2044) or the project test hardcodes (2045) would
+      // break their exact-count assertions, so this one lands in an untested year instead.
+      id: 90007,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC6 OBE line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 18000.0,
+      status: "PLANNED",
+      is_obe: true,
+      date_needed: "2046-01-15T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 67,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC7 (OBE only, no Draft/Planned) -- falls through to the plain confirm modal. Dated
+      // outside FY2044/2045 for the same reason as SC6's OBE line above.
+      id: 90008,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC7 OBE line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 9000.0,
+      status: "PLANNED",
+      is_obe: true,
+      date_needed: "2046-01-15T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 68,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // SC8 (Obligated) -- AC4: delete icon disabled with a tooltip.
+      id: 90009,
+      budget_line_item_type: "CONTRACT",
+      line_description: "SC8 Obligated line",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 524,
+      amount: 100000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 69,
       on_hold: false,
       certified: false,
       closed: false,
