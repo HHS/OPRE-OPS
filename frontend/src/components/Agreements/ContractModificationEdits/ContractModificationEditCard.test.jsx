@@ -52,39 +52,32 @@ describe("ContractModificationEditCard — De-obligation (OPS-6489)", () => {
         requested_on: "2026-11-18T12:00:00Z"
     };
 
-    it("shows the original, requested, remaining, and to-date amounts -- not just a From/To pair", () => {
+    it("shows the generic BL ID/Change To/From/To card, from the original to the net amount (per Figma)", () => {
         render(<ContractModificationEditCard edit={deObligationEdit} />);
 
-        expect(screen.getByText("Original Amount")).toBeInTheDocument();
-        expect(screen.getByText("Requested De-obligation")).toBeInTheDocument();
-        expect(screen.getByText("Remaining Amount")).toBeInTheDocument();
-        expect(screen.getByText("Total De-obligated to Date")).toBeInTheDocument();
-        expect(screen.getByText("$500,000.00")).toBeInTheDocument();
-        expect(screen.getByText("$100,000.00")).toBeInTheDocument();
-        expect(screen.getByText("$400,000.00")).toBeInTheDocument();
-        // No budget_line_total_de_obligated_to_date on this (first-round) fixture -> $0, zero-suppressed.
-        expect(screen.getByText("$0")).toBeInTheDocument();
         expect(screen.getByText("De-obligation")).toBeInTheDocument();
-        expect(screen.queryByText("From")).not.toBeInTheDocument();
-        expect(screen.queryByText("To")).not.toBeInTheDocument();
+        expect(screen.getByText("BL ID")).toBeInTheDocument();
+        expect(screen.getByText("123")).toBeInTheDocument();
+        expect(screen.getByText("Change To")).toBeInTheDocument();
+        expect(screen.getByText("Amount")).toBeInTheDocument();
+        expect(screen.getByText("From")).toBeInTheDocument();
+        expect(screen.getByText("To")).toBeInTheDocument();
+        expect(screen.getByText("$500,000.00")).toBeInTheDocument();
+        expect(screen.getByText("$400,000.00")).toBeInTheDocument();
     });
 
-    it("prefers the budget line's true original and cumulative total over old_value on a second de-obligation (OPS-6489 regression guard)", () => {
-        // Simulates reviewing a SECOND de-obligation request on a line already de-obligated once:
-        // old_value is only the amount left after that first approval, not the lifetime original.
+    it("on a second de-obligation, From is only the amount remaining after the first round, not the line's true original -- a known gap of matching Figma's generic card", () => {
+        // old_value here is only what was left after an earlier approved round, not the line's
+        // lifetime original -- the generic From/To card has no way to show the true original.
         const repeatRoundEdit = {
             ...deObligationEdit,
-            old_value: 400000.0, // the line's remaining amount after the first approved round
-            new_value: 50000.0,
-            budget_line_original_obligated_amount: 500000.0, // the line's true, lifetime original
-            budget_line_total_de_obligated_to_date: 100000.0 // cumulative as of before this approval
+            old_value: 400000.0,
+            new_value: 50000.0
         };
         render(<ContractModificationEditCard edit={repeatRoundEdit} />);
 
-        expect(screen.getByText("$500,000.00")).toBeInTheDocument(); // Original Amount: the true original, not $400,000
-        expect(screen.getByText("$50,000.00")).toBeInTheDocument(); // Requested De-obligation
-        expect(screen.getByText("$350,000.00")).toBeInTheDocument(); // Remaining Amount: 400,000 - 50,000
-        expect(screen.getByText("$100,000.00")).toBeInTheDocument(); // Total De-obligated to Date (as of before this approval)
+        expect(screen.getByText("$400,000.00")).toBeInTheDocument(); // "From" -- not the true $500,000 original
+        expect(screen.getByText("$350,000.00")).toBeInTheDocument(); // "To": 400,000 - 50,000
     });
 });
 
