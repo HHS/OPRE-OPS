@@ -295,13 +295,15 @@ class ContractModificationRequestService:
 
     def _apply_de_obligation_edits(self, de_obligation_edits: list, budget_lines_by_id: dict) -> None:
         """Reduce each line's obligated amount by its approved de-obligation (OPS-6489). The line
-        stays Obligated even at $0 (AC6). ``original_obligated_amount`` is set once -- the first
-        time a line is de-obligated -- so it and the cumulative total de-obligated to date stay
-        correct and viewable across any later, repeat de-obligation of the same line."""
+        stays Obligated even at $0 (AC6). ``total_de_obligated_amount`` only ever accumulates --
+        ``can_funding_amount``/``original_obligated_amount`` (models/budget_line_items.py) add it
+        back to the live ``amount``, so they stay correct across any later, repeat de-obligation
+        of the same line, and even if ``amount`` is changed again for an unrelated reason."""
         for edit in de_obligation_edits:
             bli = budget_lines_by_id[edit.budget_line_item_id]
-            if bli.original_obligated_amount is None:
-                bli.original_obligated_amount = bli.amount
+            bli.total_de_obligated_amount = (bli.total_de_obligated_amount or Decimal("0")) + Decimal(
+                str(edit.new_value)
+            )
             bli.amount = (bli.amount or Decimal("0")) - Decimal(str(edit.new_value))
             bli.requested_de_obligation_amount = None
 

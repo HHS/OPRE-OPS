@@ -3,6 +3,7 @@ de-obligation request on an Obligated budget line.
 """
 
 import datetime
+from decimal import Decimal
 
 import pytest
 from flask import url_for
@@ -657,6 +658,58 @@ def test_can_funding_summary_unchanged_before_and_after_approval(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+def test_can_funding_resyncs_after_an_unrelated_later_amount_change(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """Regression guard: CAN funding must keep tracking `amount` even after a later, unrelated
+    change to it (e.g. a superuser correction or a data-import reconciliation) -- not stay
+    pinned to a point-in-time snapshot taken when the de-obligation was approved. A frozen
+    `original_obligated_amount` snapshot would silently ignore this change; the cumulative
+    `total_de_obligated_amount` accumulator added back to the live `amount` does not."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CANRESYNC")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert float(bli.amount) == 400000.00
+        assert float(bli.can_funding_amount) == 500000.00  # unaffected by the de-obligation itself
+
+        can = loaded_db.get(CAN, test_can.id)
+        before_correction = calculate_can_funding(can)
+
+        # A later, unrelated correction to amount -- outside the de-obligation/mod-approval flow
+        # this PR adds, e.g. a superuser direct edit fixing a data-entry error.
+        bli.amount = Decimal("600000.00")
+        loaded_db.commit()
+        loaded_db.expire_all()
+
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert float(bli.can_funding_amount) == 700000.00  # 600,000 corrected + 100,000 still de-obligated
+        assert float(bli.original_obligated_amount) == 700000.00
+        assert float(bli.total_de_obligated_to_date) == 100000.00  # unchanged -- this edit wasn't a de-obligation
+
+        can = loaded_db.get(CAN, test_can.id)
+        after_correction = calculate_can_funding(can)
+        # amount went from 400,000 to 600,000 -- a real 200,000 increase in what's obligated.
+        # CAN funding must reflect that, not stay pinned to the pre-correction total a frozen
+        # original_obligated_amount snapshot would leave behind.
+        assert after_correction["obligated_funding"] - before_correction["obligated_funding"] == Decimal("200000.00")
+        assert before_correction["available_funding"] - after_correction["available_funding"] == Decimal("200000.00")
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
 def test_resubmitting_while_the_modification_is_in_review_is_rejected(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
@@ -750,7 +803,7 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
         assert float(bli.amount) == 350000.00
-        assert float(bli.original_obligated_amount) == 500000.00  # unchanged -- set only once
+        assert float(bli.original_obligated_amount) == 500000.00  # amount (350k) + total de-obligated (150k)
         assert float(bli.total_de_obligated_to_date) == 150000.00
 
         notification = loaded_db.scalars(

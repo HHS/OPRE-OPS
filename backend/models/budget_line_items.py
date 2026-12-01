@@ -120,13 +120,16 @@ class BudgetLineItem(BaseModel):
     # `amount` stays the real obligated amount until OPS-6489 applies an approved de-obligation.
     requested_de_obligation_amount: Mapped[Optional[decimal]] = mapped_column(Numeric(12, 2), nullable=True)
 
-    # Set once -- to `amount` -- the first time a de-obligation is approved on this line (OPS-6489),
-    # and never changed again. NULL means the line has never had a de-obligation approved, in which
-    # case `amount` itself is still the original. Lets the original obligated amount and the total
-    # de-obligated to date stay viewable after `amount` has been reduced, and lets CAN funding
-    # calculations keep summing the original amount instead of the shrinking one (see
-    # `get_funding_by_budget_line_item_status`).
-    original_obligated_amount: Mapped[Optional[decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+    # Cumulative sum of every approved de-obligation on this line (OPS-6489): only ever
+    # incremented, by exactly the approved delta, in `_apply_de_obligation_edits`. Deliberately an
+    # append-only accumulator rather than a frozen "original amount" snapshot: `amount` can change
+    # again after a de-obligation for reasons unrelated to it (a superuser's direct correction, a
+    # data-import reconciliation), and a frozen snapshot would silently stop tracking that change.
+    # Adding this accumulator back to the live `amount` (see `can_funding_amount`,
+    # `original_obligated_amount` below) stays correct regardless of when or why `amount` moves.
+    total_de_obligated_amount: Mapped[decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default="0", default=Decimal("0")
+    )
 
     status: Mapped[Optional[BudgetLineItemStatus]] = mapped_column(
         ENUM(BudgetLineItemStatus), default=BudgetLineItemStatus.DRAFT
@@ -313,32 +316,45 @@ class BudgetLineItem(BaseModel):
 
     @hybrid_property
     def can_funding_amount(self):
-        """The amount CAN funding calculations should count for this line (OPS-6489): the
-        original obligated amount once a de-obligation has been approved (so the CAN's balance
-        isn't affected by a de-obligation that only reduces the contract's obligation, not the
-        CAN's), otherwise the live `amount`."""
-        if self.original_obligated_amount is not None:
-            return self.original_obligated_amount
-        return self.amount
+        """The amount CAN funding calculations should count for this line (OPS-6489): the live
+        `amount` plus everything ever de-obligated from it, so a de-obligation (which only
+        reduces the contract's obligation, not the CAN's) never changes what the CAN counts --
+        regardless of any later, unrelated change to `amount` (e.g. a superuser correction or a
+        data-import reconciliation). Equivalent to `amount` for a line that's never been
+        de-obligated, since `total_de_obligated_amount` is then 0."""
+        return (self.amount or Decimal("0")) + self.total_de_obligated_amount
 
     @can_funding_amount.expression
     def can_funding_amount(cls):
-        return func.coalesce(cls.original_obligated_amount, cls.amount)
+        return cls.amount + cls.total_de_obligated_amount
 
     @hybrid_property
     def total_de_obligated_to_date(self):
         """How much has been de-obligated from this line across every approved de-obligation
-        (OPS-6489): `original_obligated_amount - amount` once the line has had one approved, else
-        0. Shown alongside the original amount on the line's details, the modification record,
-        and the agreement history."""
-        if self.original_obligated_amount is None:
-            return Decimal("0")
-        current_amount = self.amount if self.amount is not None else Decimal("0")
-        return Decimal(self.original_obligated_amount) - Decimal(current_amount)
+        (OPS-6489). Shown alongside the original amount on the line's details, the modification
+        record, and the agreement history."""
+        return self.total_de_obligated_amount
 
     @total_de_obligated_to_date.expression
     def total_de_obligated_to_date(cls):
-        return func.coalesce(cls.original_obligated_amount - cls.amount, 0)
+        return cls.total_de_obligated_amount
+
+    @hybrid_property
+    def original_obligated_amount(self):
+        """The line's true lifetime obligated amount (OPS-6489): `can_funding_amount` once it's
+        ever been de-obligated, else `None` (meaning `amount` itself is still the original).
+        Derived, not stored, so it can't go stale if `amount` changes again after a
+        de-obligation -- unlike a frozen point-in-time snapshot would."""
+        if not self.total_de_obligated_amount:
+            return None
+        return self.can_funding_amount
+
+    @original_obligated_amount.expression
+    def original_obligated_amount(cls):
+        return case(
+            (cls.total_de_obligated_amount == 0, None),
+            else_=cls.amount + cls.total_de_obligated_amount,
+        )
 
     @hybrid_property
     def portfolio_id(self):
