@@ -978,6 +978,20 @@
       number: 3,
       agreement_id: 1,
     },
+    {
+      // CONTRACT #523's CLINs (OPS-6513): its Obligated lines LI 1-3 carry them, as awarded
+      // contract lines realistically always do.
+      id: 4,
+      name: "CLIN 1",
+      number: 1,
+      agreement_id: 523,
+    },
+    {
+      id: 5,
+      name: "CLIN 2",
+      number: 2,
+      agreement_id: 523,
+    },
   ],
   services_component: [
     {
@@ -18501,6 +18515,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 54,
+      clin_id: 4,
       procurement_action_id: 112,
       on_hold: false,
       certified: false,
@@ -18518,6 +18533,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 54,
+      clin_id: 4,
       procurement_action_id: 112,
       on_hold: false,
       certified: false,
@@ -18535,6 +18551,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 55,
+      clin_id: 5,
       procurement_action_id: 112,
       on_hold: false,
       certified: false,
@@ -18709,7 +18726,8 @@
     },
     {
       // Not current FY: shows a disabled row ("Only current FY Budget Lines...") next to LI 7's
-      // enabled one in SC2's group.
+      // enabled one in SC2's group. A future FY inside SC2's window, not a past one: Request
+      // Pre-Award Approval validates every Planned line, so a past date would block 523's mod.
       budget_line_item_type: "CONTRACT",
       line_description: "LI 8",
       comments: "",
@@ -18718,7 +18736,7 @@
       agreement_id: 523,
       amount: 30000.0,
       status: "PLANNED",
-      date_needed: "2025-03-01T14:00:00",
+      date_needed: "2044-09-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 55,
       on_hold: false,
