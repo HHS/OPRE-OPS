@@ -54,20 +54,26 @@ design record and its AC isn't touched, but expect this PR to close most of that
   `requested_de_obligation_amount = None`. No status change — "$0 remains Obligated" is then free.
   Any failure must raise before any flush so the existing rollback-on-exception in `review()`
   keeps this all-or-nothing with no new infrastructure.
-- **Schema change (new migration):** add a single nullable `BudgetLineItem.original_obligated_amount`
-  column, set once — to the current `amount` — the first time a de-obligation is approved for that
-  line, and never changed again. This single column resolves two things at once:
-  - "Original + total de-obligated to date remain viewable": original = the column; total-to-date
-    = `original_obligated_amount - amount` (only meaningful once the column is set). The
-    `ContractModificationEdit.old_value`/`new_value` row already permanently retains the original
-    and the delta for "the modification record" — no change needed there.
+- **Schema change (new migration):** add a `BudgetLineItem.total_de_obligated_amount` column — an
+  append-only accumulator, incremented by the approved delta each time a de-obligation is
+  approved for that line, never frozen or reset. `original_obligated_amount` and
+  `can_funding_amount` are DERIVED hybrid properties (`amount + total_de_obligated_amount`), not
+  stored columns. This resolves two things at once:
+  - "Original + total de-obligated to date remain viewable": original = the derived property;
+    total-to-date = `total_de_obligated_amount` directly. The `ContractModificationEdit` row
+    additionally snapshots both values at submit time (`budget_line_original_obligated_amount`/
+    `budget_line_total_de_obligated_to_date`), so "the modification record" stays correct even if
+    the budget line is later deleted.
   - **A real bug the investigation surfaced**: `get_funding_by_budget_line_item_status`/
     `calculate_can_funding` (`backend/ops_api/ops/utils/cans.py`) sum **live** `BudgetLineItem.amount`
     by status, not the netted `net_amount`. Reducing `amount` in place (as the approval AC requires)
     would otherwise shrink the CAN's obligated total and incorrectly inflate its available balance
     — exactly the risk the issue's own "Technical context" section warns about. Fix: that function
-    sums `COALESCE(original_obligated_amount, amount)` for Obligated-status lines instead of raw
-    `amount`. Lines never de-obligated have a null column, so existing CAN behavior is unaffected.
+    sums `can_funding_amount` (`amount + total_de_obligated_amount`) for Obligated-status lines
+    instead of raw `amount`. A line never de-obligated has `total_de_obligated_amount == 0`, so
+    `can_funding_amount` equals `amount` and existing CAN behavior is unaffected -- and because the
+    formula always re-reads the live `amount`, it stays correct even if `amount` changes again
+    later for a reason unrelated to de-obligation (a frozen snapshot would not).
   - **This is the highest-risk, most novel part of this story** — it touches CAN balance math
     (S0-severity per `docs/REVIEW.md`) and a fresh migration. Give it extra review attention.
   - Agreement total / FY spending already reflects net correctly once this lands: `net_amount`
@@ -159,7 +165,7 @@ design record and its AC isn't touched, but expect this PR to close most of that
 **Backend**
 - `backend/ops_api/ops/services/contract_modification_requests.py` — `_approve()`, `mod_type()`, `_notify_submitter()`
 - `backend/models/agreements.py` — `ModType` enum
-- `backend/models/budget_line_items.py` — new `original_obligated_amount` column (+ a `total_de_obligated_to_date`-style derived property)
+- `backend/models/budget_line_items.py` — new `total_de_obligated_amount` accumulator column; `original_obligated_amount`/`can_funding_amount`/`total_de_obligated_to_date` as derived `hybrid_property`s
 - `backend/ops_api/ops/utils/cans.py` — `get_funding_by_budget_line_item_status()` / `calculate_can_funding()`
 - `backend/models/agreement_history.py` — `REVIEW_CONTRACT_MODIFICATION` history composer, `_de_obligation_history_event`
 - `backend/ops_api/ops/resources/contract_modification_edits.py` — `ContractModificationRequestItemAPI.patch` (event metadata)
@@ -219,9 +225,10 @@ supported (OPS-6489) ===---` section is written to be flipped by this ticket):
 
 - Scope and Figma source are as stated by the developer in Approach above — see there for the
   exact node ID and the "generic page, de-obligation-only notification" framing.
-- OQ1 (fee release/retention) and the `original_obligated_amount` + CAN-balance-fix design are the
-  two biggest judgment calls in this story; both are spelled out above with a concrete
-  recommendation, but confirm them during implementation review rather than treating them as settled.
+- OQ1 (fee release/retention) and the `total_de_obligated_amount` accumulator + CAN-balance-fix
+  design are the two biggest judgment calls in this story; both are spelled out above with a
+  concrete recommendation, but confirm them during implementation review rather than treating them
+  as settled.
 - OQ2 (project/reporting/portfolio aggregate views) is explicitly out of scope per the issue text.
 - The BLI table's checkbox-free, changed-cell-highlighted pattern is scoped to this page's budget
   lines section only (per the "BLI Status Change approval" Figma reference, node `9533:231489`).
