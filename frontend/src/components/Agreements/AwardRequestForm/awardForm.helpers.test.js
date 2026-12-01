@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     DEFAULT_MODIFICATION_NUMBER,
+    getModificationNumberOptions,
     getSeededAwardFields,
     hasAwardFieldChanges,
     hasMissingClins,
@@ -19,6 +20,17 @@ describe("MODIFICATION_NUMBER_OPTIONS", () => {
 
     it("is a stable module-level constant so it is not rebuilt per render", () => {
         expect(Object.isFrozen(MODIFICATION_NUMBER_OPTIONS)).toBe(true);
+    });
+});
+
+describe("getModificationNumberOptions", () => {
+    it("offers Base and every P number for the initial award", () => {
+        expect(getModificationNumberOptions(false)).toEqual(MODIFICATION_NUMBER_OPTIONS);
+    });
+
+    it("leaves out Base for a contract mod's award (OPS-6513)", () => {
+        expect(getModificationNumberOptions(true)).toEqual(MODIFICATION_NUMBER_OPTIONS.slice(1));
+        expect(getModificationNumberOptions(true)).not.toContain("Base");
     });
 });
 

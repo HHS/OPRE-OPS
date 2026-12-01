@@ -865,6 +865,31 @@ class AwardApprovalResponseValidationRule(ValidationRule):
             raise ValidationError({"approval_status": "This award approval request has already been approved."})
 
 
+class ContractModAwardNotBaseRule(ValidationRule):
+    """
+    Rejects "Base" as the Modification # of a contract mod's AWARD step (OPS-6513). "Base" is the
+    initial award; a contract mod comes after it, so its number is a P number. Awarding the mod copies
+    this number to ``AgreementMod.number``.
+    """
+
+    @property
+    def name(self) -> str:
+        return "Contract Mod AWARD Modification # Not Base"
+
+    def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
+        from models.procurement_action import AwardType, ProcurementAction
+        from models.procurement_tracker import DEFAULT_AWARD_MODIFICATION_NUMBER
+
+        if context.updated_fields.get("modification_number") != DEFAULT_AWARD_MODIFICATION_NUMBER:
+            return
+
+        tracker = procurement_tracker_step.procurement_tracker
+        action_id = getattr(tracker, "procurement_action", None) if tracker else None
+        action = context.db_session.get(ProcurementAction, action_id) if action_id else None
+        if action and action.award_type == AwardType.MODIFICATION and action.agreement_mod_id is not None:
+            raise ValidationError({"modification_number": "A contract modification's Modification # can't be Base."})
+
+
 class AwardApprovalObligatedDateRequiredRule(ValidationRule):
     """
     Validates that an obligated date is provided when approving an AWARD step.

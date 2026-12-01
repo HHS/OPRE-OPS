@@ -224,6 +224,25 @@ def test_completing_step_1_of_an_as_is_tracker_moves_to_step_5(
     assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_AS_IS
 
 
+def test_a_contract_mod_award_cannot_be_numbered_base(approved_as_is, basic_user_auth_client, loaded_db, app_ctx):
+    """ "Base" is the initial award's Modification #; a contract mod's award takes a P number, which
+    award approval copies to its AgreementMod."""
+    _, _, _, tracker = approved_as_is
+    award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+    url = f"/api/v1/procurement-tracker-steps/{award_step.id}"
+
+    response = basic_user_auth_client.patch(url, json={"modification_number": "Base"})
+    assert response.status_code == 400, response.json
+    assert "can't be Base" in str(response.json)
+    loaded_db.expire_all()
+    assert loaded_db.get(type(award_step), award_step.id).award_modification_number != "Base"
+
+    response = basic_user_auth_client.patch(url, json={"modification_number": "P00001"})
+    assert response.status_code == 200, response.json
+    loaded_db.expire_all()
+    assert loaded_db.get(type(award_step), award_step.id).award_modification_number == "P00001"
+
+
 def test_a_skipped_step_cannot_be_updated(approved_as_is, basic_user_auth_client, loaded_db, app_ctx):
     _, _, _, tracker = approved_as_is
     step_3 = tracker.get_step(ProcurementTrackerStepType.SOLICITATION)

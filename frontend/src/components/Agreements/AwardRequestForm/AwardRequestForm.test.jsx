@@ -289,6 +289,20 @@ describe("AwardRequestForm", () => {
             expect(screen.getByRole("option", { name: "P00020" })).toBeInTheDocument();
         });
 
+        it("offers only the Modification # options it is given, so a contract mod can't pick Base (OPS-6513)", () => {
+            renderForm({
+                modificationNumber: "P00001",
+                modificationNumberOptions: ["P00001", "P00002"]
+            });
+            const select = screen.getByLabelText("Modification #");
+            expect(
+                within(select)
+                    .getAllByRole("option")
+                    .map((option) => option.textContent)
+            ).toEqual(["P00001", "P00002"]);
+            expect(within(select).queryByRole("option", { name: "Base" })).not.toBeInTheDocument();
+        });
+
         it("renders Purchase Order # and Task Order # inputs", () => {
             renderForm();
             expect(screen.getByLabelText("Purchase Order #")).toBeInTheDocument();

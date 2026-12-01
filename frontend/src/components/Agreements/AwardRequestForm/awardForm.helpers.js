@@ -42,6 +42,17 @@ export const MODIFICATION_NUMBER_OPTIONS = Object.freeze([
 ]);
 
 /**
+ * The Modification # options for a tracker's award. A contract mod comes after the initial award,
+ * so its award can't be "Base" (OPS-6513); the backend rejects it too.
+ * @param {boolean} isContractMod - Whether the tracker is a contract mod's.
+ * @returns {readonly string[]}
+ */
+export const getModificationNumberOptions = (isContractMod) =>
+    isContractMod
+        ? MODIFICATION_NUMBER_OPTIONS.filter((option) => option !== DEFAULT_MODIFICATION_NUMBER)
+        : MODIFICATION_NUMBER_OPTIONS;
+
+/**
  * @typedef {Object} AwardFieldValues
  * @property {string} agreementTitle
  * @property {string} modificationNumber

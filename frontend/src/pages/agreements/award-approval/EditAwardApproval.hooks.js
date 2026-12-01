@@ -23,6 +23,7 @@ import { groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
 import DatePicker from "../../../components/UI/USWDS/DatePicker";
 import {
     DEFAULT_MODIFICATION_NUMBER,
+    getModificationNumberOptions,
     getSeededAwardFields,
     hasAwardFieldChanges,
     hasMissingClins
@@ -174,9 +175,11 @@ export default function useEditAwardApproval(agreementId) {
     // OPS-5892: baseline for the four additional award fields, shared with hasChanged below so a
     // pristine page can never look dirty (falls back to agreement.name for legacy rows).
     // A contract mod's award starts on the next Modification #, never "Base" (OPS-6513).
-    const defaultModificationNumber = isContractModTracker(activeTracker)
+    const isContractModAward = isContractModTracker(activeTracker);
+    const defaultModificationNumber = isContractModAward
         ? getNextModificationNumber(trackers, activeTracker)
         : DEFAULT_MODIFICATION_NUMBER;
+    const modificationNumberOptions = getModificationNumberOptions(isContractModAward);
     const seededAwardFields = useMemo(
         () => getSeededAwardFields(step6, agreement, defaultModificationNumber),
         [step6, agreement, defaultModificationNumber]
@@ -442,6 +445,7 @@ export default function useEditAwardApproval(agreementId) {
         agreementTitle,
         setAgreementTitle,
         modificationNumber,
+        modificationNumberOptions,
         setModificationNumber,
         purchaseOrderNumber,
         setPurchaseOrderNumber,

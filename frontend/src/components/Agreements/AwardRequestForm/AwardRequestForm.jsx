@@ -35,6 +35,7 @@ import { formatVendorType, MODIFICATION_NUMBER_OPTIONS } from "./awardForm.helpe
  * @param {Function} props.onAgreementTitleChange              - (value: string) => void
  * @param {string}   props.modificationNumber                  - Modification # field value (OPS-5892)
  * @param {Function} props.onModificationNumberChange          - (value: string) => void
+ * @param {readonly string[]} [props.modificationNumberOptions] - Modification # choices; a contract mod's omit "Base" (OPS-6513)
  * @param {string}   props.purchaseOrderNumber                 - Purchase Order # (ODN) field value (OPS-5892)
  * @param {Function} props.onPurchaseOrderNumberChange         - (value: string) => void
  * @param {string}   props.taskOrderNumber                     - Task Order # field value (OPS-5892)
@@ -72,6 +73,7 @@ const AwardRequestForm = ({
     onAgreementTitleChange,
     modificationNumber,
     onModificationNumberChange,
+    modificationNumberOptions = MODIFICATION_NUMBER_OPTIONS,
     purchaseOrderNumber,
     onPurchaseOrderNumberChange,
     taskOrderNumber,
@@ -416,7 +418,7 @@ const AwardRequestForm = ({
                                     data-cy="modification-number-select"
                                 >
                                     {modificationNumber === "" && <option value="">- Select -</option>}
-                                    {MODIFICATION_NUMBER_OPTIONS.map((option) => (
+                                    {modificationNumberOptions.map((option) => (
                                         <option
                                             key={option}
                                             value={option}

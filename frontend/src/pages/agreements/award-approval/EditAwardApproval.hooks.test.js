@@ -173,6 +173,7 @@ describe("useEditAwardApproval — seeding the additional award fields (OPS-5892
         const { result } = setup({ step6: { modification_number: null } });
         await waitFor(() => expect(result.current.agreementTitle).toBe("Submitted Award Title"));
         expect(result.current.modificationNumber).toBe("Base");
+        expect(result.current.modificationNumberOptions).toContain("Base");
     });
 });
 
@@ -354,6 +355,13 @@ describe("useEditAwardApproval — CLINs required only on the lines this award c
         useUpdateBudgetLineItemMutation.mockReturnValue([vi.fn(), {}]);
         return renderHook(() => useEditAwardApproval(1), { wrapper });
     };
+
+    it("a mod's award offers every Modification # but Base (OPS-6513)", async () => {
+        const { result } = render([modTracker], [{ ...modLine, clin_id: 7 }]);
+        await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(1));
+        expect(result.current.modificationNumberOptions).not.toContain("Base");
+        expect(result.current.modificationNumberOptions).toHaveLength(20);
+    });
 
     it("a mod's award isn't blocked by other lines on the agreement that have no CLIN", async () => {
         const { result } = render([modTracker], [obligatedLine, plannedLine, { ...modLine, clin_id: 7 }]);
