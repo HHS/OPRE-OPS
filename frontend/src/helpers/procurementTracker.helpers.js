@@ -65,18 +65,6 @@ export const getCurrentProcurementTracker = (trackers) =>
         .sort(newestFirst)[0];
 
 /**
- * The active tracker whose locks apply to the whole agreement: the initial award's. A contract
- * mod's tracker only locks its own budget lines (OPS-6513), so it never drives agreement-level
- * banners or locks.
- * @param {ProcurementTracker[] | undefined | null} trackers
- * @returns {ProcurementTracker | undefined}
- */
-export const getAgreementWideActiveTracker = (trackers) =>
-    (trackers ?? []).find(
-        (tracker) => tracker.status === PROCUREMENT_TRACKER_STATUS.ACTIVE && !isContractModTracker(tracker)
-    );
-
-/**
  * The steps this tracker's procurement cycle needs, in order. An As-Is contract mod skips steps
  * 2-4, so it has three (OPS-6513); every other tracker has all six.
  * @param {ProcurementTracker | undefined | null} tracker

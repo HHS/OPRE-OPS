@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-    getAgreementWideActiveTracker,
     getCurrentProcurementTracker,
     getNextModificationNumber,
     getRequiredStepTypes,
@@ -55,14 +54,6 @@ describe("getCurrentProcurementTracker", () => {
     it("returns undefined for no trackers", () => {
         expect(getCurrentProcurementTracker(undefined)).toBeUndefined();
         expect(getCurrentProcurementTracker([])).toBeUndefined();
-    });
-});
-
-describe("getAgreementWideActiveTracker", () => {
-    it("ignores an active contract mod tracker", () => {
-        const activeInitialAward = { ...initialAward, status: "ACTIVE" };
-        expect(getAgreementWideActiveTracker([modTracker(), activeInitialAward])?.id).toBe(1);
-        expect(getAgreementWideActiveTracker([modTracker()])).toBeUndefined();
     });
 });
 

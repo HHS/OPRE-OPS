@@ -18,6 +18,7 @@ from sqlalchemy import select
 from models import (
     AgreementMod,
     BudgetLineItemStatus,
+    ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationEdit,
     ModificationEditType,
@@ -353,12 +354,10 @@ def test_second_approved_mod_joins_the_active_mod_and_its_locks(
     make_agreement,  # noqa: F811
 ):
     """A request approved while the agreement's contract mod is in procurement joins it: one mod,
-    one action, one tracker. Its lines fall under that mod's locks; the agreement's other lines
-    stay editable."""
+    one action, one tracker."""
     agreement, seeded_bli = make_agreement(test_can)
     bli_a = _executable_line(loaded_db, agreement, test_can, seeded_bli)
     bli_b = _executable_line(loaded_db, agreement, test_can, seeded_bli)
-    unrelated = _executable_line(loaded_db, agreement, test_can, seeded_bli)
     first = _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [bli_a.id])
     second = _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [bli_b.id])
 
@@ -375,17 +374,45 @@ def test_second_approved_mod_joins_the_active_mod_and_its_locks(
     assert len(mod_trackers) == 1
     assert sorted(mod_trackers[0]["budget_line_item_ids"]) == sorted([bli_a.id, bli_b.id])
 
-    _request_pre_award(tracker, loaded_db, status="APPROVED")
-    tracker.get_step(ProcurementTrackerStepType.PRE_AWARD).pre_award_requisition_approved_by = BASIC_USER_ID
+
+def test_contract_mod_pre_award_request_locks_the_whole_agreement(
+    modified_loe_enabled,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,  # noqa: F811
+):
+    """Once a contract mod's Pre-Award approval is requested, nothing on the agreement can be
+    edited, as for the initial award: not the mod's lines, not the agreement's other lines and
+    not the agreement itself."""
+    agreement, seeded_bli = make_agreement(test_can)
+    mod_line = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    unrelated = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [mod_line.id])
+    tracker = _tracker_for(loaded_db, _mod_action(loaded_db, agreement.id))
+
+    def assert_locked(lock):
+        loaded_db.expire_all()
+        assert get_pre_award_lock(loaded_db.get(ContractAgreement, agreement.id)) == lock
+        for bli_id in (mod_line.id, unrelated.id):
+            bli = loaded_db.get(ContractBudgetLineItem, bli_id)
+            assert compute_bli_editable(bli, in_review=False, is_super=False) is False
+            assert get_pre_award_lock(bli.agreement) == lock
+
+    _request_pre_award(tracker, loaded_db, status="PENDING")
+    assert_locked(PreAwardLock.IN_REVIEW)
+    response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{unrelated.id}", json={"amount": 1234.0})
+    assert response.status_code == 400
+    assert loaded_db.get(ContractBudgetLineItem, unrelated.id).amount != 1234.0
+
+    pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+    pre_award.pre_award_approval_status = "APPROVED"
+    pre_award.pre_award_requisition_approved_by = BASIC_USER_ID
     loaded_db.commit()
-    loaded_db.expire_all()
-    for bli_id in (bli_a.id, bli_b.id):
-        bli = loaded_db.get(ContractBudgetLineItem, bli_id)
-        assert compute_bli_editable(bli, in_review=False, is_super=False) is False
-        assert get_pre_award_lock(bli.agreement, bli) == PreAwardLock.POST_APPROVAL
-    unrelated = loaded_db.get(ContractBudgetLineItem, unrelated.id)
-    assert compute_bli_editable(unrelated, in_review=False, is_super=False) is True
-    assert get_pre_award_lock(unrelated.agreement) is None
+    assert_locked(PreAwardLock.POST_APPROVAL)
+    response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{unrelated.id}", json={"amount": 1234.0})
+    assert response.status_code == 400
 
 
 def test_awarding_a_joined_mod_obligates_every_request_s_lines(
