@@ -1,6 +1,5 @@
 import * as React from "react";
 import { useReviewContractModificationMutation } from "../api/opsAPI";
-import { scrollToTop } from "../helpers/scrollToTop.helper";
 import { extractBackendErrorMessage } from "../helpers/utils";
 import { useGetAgreementName } from "./lookup.hooks";
 import useAlert from "./use-alert.hooks";
@@ -64,7 +63,10 @@ const useContractModificationReview = (request) => {
                         setJustSucceeded(true);
                         // The card/row unmounts once the request leaves IN_REVIEW, so feedback goes
                         // through the page-level alert (role="status"/"alert", announced regardless)
-                        // rather than local state.
+                        // rather than local state. redirectUrl sends the Director back to the list
+                        // instead of leaving them on this now-empty review page (OPS-6489) --
+                        // Alert.jsx navigates immediately, so no separate scrollToTop() is needed
+                        // (see "scrollToTop After Success Alerts" in frontend/CLAUDE.md).
                         setAlert({
                             // "error" (not "warning") so Alert.jsx's handleRole() gives this a
                             // role="alert" live region — "warning" gets no role and is never
@@ -75,9 +77,9 @@ const useContractModificationReview = (request) => {
                                 : "Contract Modification Declined",
                             message: isApprove
                                 ? `Agreement "${agreementName}" has been successfully approved for Contract Modification.`
-                                : "This Contract Modification has been declined and returned to the submitter."
+                                : "This Contract Modification has been declined and returned to the submitter.",
+                            redirectUrl: "/agreements?filter=change-requests"
                         });
-                        scrollToTop();
                     })
                     .catch((error) => {
                         // e.g. a bundled budget line changed after this request was sent; the backend's reason

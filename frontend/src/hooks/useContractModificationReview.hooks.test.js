@@ -19,10 +19,6 @@ vi.mock("./lookup.hooks", () => ({
     useGetAgreementName: () => "Agreement Name B"
 }));
 
-vi.mock("../helpers/scrollToTop.helper", () => ({
-    scrollToTop: vi.fn()
-}));
-
 const baseRequest = { id: 9, agreement_id: 42, budget_line_items: [] };
 
 describe("useContractModificationReview", () => {
@@ -76,7 +72,8 @@ describe("useContractModificationReview", () => {
             expect(mockSetAlert).toHaveBeenCalledWith({
                 type: "success",
                 heading: "Agreement Approved for Contract Modification",
-                message: 'Agreement "Agreement Name B" has been successfully approved for Contract Modification.'
+                message: 'Agreement "Agreement Name B" has been successfully approved for Contract Modification.',
+                redirectUrl: "/agreements?filter=change-requests"
             })
         );
     });
@@ -104,7 +101,8 @@ describe("useContractModificationReview", () => {
             expect(mockSetAlert).toHaveBeenCalledWith({
                 type: "error",
                 heading: "Contract Modification Declined",
-                message: "This Contract Modification has been declined and returned to the submitter."
+                message: "This Contract Modification has been declined and returned to the submitter.",
+                redirectUrl: "/agreements?filter=change-requests"
             })
         );
     });
