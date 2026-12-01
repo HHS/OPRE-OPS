@@ -196,10 +196,12 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         cy.get("@modCard").find('[data-cy="review-agreement-button"]').click();
 
         cy.url().should("match", new RegExp(`/agreements/${AGREEMENT_ID}/review-modification$`));
-        cy.contains("Original Amount").should("be.visible");
-        cy.contains("Requested De-obligation").should("be.visible");
-        cy.contains("Remaining Amount").should("be.visible");
-        cy.contains("Total De-obligated to Date").should("be.visible");
+        cy.get('[data-cy="contract-modification-edit-card"]').within(() => {
+            cy.contains("De-obligation").should("be.visible");
+            cy.contains("Change To").should("be.visible");
+            cy.contains("$1,000.00").should("be.visible");
+            cy.contains("$800.00").should("be.visible");
+        });
         cy.get('[data-cy="approve-mod-approval-btn"]').click();
         cy.get("[data-cy='confirm-action']").click();
         cy.get(".usa-alert__body").contains(/agreement approved for contract modification/i);
