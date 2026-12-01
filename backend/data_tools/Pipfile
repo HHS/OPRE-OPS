@@ -5,7 +5,7 @@ name = "pypi"
 
 [packages]
 SQLAlchemy = "==2.0.58"
-pandas = "==3.1.1"
+pandas = "==3.1.2"
 json5 = "==0.17.3"
 psycopg2-binary = "==2.9.13"
 cfenv = "==0.5.3"
