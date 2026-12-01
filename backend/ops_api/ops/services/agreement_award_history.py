@@ -248,8 +248,12 @@ class AgreementAwardHistoryService:
         contract_number: Optional[str],
         edits: list[dict],
     ) -> _AwardHistoryEntry:
-        award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
         pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+        # A contract mod's entry shows before its award is approved (OPS-6513). Until then its award
+        # step only holds the COR's request (or a declined one), so none of it is shown as the mod's.
+        award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+        if getattr(award_step, "award_approval_status", None) != AWARD_APPROVED_STATUS:
+            award_step = None
         vendor = award_step.award_vendor if award_step else None
 
         is_modification = action.agreement_mod_id is not None

@@ -395,9 +395,10 @@ class TestAgreementAwardHistoryService:
         finally:
             cleanup_award_history(loaded_db, agreement)
 
-    def _contract_mod_in_procurement(self, loaded_db, name):
+    def _contract_mod_in_procurement(self, loaded_db, name, **award_step):
         """An agreement with a contract mod the Division Director approved on 03/01/2026, whose
-        tracker is still active and whose award hasn't been approved."""
+        tracker is still active and whose award hasn't been approved. ``award_step`` overrides
+        make_awarded_tracker's AWARD step fields."""
         agreement = ContractAgreement(name=name, agreement_type=AgreementType.CONTRACT)
         loaded_db.add(agreement)
         loaded_db.flush()
@@ -417,8 +418,11 @@ class TestAgreementAwardHistoryService:
             agreement.id,
             action.id,
             tracker_status=ProcurementTrackerStatus.ACTIVE,
-            award_step_status=ProcurementTrackerStepStatus.PENDING,
-            award_approval_status=None,
+            **{
+                "award_step_status": ProcurementTrackerStepStatus.PENDING,
+                "award_approval_status": None,
+                **award_step,
+            },
         )
         return agreement, mod
 
@@ -450,6 +454,42 @@ class TestAgreementAwardHistoryService:
             assert record["edits"] == []
         finally:
             cleanup_award_history(loaded_db, agreement)
+
+    @pytest.mark.parametrize("award_approval_status", ["PENDING", "DECLINED"])
+    def test_contract_mod_hides_an_unapproved_award_request(self, award_approval_status, loaded_db, app_ctx):
+        """OPS-6513: until the Budget Team approves a mod's award, the COR's requested award fields
+        (or a declined request's) aren't shown as the mod's."""
+        vendor = Vendor(name="Requested Vendor", duns="555444333", vendor_type=VendorType.SMALL_BUSINESS)
+        loaded_db.add(vendor)
+        loaded_db.flush()
+        agreement, mod = self._contract_mod_in_procurement(
+            loaded_db,
+            f"Award History Mod Award {award_approval_status} Test",
+            award_approval_status=award_approval_status,
+            vendor=vendor,
+            award_amount=Decimal("90000.00"),
+            award_modification_number="P00001",
+            award_purchase_order_number="PO-REQ",
+            award_task_order_number="TO-REQ",
+        )
+        mod.number = None
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["is_modification"] is True
+            assert record["award_date"] is None
+            assert record["award_amount"] is None
+            assert record["vendor_name"] is None
+            assert record["vendor_unique_entity_id"] is None
+            assert record["vendor_type"] is None
+            assert record["modification_number"] is None
+            assert record["purchase_order_number"] is None
+            assert record["task_order_number"] is None
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+            loaded_db.delete(vendor)
+            loaded_db.commit()
 
     def test_contract_mod_lists_its_edits_netted_across_requests(self, loaded_db, app_ctx):
         """OPS-6513: edits from every request that joined the mod are shown once per field, from
