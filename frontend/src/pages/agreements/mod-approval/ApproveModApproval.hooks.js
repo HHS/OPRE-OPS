@@ -64,6 +64,10 @@ export default function useApproveModApproval(agreementId) {
     );
 
     const isGrant = agreement?.agreement_type === AgreementType.GRANT;
+    // CLIN column is contract-only and only meaningful once the agreement is awarded (matches
+    // ReviewAgreement.jsx's Award & Modifications tab, the Figma "Mod Approval" frame's own BLI
+    // table columns).
+    const showCLINColumn = Boolean(agreement?.is_awarded) && agreement?.agreement_type === AgreementType.CONTRACT;
     const allBudgetLines = useMemo(() => agreement?.budget_line_items ?? [], [agreement?.budget_line_items]);
     const groupedBudgetLinesByServicesComponent = useMemo(
         () =>
@@ -101,6 +105,7 @@ export default function useApproveModApproval(agreementId) {
         groupedBudgetLinesByServicesComponent,
         totalGrantNumbers: (grantNumbers ?? []).length,
         executingTotal,
+        showCLINColumn,
         highlightedFieldByBudgetLineId,
         projectOfficerName,
         alternateProjectOfficerName,

@@ -4,13 +4,12 @@ import PageHeader from "../../../components/UI/PageHeader";
 import AgreementMetaAccordion from "../../../components/Agreements/AgreementMetaAccordion";
 import AgreementCANReviewAccordion from "../../../components/Agreements/AgreementCANReviewAccordion";
 import ContractModificationEditCard from "../../../components/Agreements/ContractModificationEdits/ContractModificationEditCard";
+import ExecuteBudgetLineModCard from "../../../components/Agreements/ContractModificationEdits/ExecuteBudgetLineModCard";
 import Accordion from "../../../components/UI/Accordion";
 import TextArea from "../../../components/UI/Form/TextArea";
 import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import ConfirmationModal from "../../../components/UI/Modals/ConfirmationModal";
-import TermTag from "../../../components/ChangeRequests/TermTag";
 import { convertCodeForDisplay } from "../../../helpers/utils";
-import { formatCurrency } from "../../../helpers/currencyFormat.helpers";
 import { getAgreementDisplayName } from "../../../helpers/agreement.helpers";
 import { agreementCrumb } from "../../../helpers/breadcrumb.helpers";
 import useApproveModApproval from "./ApproveModApproval.hooks";
@@ -37,6 +36,7 @@ export const ApproveModApproval = () => {
         groupedBudgetLinesByServicesComponent,
         totalGrantNumbers,
         executingTotal,
+        showCLINColumn,
         highlightedFieldByBudgetLineId,
         projectOfficerName,
         alternateProjectOfficerName,
@@ -88,8 +88,8 @@ export const ApproveModApproval = () => {
             />
 
             <p className="margin-y-3">
-                Review the contract modification requested below, along with the agreement, budget lines, CANs, and
-                documents it affects, then approve or decline it.
+                Review the agreement details and confirm that the CLINs have been entered correctly and that all the
+                agreement details match the modification exactly. Make any final edits, as needed.
             </p>
 
             {/* Review Contract Modification */}
@@ -98,7 +98,7 @@ export const ApproveModApproval = () => {
                 level={2}
             >
                 <p>Please review the requested modification below.</p>
-                {request.edits.length > 0 && (
+                {(request.edits.length > 0 || request.budget_line_items?.length > 0) && (
                     <ul
                         className="usa-list--unstyled display-flex flex-column margin-top-3"
                         style={{ gap: "1rem" }}
@@ -108,56 +108,18 @@ export const ApproveModApproval = () => {
                                 <ContractModificationEditCard edit={edit} />
                             </li>
                         ))}
+                        {(request.budget_line_items ?? []).map((budgetLineItem) => (
+                            <li key={`execute-${budgetLineItem.id}`}>
+                                <ExecuteBudgetLineModCard
+                                    budgetLineId={budgetLineItem.id}
+                                    amount={budgetLineItem.amount}
+                                    requestedByName={requestorName}
+                                    requestedOn={request.created_on}
+                                />
+                            </li>
+                        ))}
                     </ul>
                 )}
-                {request.budget_line_items?.length > 0 && (
-                    <div className="margin-top-3">
-                        <p className="font-12px text-base-dark margin-0 margin-bottom-1">
-                            <strong>Budget Lines to Execute</strong>
-                        </p>
-                        <ul
-                            className="usa-list--unstyled display-flex flex-column"
-                            style={{ gap: "1rem" }}
-                        >
-                            {request.budget_line_items.map((budgetLineItem) => (
-                                <li key={budgetLineItem.id}>
-                                    <div
-                                        className="padding-205 bg-base-lightest border-1px border-base-light radius-md display-flex flex-wrap"
-                                        style={{ gap: "1rem" }}
-                                        data-cy="contract-modification-budget-line-summary"
-                                    >
-                                        <TermTag
-                                            label="BL ID"
-                                            value={budgetLineItem.id}
-                                            className="margin-0"
-                                        />
-                                        <TermTag
-                                            label="Description"
-                                            value={budgetLineItem.line_description}
-                                            className="margin-0"
-                                        />
-                                        <TermTag
-                                            label="CAN"
-                                            value={budgetLineItem.can_display_name}
-                                            className="margin-0"
-                                        />
-                                        <TermTag
-                                            label="Amount"
-                                            value={formatCurrency(budgetLineItem.amount)}
-                                            className="margin-0"
-                                        />
-                                        <TermTag
-                                            label="FY"
-                                            value={budgetLineItem.fiscal_year}
-                                            className="margin-0"
-                                        />
-                                    </div>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
-                <p className="font-12px text-base-dark margin-top-3">Requested by {requestorName || "Unknown"}</p>
             </Accordion>
 
             {/* Agreement Details */}
@@ -178,6 +140,8 @@ export const ApproveModApproval = () => {
                 groupedBudgetLines={groupedBudgetLinesByServicesComponent}
                 totalGrantNumbers={totalGrantNumbers}
                 executingTotal={executingTotal}
+                showCLINColumn={showCLINColumn}
+                clinReadOnly={true}
                 highlightedFieldByBudgetLineId={highlightedFieldByBudgetLineId}
                 // The default copy names a Requisition Request from the Budget Team, which only
                 // applies when this modification is actually executing budget lines -- not for a

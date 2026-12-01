@@ -25,6 +25,9 @@ import { VALIDATABLE_BLI_STATUSES } from "../constants";
  * @property {number} [totalGrantNumbers] - Total count of grant numbers on the agreement (grants only)
  * @property {number} executingTotal - Total of executing budget lines
  * @property {boolean} [showCLINColumn] - Whether to show CLIN number column in the BLI table
+ * @property {boolean} [clinReadOnly] - Read-only CLIN display (no "TBD"/error styling for a
+ *   missing CLIN) for a review-only page where the reviewer can't assign one, e.g. Mod Approval
+ *   (OPS-6489). Omit (default false) to keep the Award Approval behavior this was built for.
  * @property {string} [executingTotalInstructions] - Override instructions for the Review Executing Total section
  * @property {boolean} [showBudgetLineErrors] - When true, inline error styling is applied to
  *   PLANNED/IN_EXECUTION BLI cells. Omit (default false) for read-only review pages where
@@ -50,6 +53,7 @@ export const BudgetLinesReviewAccordion = ({
     totalGrantNumbers,
     executingTotal,
     showCLINColumn = false,
+    clinReadOnly = false,
     executingTotalInstructions = undefined,
     showBudgetLineErrors = false,
     highlightedFieldByBudgetLineId
@@ -105,7 +109,7 @@ export const BudgetLinesReviewAccordion = ({
                                                 isReviewMode={true}
                                                 servicesComponentNumber={group.grantNumberNumber}
                                                 action=""
-                                                clin={{ showColumn: showCLINColumn }}
+                                                clin={{ showColumn: showCLINColumn, readOnly: clinReadOnly }}
                                                 errorStatuses={
                                                     showBudgetLineErrors ? VALIDATABLE_BLI_STATUSES : undefined
                                                 }
@@ -141,7 +145,7 @@ export const BudgetLinesReviewAccordion = ({
                                             isReviewMode={true}
                                             servicesComponentNumber={group.servicesComponentNumber}
                                             action=""
-                                            clin={{ showColumn: showCLINColumn }}
+                                            clin={{ showColumn: showCLINColumn, readOnly: clinReadOnly }}
                                             errorStatuses={showBudgetLineErrors ? VALIDATABLE_BLI_STATUSES : undefined}
                                             highlightedFieldByBudgetLineId={highlightedFieldByBudgetLineId}
                                         />
