@@ -289,24 +289,25 @@ const BLIRow = ({
                         <dd className="margin-0">{getProcurementShopLabel(budgetLine)}</dd>
                     </dl>
                 )}
-                {/* Kept viewable once a de-obligation has been approved, even after the pending
-                    request above is resolved (OPS-6489 AC10). */}
-                {hasApprovedDeObligation && (
-                    <>
-                        <dl className="grid-col-auto margin-top-0 font-12px">
-                            <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                            <dd className="margin-0">{formatCurrency(budgetLine.original_obligated_amount)}</dd>
-                        </dl>
-                        <dl className="grid-col-auto margin-top-0 font-12px">
-                            <dt className="margin-0 text-base-dark">Total De-obligated to Date</dt>
-                            <dd className="margin-0">{formatCurrency(budgetLine.total_de_obligated_to_date)}</dd>
-                        </dl>
-                    </>
-                )}
                 <div className="grid-col display-flex flex-justify-end flex-align-end margin-bottom-1">
                     {!readOnly && (canDeObligate ? deObligateButton : changeIcons)}
                 </div>
             </div>
+            {/* Own row, rather than packed into the flex-wrap row above: Created By/Description/
+                Procurement Shop's variable widths otherwise push just one of these two fields
+                onto an orphaned second line instead of keeping them together (OPS-6489 AC10). */}
+            {hasApprovedDeObligation && (
+                <div className="grid-row grid-gap-4 margin-top-1">
+                    <dl className="grid-col-auto margin-y-0 font-12px">
+                        <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
+                        <dd className="margin-0">{formatCurrency(budgetLine.original_obligated_amount)}</dd>
+                    </dl>
+                    <dl className="grid-col-auto margin-y-0 font-12px">
+                        <dt className="margin-0 text-base-dark">Total De-obligated to Date</dt>
+                        <dd className="margin-0">{formatCurrency(budgetLine.total_de_obligated_to_date)}</dd>
+                    </dl>
+                </div>
+            )}
         </td>
     );
     return (
