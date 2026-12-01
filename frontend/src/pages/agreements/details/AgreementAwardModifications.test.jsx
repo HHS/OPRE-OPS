@@ -21,7 +21,10 @@ vi.mock("../../../components/Agreements/ContractModificationEdits", () => ({
 // Render the real Accordion's heading + children without USWDS DOM plumbing.
 vi.mock("../../../components/UI/Accordion/Accordion", () => ({
     default: ({ heading, children, dataCy }) => (
-        <div data-cy={dataCy}>
+        <div
+            data-cy={dataCy}
+            data-testid={dataCy}
+        >
             <div data-testid="accordion-heading">{heading}</div>
             {children}
         </div>
@@ -46,6 +49,7 @@ const CONTRACT_RECORD = {
 
 const MOD_RECORD = {
     ...CONTRACT_RECORD,
+    is_modification: true,
     fiscal_year_label: "FY 2025 Contract Modification (01/15/2025)",
     modification_number: "Mod 1"
 };
@@ -83,6 +87,27 @@ describe("AgreementAwardModifications", () => {
         expect(screen.getAllByText("Small Business").length).toBeGreaterThan(0);
         expect(screen.getByText("Base")).toBeInTheDocument();
         expect(screen.getByText("Mod 1")).toBeInTheDocument();
+    });
+
+    it("shows Modification Information on a contract mod's accordion and Award Information on the award's (OPS-6513)", () => {
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
+            data: [CONTRACT_RECORD, MOD_RECORD],
+            isLoading: false,
+            isError: false
+        });
+
+        render(<AgreementAwardModifications agreement={agreement} />);
+
+        const award = within(screen.getByTestId("award-mod-accordion-0"));
+        expect(award.getByText("Award Information")).toBeInTheDocument();
+        expect(award.queryByText("Modification Information")).not.toBeInTheDocument();
+
+        const mod = within(screen.getByTestId("award-mod-accordion-1"));
+        expect(mod.getByText("Modification Information")).toBeInTheDocument();
+        expect(mod.getByText("Modification Date")).toBeInTheDocument();
+        expect(mod.getByText("Modification Amount")).toBeInTheDocument();
+        expect(mod.queryByText("Award Information")).not.toBeInTheDocument();
+        expect(mod.queryByText("Award Date")).not.toBeInTheDocument();
     });
 
     it("lists a contract mod's edits as label/value pills inside its accordion (OPS-6513)", () => {

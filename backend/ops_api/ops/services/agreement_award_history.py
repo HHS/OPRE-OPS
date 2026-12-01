@@ -271,6 +271,8 @@ class AgreementAwardHistoryService:
 
         record = {
             "fiscal_year_label": build_fiscal_year_label(label_date, is_modification),
+            # Whether this entry is a contract mod's, not the initial award (OPS-6513).
+            "is_modification": is_modification,
             "award_date": action_date,
             "award_amount": award_step.award_amount if award_step else None,
             "contract_total": action.agreement_total,

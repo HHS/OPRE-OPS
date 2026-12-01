@@ -30,6 +30,7 @@ class TestAgreementAwardHistoryEndpoint:
 
         award = data[0]
         assert award["fiscal_year_label"] == "FY 2024 Award"
+        assert award["is_modification"] is False
         assert award["modification_number"] == "Base"
         assert award["award_amount"] == "1000000.00"
         assert award["contract_total"] == "5000000.00"
@@ -42,6 +43,7 @@ class TestAgreementAwardHistoryEndpoint:
         assert award["requisition_number"] == "REQ-000444"
 
         assert data[1]["fiscal_year_label"] == "FY 2025 Contract Modification (01/15/2025)"
+        assert data[1]["is_modification"] is True
         assert data[1]["edits"] == []
         assert data[1]["modification_number"] == "Mod 1"
 

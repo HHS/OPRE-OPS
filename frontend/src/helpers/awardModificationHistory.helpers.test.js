@@ -132,6 +132,34 @@ describe("awardModificationHistory helpers", () => {
             expect(requisition.fields.map((f) => f.label)).toEqual(["Requisition #", "Requisition Approval Date"]);
         });
 
+        it("shows Modification Information instead of Award Information on a contract mod's entry (OPS-6513)", () => {
+            const record = {
+                is_modification: true,
+                award_date: "2025-03-01",
+                award_amount: "250000.00",
+                contract_total: "5250000.00",
+                modification_number: "P00001"
+            };
+            const groups = getAwardModificationSections(record).flat();
+            expect(groups.map((g) => g.title)).toEqual([
+                "Modification Information",
+                "Vendor Information",
+                "Contract Information",
+                "Requisition Information"
+            ]);
+            const modification = groups[0];
+            expect(modification.dataCy).toBe("modification-information");
+            expect(modification.fields.map((f) => [f.label, f.value])).toEqual([
+                ["Modification Date", "March 1, 2025"],
+                ["Modification Amount", "$250,000.00"]
+            ]);
+        });
+
+        it("shows TBD for a contract mod's date and amount until it is awarded", () => {
+            const [modification] = getAwardModificationSections({ is_modification: true }).flat();
+            expect(modification.fields.map((f) => f.value)).toEqual([NO_DATA, NO_DATA]);
+        });
+
         it("applies NO_DATA to every missing field", () => {
             const record = {
                 award_date: null,

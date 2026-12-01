@@ -7822,6 +7822,12 @@ components:
             A contract mod's date is its award date once awarded, otherwise the date the Division
             Director approved it.
           example: FY 2025 Contract Modification (03/01/2025)
+        is_modification:
+          type: boolean
+          description: >-
+            True for a contract modification's entry, false for the initial award. A modification's
+            award_date and award_amount are its modification date and amount.
+          example: true
         award_date:
           type: string
           format: date
