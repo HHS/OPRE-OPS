@@ -243,6 +243,94 @@ class TestAgreementAwardHistoryService:
         finally:
             cleanup_award_history(loaded_db, agreement)
 
+    def test_undated_cycle_sorts_last(self, loaded_db, app_ctx):
+        """The history is oldest-first, with undated cycles last, even after a modification.
+        The frontend's newest-first reversal relies on this."""
+        agreement = ContractAgreement(
+            name="Award History Undated Sorts Last Test",
+            agreement_type=AgreementType.CONTRACT,
+        )
+        loaded_db.add(agreement)
+        loaded_db.flush()
+
+        # The undated cycle is the initial award and is created first, so neither DB order nor
+        # "initial award before mods" can satisfy the assertion; only the undated-last sort can.
+        award_action = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=None,
+        )
+        loaded_db.add(award_action)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, award_action.id)
+
+        mod = AgreementMod(agreement_id=agreement.id, number="Mod 1", mod_type=ModType.ADMIN)
+        loaded_db.add(mod)
+        loaded_db.flush()
+        mod_action = ProcurementAction(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+        )
+        loaded_db.add(mod_action)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, mod_action.id)
+        loaded_db.commit()
+
+        try:
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert [r["fiscal_year_label"] for r in records] == ["FY 2024 Mod 1", "Award"]
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_initial_award_sorts_before_mod_on_same_date(self, loaded_db, app_ctx):
+        """The initial award comes before a mod awarded on the same date. The frontend's
+        newest-first reversal relies on this."""
+        agreement = ContractAgreement(
+            name="Award History Same Date Tie Test",
+            agreement_type=AgreementType.CONTRACT,
+        )
+        loaded_db.add(agreement)
+        loaded_db.flush()
+
+        same_date = date(2024, 6, 26)
+        # Created mod-first so DB order can't satisfy the assertion; only the tie-break can.
+        mod = AgreementMod(agreement_id=agreement.id, number="Mod 1", mod_type=ModType.ADMIN)
+        loaded_db.add(mod)
+        loaded_db.flush()
+        mod_action = ProcurementAction(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=same_date,
+        )
+        loaded_db.add(mod_action)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, mod_action.id)
+
+        award_action = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=same_date,
+        )
+        loaded_db.add(award_action)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, award_action.id)
+        loaded_db.commit()
+
+        try:
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert [r["fiscal_year_label"] for r in records] == ["FY 2024 Award", "FY 2024 Mod 1"]
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
     def test_resolves_fields_for_aa_agreement(self, loaded_db, app_ctx):
         """The Contract/AA subtype resolution works for AaAgreement too (Decision 1a)."""
         vendor = Vendor(name="AA Vendor", duns="999888777", vendor_type=VendorType.LARGE_BUSINESS)
