@@ -504,15 +504,15 @@ describe("useRequestPreAwardApproval — contract mod budget lines (OPS-6513)", 
         ]
     });
 
-    it("validates only the mod's own lines, so another Planned line with a past date doesn't block it", () => {
+    it("validates every Planned or Executing line on the agreement, so another Planned line with a past date blocks it", () => {
         const agreement = buildAgreement({
             budget_line_items: [{ ...modLine, date_needed: futureDateISO() }, pastPlannedLine]
         });
         const { result } = setup(agreement, modTrackerData([modLine.id]), { allow_past_obligate_by_dates: false });
 
-        expect(result.current.validatableBudgetLines.map((bli) => bli.id)).toEqual([modLine.id]);
-        expect(result.current.hasBLIError).toBe(false);
-        expect(result.current.pageErrors).toEqual({});
+        expect(result.current.validatableBudgetLines.map((bli) => bli.id)).toEqual([modLine.id, pastPlannedLine.id]);
+        expect(result.current.hasBLIError).toBe(true);
+        expect(result.current.pageErrors).toHaveProperty("date_needed");
         expect(result.current.isStep4Completed).toBe(true);
     });
 

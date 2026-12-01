@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect } from "react";
-import { getTrackerBudgetLines } from "../../../helpers/procurementTracker.helpers";
 import { flushSync } from "react-dom";
 import { useBlocker } from "react-router-dom";
 import { useTrailNavigate } from "../../../hooks/useBreadcrumbTrail.hooks";
@@ -63,7 +62,6 @@ export default function useRequestPreAwardApproval(agreementId) {
         grantNumbers,
         groupedBudgetLinesByServicesComponent,
         preAwardMemoDocuments,
-        activeTracker,
         step4,
         step5
     } = usePreAwardApprovalData(agreementId);
@@ -94,14 +92,11 @@ export default function useRequestPreAwardApproval(agreementId) {
     // Only PLANNED and IN_EXECUTION budget lines require pre-award validation.
     // DRAFT lines aren't yet committed for approval; OBLIGATED lines have already
     // completed the full award cycle and don't need pre-award checks.
-    // A contract mod's request covers only the lines that mod executed (OPS-6513), so other
-    // Planned lines on the agreement, which belong to no cycle yet, don't block it.
+    // Every such line on the agreement counts, a contract mod's request included (OPS-6513): the
+    // page shows them all, and the request locks the whole agreement until its tracker completes.
     const validatableBudgetLines = useMemo(
-        () =>
-            getTrackerBudgetLines(activeTracker, allBudgetLines).filter(
-                /** @param {any} bli */ (bli) => VALIDATABLE_BLI_STATUSES.includes(bli.status)
-            ),
-        [activeTracker, allBudgetLines]
+        () => allBudgetLines.filter(/** @param {any} bli */ (bli) => VALIDATABLE_BLI_STATUSES.includes(bli.status)),
+        [allBudgetLines]
     );
 
     const [agreementValidationResults, setAgreementValidationResults] = useState(null);
