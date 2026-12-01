@@ -17,7 +17,7 @@ const baseRequest = {
     agreement_id: 42,
     created_by: 503,
     created_on: "2026-11-17",
-    modification_type: "MODIFIED_LOE",
+    edits: [{ id: 1, modification_type: "MODIFIED_LOE" }],
     budget_line_items: []
 };
 
@@ -34,24 +34,45 @@ describe("ContractModificationReviewCard", () => {
         vi.clearAllMocks();
     });
 
+    it("renders Agreement, Requested by, and the request date", () => {
+        renderCard();
+
+        expect(screen.getByText("Contract Modification")).toBeInTheDocument();
+        expect(screen.getByText("Agreement Name B")).toBeInTheDocument();
+        expect(screen.getByText("Sheila Celentano")).toBeInTheDocument();
+    });
+
     it.each([
-        ["MODIFIED_LOE", "Modified LOE"],
-        ["ADMIN", "Admin Change"],
-        ["AS_IS", "As-Is"],
-        ["DE_OBLIGATION", "De-obligation"]
-    ])(
-        "renders Agreement, Modification Type (%s -> %s), Requested by, and the request date",
-        (modificationType, label) => {
-            renderCard({ modification_type: modificationType });
+        [[{ modification_type: "MODIFIED_LOE" }], ["Modified Level of Effort"]],
+        [[{ modification_type: "ADMIN_CHANGE" }], ["Admin Change"]],
+        [[{ modification_type: "DE_OBLIGATION" }], ["De-obligation"]],
+        [[], ["As-Is"]]
+    ])("renders a tag for each modification type present in the edits (%j -> %j)", (edits, expectedLabels) => {
+        renderCard({ edits });
 
-            expect(screen.getByText("Contract Modifications")).toBeInTheDocument();
-            expect(screen.getByText("Agreement Name B")).toBeInTheDocument();
+        for (const label of expectedLabels) {
             expect(screen.getByText(label)).toBeInTheDocument();
-            expect(screen.getByText("Sheila Celentano")).toBeInTheDocument();
         }
-    );
+    });
 
-    it("has a 'Review Agreement' link instead of quick approve/decline icons (OPS-6489)", () => {
+    it("groups a request mixing multiple edit types into one card, with one tag per type, in a fixed order", () => {
+        renderCard({
+            edits: [
+                { id: 1, modification_type: "DE_OBLIGATION" },
+                { id: 2, modification_type: "MODIFIED_LOE" },
+                { id: 3, modification_type: "ADMIN_CHANGE" }
+            ]
+        });
+
+        const tags = screen.getAllByText(/Modified Level of Effort|Admin Change|De-obligation/);
+        expect(tags.map((tag) => tag.textContent)).toEqual([
+            "Modified Level of Effort",
+            "Admin Change",
+            "De-obligation"
+        ]);
+    });
+
+    it("has a 'Review agreement' link instead of quick approve/decline icons (OPS-6489)", () => {
         renderCard();
 
         expect(screen.getByRole("button", { name: /review agreement agreement name b/i })).toBeInTheDocument();
