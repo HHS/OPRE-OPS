@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     getCurrentProcurementTracker,
+    getCurrentTrackerPerAgreement,
     getNextModificationNumber,
     getRequiredStepTypes,
     getRequiredSteps,
@@ -54,6 +55,18 @@ describe("getCurrentProcurementTracker", () => {
     it("returns undefined for no trackers", () => {
         expect(getCurrentProcurementTracker(undefined)).toBeUndefined();
         expect(getCurrentProcurementTracker([])).toBeUndefined();
+    });
+});
+
+describe("getCurrentTrackerPerAgreement", () => {
+    it("keeps each agreement's current tracker, or its first one when none is active or completed", () => {
+        const trackers = [
+            { id: 3, agreement_id: 1, status: "ACTIVE", created_on: "2026-11-02T00:00:00" },
+            { id: 1, agreement_id: 1, status: "COMPLETED", created_on: "2025-01-01T00:00:00" },
+            { id: 2, agreement_id: 2, status: "INACTIVE", created_on: "2025-06-01T00:00:00" }
+        ];
+        expect(getCurrentTrackerPerAgreement(trackers).map((tracker) => tracker.id)).toEqual([3, 2]);
+        expect(getCurrentTrackerPerAgreement(undefined)).toEqual([]);
     });
 });
 

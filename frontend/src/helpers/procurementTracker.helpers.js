@@ -65,6 +65,25 @@ export const getCurrentProcurementTracker = (trackers) =>
         .sort(newestFirst)[0];
 
 /**
+ * One tracker per agreement, for views that list agreements by tracker (the procurement
+ * dashboard): each agreement's current tracker ({@link getCurrentProcurementTracker}), or its first
+ * listed one when none is active or completed. An agreement with a contract mod has more than one
+ * tracker (OPS-6513).
+ * @param {ProcurementTracker[] | undefined | null} trackers
+ * @returns {ProcurementTracker[]}
+ */
+export const getCurrentTrackerPerAgreement = (trackers) => {
+    /** @type {Map<number, ProcurementTracker[]>} */
+    const byAgreement = new Map();
+    for (const tracker of trackers ?? []) {
+        const group = byAgreement.get(tracker.agreement_id) ?? [];
+        group.push(tracker);
+        byAgreement.set(tracker.agreement_id, group);
+    }
+    return [...byAgreement.values()].map((group) => getCurrentProcurementTracker(group) ?? group[0]);
+};
+
+/**
  * The steps this tracker's procurement cycle needs, in order. An As-Is contract mod skips steps
  * 2-4, so it has three (OPS-6513); every other tracker has all six.
  * @param {ProcurementTracker | undefined | null} tracker
