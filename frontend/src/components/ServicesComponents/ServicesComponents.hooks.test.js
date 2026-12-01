@@ -341,6 +341,40 @@ describe("useServicesComponents", () => {
             expect(result.current.showModal).toBe(true);
             expect(setAlertMock).not.toHaveBeenCalled();
         });
+
+        it("blocks deleting a parent SC when a sibling legacy sub-component has an Obligated line, since they share a number (OPS-3268, caught in human review)", () => {
+            // makeDeleteCase removes every SC sharing this bare number together, parent and
+            // sub-component alike, regardless of which one's icon was clicked -- so the
+            // sub-component's own Obligated line must still block the parent's delete. Narrowing
+            // this check to the parent's own grouping label (like the delete-set matcher) would
+            // let it through and orphan the sub-component's Obligated line on Save.
+            const parentAndSubComponent = [
+                { id: 10, number: 2, display_title: "SC2" },
+                { id: 11, number: 2, sub_component: "A", display_title: "SC2-A" }
+            ];
+            useEditAgreementMock.mockReturnValue({ services_components: parentAndSubComponent });
+            const subComponentObligatedLine = {
+                id: 900,
+                status: "OBLIGATED",
+                services_component_number: 2,
+                serviceComponentGroupingLabel: "2-A"
+            };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [subComponentObligatedLine]);
+
+            act(() => {
+                result.current.handleDelete(2);
+            });
+
+            expect(result.current.showModal).toBe(false);
+            expect(dispatchMock).not.toHaveBeenCalled();
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "error",
+                    heading: "This services component can't be deleted",
+                    isCloseable: false
+                })
+            );
+        });
     });
 
     describe("handleDelete — PoP impact of removing an SC", () => {
@@ -871,6 +905,40 @@ describe("useServicesComponents", () => {
             );
         });
 
+        it("blocks deleting a parent SC when a sibling legacy sub-component has a line locked by a submitted Modified-LOE contract modification (OPS-3268, caught in review)", () => {
+            // Same reasoning as the sibling Executing/Obligated test above: makeDeleteCase removes
+            // every SC sharing this bare number together, so a locked line on the SIBLING
+            // sub-component must still block deleting the parent, not just a locked line on the
+            // parent's own lines (allMatchedBudgetLines, the narrow delete-set matcher, would miss it).
+            const parentAndSubComponent = [
+                { id: 10, number: 2, display_title: "SC2" },
+                { id: 11, number: 2, sub_component: "A", display_title: "SC2-A" }
+            ];
+            useEditAgreementMock.mockReturnValue({ services_components: parentAndSubComponent });
+            const subComponentLockedLine = {
+                id: 900,
+                status: "PLANNED",
+                services_component_number: 2,
+                serviceComponentGroupingLabel: "2-A",
+                _meta: { isDeletable: false, inReviewModification: true }
+            };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [subComponentLockedLine]);
+
+            act(() => {
+                result.current.handleDelete(2);
+            });
+
+            expect(result.current.showModal).toBe(false);
+            expect(dispatchMock).not.toHaveBeenCalled();
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "error",
+                    heading: "This services component can't be deleted",
+                    isCloseable: false
+                })
+            );
+        });
+
         it("does not block the whole SC for an OBE line that merely has _meta.isDeletable false, only for inReviewModification (OPS-3268)", () => {
             // _meta.isDeletable is also false for an OBE line (and for a plain in_review line) --
             // neither blocks the SC's own deletion server-side, since both are already correctly
@@ -947,6 +1015,34 @@ describe("useServicesComponents", () => {
                 { id: 11, number: 2, sub_component: "A", display_title: "SC2-A" }
             ];
             useEditAgreementMock.mockReturnValue({ services_components: parentAndSubComponent });
+            const parentLine = { id: 900, status: "DRAFT", serviceComponentGroupingLabel: "2" };
+            const subComponentLine = { id: 901, status: "DRAFT", serviceComponentGroupingLabel: "2-A" };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [parentLine, subComponentLine]);
+
+            act(() => {
+                result.current.handleDelete(2);
+            });
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: parentLine });
+            expect(dispatchMock).not.toHaveBeenCalledWith({
+                type: "DELETE_BUDGET_LINE_ITEM",
+                payload: subComponentLine
+            });
+        });
+
+        it("selects the parent SC by identity, not array order, when a legacy sub-component shares its number (OPS-3268, caught in human review)", () => {
+            // get_list has no ORDER BY, so a sub-component can come back before its parent. Without
+            // excluding sub-components from the findIndex lookup, this would resolve
+            // selectedServicesComponent to the sub-component instead, and the delete set below would
+            // wrongly match only the sub-component's lines by its "2-A" grouping label.
+            const subComponentFirst = [
+                { id: 11, number: 2, sub_component: "A", display_title: "SC2-A" },
+                { id: 10, number: 2, display_title: "SC2" }
+            ];
+            useEditAgreementMock.mockReturnValue({ services_components: subComponentFirst });
             const parentLine = { id: 900, status: "DRAFT", serviceComponentGroupingLabel: "2" };
             const subComponentLine = { id: 901, status: "DRAFT", serviceComponentGroupingLabel: "2-A" };
             const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [parentLine, subComponentLine]);

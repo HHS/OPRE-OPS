@@ -259,7 +259,14 @@ const useServicesComponents = (
      * @param {number} number
      */
     const handleDelete = (number) => {
-        const index = servicesComponents.findIndex((component) => component.number === number);
+        // get_list has no ORDER BY, so a legacy sub-component sharing this number can come back
+        // before its parent -- matching by bare number alone could then resolve to the
+        // sub-component instead of the parent the user actually clicked (OPS-3268, human review).
+        // Only a parent has no sub_component, and only one parent exists per number, so this is
+        // unambiguous without needing the SC's id plumbed through from the click handler.
+        const index = servicesComponents.findIndex(
+            (component) => component.number === number && !component.sub_component
+        );
         const selectedServicesComponent = servicesComponents[index];
         // Match a line by its SC's grouping label when it has one: moving a line to another SC
         // updates the label (via its number) and leaves services_component_id stale until save.
@@ -302,11 +309,24 @@ const useServicesComponents = (
         // locked-by-contract-modification) and the Draft/Planned exclusion can share it.
         const allMatchedBudgetLines = allBudgetLines.filter(isOnSelectedSc);
 
+        // Deliberately broader than isOnSelectedSc (the delete-set matcher above): makeDeleteCase
+        // removes every SC sharing this bare number together, parent and legacy sub-components
+        // alike, regardless of which one's icon was clicked. So an Executing/Obligated line on a
+        // SIBLING sub-component must still block deleting the parent -- narrowing this to the
+        // parent's own grouping label (like isOnSelectedSc) would let that sibling's line get
+        // orphaned and PATCHed to unassigned on Save (OPS-3268, caught in human review after the
+        // sub-component delete-set fix above). Falls back to a direct id match for a budget line
+        // that hasn't been through decorateBudgetLinesForEditor (which always sets
+        // services_component_number alongside the id).
+        const isInSameNumberGroup = (budgetLine) =>
+            budgetLine.services_component_number != null
+                ? budgetLine.services_component_number === selectedServicesComponent.number
+                : budgetLine.services_component_id === selectedServicesComponent.id;
         const hasExecutingBudgetLines =
             selectedServicesComponent?.id != null &&
             nonDraftBudgetLines.some(
                 (budgetLine) =>
-                    isOnSelectedSc(budgetLine) &&
+                    isInSameNumberGroup(budgetLine) &&
                     [BLI_STATUS.EXECUTING, BLI_STATUS.OBLIGATED].includes(budgetLine.status)
             );
         if (hasExecutingBudgetLines) {
@@ -335,8 +355,13 @@ const useServicesComponents = (
         // line, neither of which blocks the SC's own deletion server-side -- they're already
         // correctly kept/unassigned with no further action needed. Using the broader flag here
         // would wrongly block deleting an otherwise-unlocked SC (OPS-3268, caught by Copilot).
-        const hasLockedBudgetLines = allMatchedBudgetLines.some(
-            (budgetLine) => budgetLine._meta?.inReviewModification === true
+        //
+        // Also deliberately checked via isInSameNumberGroup, not allMatchedBudgetLines: a locked
+        // line on a SIBLING sub-component must block the parent's delete too, the same reason
+        // hasExecutingBudgetLines above isn't based on the narrow delete-set matcher either
+        // (OPS-3268, caught in review after the Executing/Obligated broadening).
+        const hasLockedBudgetLines = allBudgetLines.some(
+            (budgetLine) => isInSameNumberGroup(budgetLine) && budgetLine._meta?.inReviewModification === true
         );
         if (hasLockedBudgetLines) {
             setAlert({
