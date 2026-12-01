@@ -298,9 +298,17 @@ describe("useServicesComponents", () => {
             );
         });
 
-        it("goes by a line's current SC number, not its saved services_component_id (moved line)", () => {
+        it("goes by a line's current SC grouping label, not its saved services_component_id (moved line)", () => {
             useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
-            const movedLine = { id: 900, status: "OBLIGATED", services_component_id: 2, services_component_number: 1 };
+            // A real move stamps both fields together (CreateBLIsAndSCs.helpers.js) -- include
+            // both here so this fixture matches production decoration.
+            const movedLine = {
+                id: 900,
+                status: "OBLIGATED",
+                services_component_id: 2,
+                services_component_number: 1,
+                serviceComponentGroupingLabel: "1"
+            };
             // An unrelated OBE line actually on SC2, so SC2 isn't "empty" (AC1) for this test's purposes.
             const unrelatedObeLine = { id: 901, status: "PLANNED", is_obe: true, services_component_id: 2 };
             const { result } = renderUseServicesComponents(
@@ -584,13 +592,44 @@ describe("useServicesComponents", () => {
             });
 
             expect(result.current.showModal).toBe(true);
-            expect(result.current.modalProps.heading).toBe("Delete SC1's Draft and Planned budget lines too?");
-            expect(result.current.modalProps.description).toBe(
+            // Names only the status actually present (OPS-3268, caught in human review): a
+            // Draft-only SC shouldn't say "Draft and Planned", and vice versa.
+            expect(result.current.modalProps.heading).toBe(
+                `Delete SC1's ${status === "DRAFT" ? "Draft" : "Planned"} budget lines too?`
+            );
+            expect(result.current.modalProps.description).toContain(
                 "This Services Component has Draft and/or Planned budget lines. Choose whether to delete them along with it, or keep them unassigned."
             );
             expect(result.current.modalProps.actionButtonText).toBe("Delete");
             expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
             expect(result.current.modalProps.secondaryButtonText).toBe("Cancel");
+        });
+
+        // A Planned line defaults to approval-routed (non-superuser, non-tracked agreement), so
+        // its modal description previews that outcome up front; a Draft line is never
+        // approval-routed, so it doesn't (OPS-3268, caught in human review).
+        it("previews the Division Director approval outcome when the SC has a Planned line", () => {
+            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
+            const plannedLine = { id: 900, status: "PLANNED", services_component_id: 1 };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [plannedLine]);
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+
+            expect(result.current.modalProps.description).toContain("Division Director approval");
+        });
+
+        it("doesn't mention Division Director approval when the SC only has a Draft line", () => {
+            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
+            const draftLine = { id: 900, status: "DRAFT", services_component_id: 1 };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [draftLine]);
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+
+            expect(result.current.modalProps.description).not.toContain("Division Director");
         });
 
         it("dispatches deleting the Draft/Planned lines and the SC, in that order, when the user picks Delete", () => {
@@ -798,12 +837,15 @@ describe("useServicesComponents", () => {
             });
         });
 
-        it("excludes a Planned line locked by a submitted Modified-LOE contract modification, like in_review (OPS-3268)", () => {
+        it("blocks the delete entirely when a Planned line is locked by a submitted Modified-LOE contract modification (OPS-3268)", () => {
             // This lock (_meta.isDeletable false) is a separate mechanism from in_review -- it's
             // set while a Modified-LOE contract-modification request is submitted and undecided,
-            // with no BudgetLineItemChangeRequest involved. The standalone per-line delete icon
-            // already refuses it (BLIRow.jsx), so bundling it into this bulk delete would reproduce
-            // the exact same partial-delete risk the in_review exclusion above guards against.
+            // with no BudgetLineItemChangeRequest involved. Unlike a plain in_review line, this
+            // lock also blocks deleting the SC itself server-side
+            // (_check_not_in_review_modification): excluding the locked line from the delete set
+            // isn't enough, since the Draft line's DELETE would still commit on Save while the
+            // SC's own DELETE then 400s. So the whole action must be blocked proactively here,
+            // the same as Executing/Obligated -- not offered via the delete-or-keep modal.
             useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
             const draftLine = { id: 900, status: "DRAFT", services_component_id: 1 };
             const lockedPlannedLine = {
@@ -812,31 +854,21 @@ describe("useServicesComponents", () => {
                 services_component_id: 1,
                 _meta: { isDeletable: false, inReviewModification: true }
             };
-            const setHasUnsavedChanges = vi.fn();
-            const { result } = renderUseServicesComponents(
-                setHasUnsavedChanges,
-                undefined,
-                [],
-                [draftLine, lockedPlannedLine]
-            );
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [draftLine, lockedPlannedLine]);
 
             act(() => {
                 result.current.handleDelete(1);
             });
 
-            expect(result.current.showModal).toBe(true);
-            expect(result.current.modalProps.actionButtonText).toBe("Delete");
-            expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
-
-            act(() => {
-                result.current.modalProps.handleConfirm();
-            });
-
-            expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: draftLine });
-            expect(dispatchMock).not.toHaveBeenCalledWith({
-                type: "DELETE_BUDGET_LINE_ITEM",
-                payload: lockedPlannedLine
-            });
+            expect(result.current.showModal).toBe(false);
+            expect(dispatchMock).not.toHaveBeenCalled();
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "error",
+                    heading: "This services component can't be deleted",
+                    isCloseable: false
+                })
+            );
         });
 
         it("falls through to the generic delete confirmation when the SC's only lines are OBE", () => {
@@ -851,6 +883,33 @@ describe("useServicesComponents", () => {
             expect(result.current.showModal).toBe(true);
             expect(result.current.modalProps.actionButtonText).toBe("Delete");
             expect(result.current.modalProps.tertiaryButtonText).toBeUndefined();
+        });
+
+        it("doesn't bundle a legacy sub-component's Draft line into its parent's delete set, even though they share a number (OPS-3268)", () => {
+            // A legacy sub-component shares its parent's number (e.g. parent "2" and sub-component
+            // "2-A" both have number 2); matching by bare number alone would wrongly treat the
+            // sub-component's lines as the parent's. Caught in human review.
+            const parentAndSubComponent = [
+                { id: 10, number: 2, display_title: "SC2" },
+                { id: 11, number: 2, sub_component: "A", display_title: "SC2-A" }
+            ];
+            useEditAgreementMock.mockReturnValue({ services_components: parentAndSubComponent });
+            const parentLine = { id: 900, status: "DRAFT", serviceComponentGroupingLabel: "2" };
+            const subComponentLine = { id: 901, status: "DRAFT", serviceComponentGroupingLabel: "2-A" };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [parentLine, subComponentLine]);
+
+            act(() => {
+                result.current.handleDelete(2);
+            });
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: parentLine });
+            expect(dispatchMock).not.toHaveBeenCalledWith({
+                type: "DELETE_BUDGET_LINE_ITEM",
+                payload: subComponentLine
+            });
         });
     });
 

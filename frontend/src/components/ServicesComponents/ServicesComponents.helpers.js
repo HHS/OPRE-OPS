@@ -1,4 +1,5 @@
 import { BLI_STATUS } from "../../helpers/budgetLines.helpers";
+import { getServiceComponentGroupingLabel } from "../../helpers/servicesComponent.helpers";
 import { SERVICE_REQ_TYPES, SEVERABLE_OPTIONS } from "./ServicesComponents.constants";
 
 /**
@@ -99,11 +100,13 @@ export const getServicesComponentChangeMessages = (changeRequests) =>
  * @returns {boolean}
  */
 export function hasObligatedBudgetLines(servicesComponent, allBudgetLines = []) {
-    // Match a line by its SC number when it has one: moving a line to another SC updates the
-    // number and leaves services_component_id stale until save. Mirrors ServicesComponents.hooks.js.
+    // Match a line by its SC's grouping label when it has one -- a bare number isn't enough,
+    // since a legacy sub-component shares its parent's number (OPS-3268). Mirrors
+    // ServicesComponents.hooks.js's isOnSelectedSc.
+    const scGroupingLabel = getServiceComponentGroupingLabel(servicesComponent);
     const isOnSc = (budgetLine) =>
-        budgetLine.services_component_number != null
-            ? budgetLine.services_component_number === servicesComponent.number
+        budgetLine.serviceComponentGroupingLabel != null
+            ? budgetLine.serviceComponentGroupingLabel === scGroupingLabel
             : budgetLine.services_component_id === servicesComponent.id;
     return (
         servicesComponent?.id != null &&

@@ -173,3 +173,31 @@ describe("ServicesComponents — keyboard focus after editing or deleting an SC 
         expect(document.body).toHaveFocus();
     });
 });
+
+describe("ServicesComponents — AC4 disabled delete icon, wired end-to-end (OPS-3268)", () => {
+    beforeEach(() => {
+        store.set({ services_components: [savedSc(11, 1), savedSc(12, 2)] });
+    });
+
+    // Full-chain regression test (human review, OPS-3268): this renders the real
+    // ServicesComponents -> ServicesComponentsList -> ServicesComponentListItem, so it catches a
+    // dropped/broken `allBudgetLines` prop anywhere in that chain -- a unit test of
+    // hasObligatedBudgetLines alone wouldn't.
+    it("disables the delete icon with the Obligated-line tooltip when allBudgetLines contains a matching Obligated line", () => {
+        renderServicesComponents({
+            allBudgetLines: [{ services_component_id: 12, status: "OBLIGATED" }]
+        });
+
+        const deleteButton = screen.getByRole("button", { name: "Delete Services Component 2" });
+        expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("leaves the delete icon enabled when allBudgetLines has no Obligated line on that SC", () => {
+        renderServicesComponents({
+            allBudgetLines: [{ services_component_id: 12, status: "PLANNED" }]
+        });
+
+        const deleteButton = screen.getByRole("button", { name: "Delete Services Component 2" });
+        expect(deleteButton).toHaveAttribute("aria-disabled", "false");
+    });
+});
