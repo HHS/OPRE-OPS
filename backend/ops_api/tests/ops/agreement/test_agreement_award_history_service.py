@@ -653,6 +653,7 @@ class TestPendingDeObligationRecords:
             assert len(first_only) == 1
             assert first_only[0]["total_de_obligated_to_date"] == Decimal("100000.00")
             assert first_only[0]["obligated_to_date"] == Decimal("400000.00")
+            assert first_only[0]["contract_total"] == Decimal("400000.00")
 
             assert submit_de_obligation(basic_user_auth_client, bli.id, 50000.00).status_code == 200
             second_mod_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
@@ -663,16 +664,19 @@ class TestPendingDeObligationRecords:
             records = service.get_award_history(agreement.id)
             assert len(records) == 2
             first, second = records
-            # The first request's own record is unchanged by the second approval.
+            # The first request's own record is unchanged by the second approval -- including
+            # its contract_total, which used to come from the live (so now $350,000) total.
             assert first["award_amount"] == Decimal("100000.00")
             assert first["original_obligated_amount"] == Decimal("500000.00")
             assert first["total_de_obligated_to_date"] == Decimal("100000.00")
             assert first["obligated_to_date"] == Decimal("400000.00")
+            assert first["contract_total"] == Decimal("400000.00")
             # The second request's record reflects the cumulative total as of its own approval.
             assert second["award_amount"] == Decimal("50000.00")
             assert second["original_obligated_amount"] == Decimal("500000.00")
             assert second["total_de_obligated_to_date"] == Decimal("150000.00")
             assert second["obligated_to_date"] == Decimal("350000.00")
+            assert second["contract_total"] == Decimal("350000.00")
 
             # Deleting the line afterward must not crash, and must leave both records as-is.
             loaded_db.expire_all()
@@ -683,7 +687,9 @@ class TestPendingDeObligationRecords:
             records_after_delete = service.get_award_history(agreement.id)
             assert len(records_after_delete) == 2
             assert records_after_delete[0]["total_de_obligated_to_date"] == Decimal("100000.00")
+            assert records_after_delete[0]["contract_total"] == Decimal("400000.00")
             assert records_after_delete[1]["total_de_obligated_to_date"] == Decimal("150000.00")
+            assert records_after_delete[1]["contract_total"] == Decimal("350000.00")
         finally:
             cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
 

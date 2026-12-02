@@ -1,10 +1,11 @@
 """A user's request to start a Contract Modification on an Awarded agreement (#3268)."""
 
 from datetime import datetime
+from decimal import Decimal
 from enum import Enum, auto
 from typing import Optional
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, String, Table, text
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric, String, Table, text
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -88,6 +89,14 @@ class ContractModificationRequest(BaseModel):
         ForeignKey("agreement_mod.id", ondelete="SET NULL"), nullable=True
     )
     agreement_mod = relationship("AgreementMod")
+
+    # Set on approval: Agreement.applied_agreement_total immediately after THIS request's own
+    # change is applied (OPS-6489 follow-up). Without this, a de-obligation request that never
+    # gets a real ProcurementAction (see agreement_award_history.py) would otherwise have to
+    # show the agreement's current, live total on its synthesized "Pending" record -- which
+    # changes every time a later request is approved, contradicting its own (snapshot-based)
+    # original/total-de-obligated amounts.
+    agreement_total_at_approval: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
 
     edits = relationship("ContractModificationEdit", secondary=contract_modification_request_edits)
     budget_line_items = relationship("BudgetLineItem", secondary=contract_modification_request_budget_line_items)

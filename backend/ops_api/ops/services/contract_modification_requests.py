@@ -265,6 +265,9 @@ class ContractModificationRequestService:
 
         request.status = ContractModificationRequestStatus.APPROVED
         request.agreement_mod_id = agreement_mod.id
+        # Snapshot now, with this request's own change already applied above -- see the
+        # column's own docstring (models/contract_modification_requests.py).
+        request.agreement_total_at_approval = request.agreement.applied_agreement_total
 
     def _budget_lines_for_edits(self, edits: list) -> dict[int, BudgetLineItem]:
         """One query for every edit's budget line, keyed by id -- avoids a round trip per edit

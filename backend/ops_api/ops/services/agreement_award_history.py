@@ -340,11 +340,17 @@ class AgreementAwardHistoryService:
             "obligated_to_date": obligated_to_date,
             "original_obligated_amount": original_obligated_amount,
             "total_de_obligated_to_date": total_de_obligated_to_date,
-            # Never agreement.agreement_total: that nets a pending, unapproved de-obligation
-            # request the moment it's merely submitted (BudgetLineItem.net_amount), which would
-            # retroactively change an EARLIER, already-decided record's own total before the
-            # later request is even reviewed (OPS-6489 follow-up review finding).
-            "contract_total": agreement.applied_agreement_total,
+            # request.agreement_total_at_approval is a snapshot taken at approval time
+            # (ContractModificationRequestService._approve()); never the live
+            # agreement.applied_agreement_total, which keeps changing as later requests are
+            # approved, contradicting this record's own (also snapshot-based)
+            # original/total-de-obligated amounts (OPS-6489 follow-up review finding). Falls
+            # back to the live total only for a request approved before this column existed.
+            "contract_total": (
+                request.agreement_total_at_approval
+                if request.agreement_total_at_approval is not None
+                else agreement.applied_agreement_total
+            ),
             "contract_number": agreement.contract_number,
             "modification_number": PENDING_MODIFICATION_LABEL,
             "requisition_approval_date": (
