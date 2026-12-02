@@ -106,6 +106,7 @@ describe("AgreementAwardModifications", () => {
         expect(mod.getByText("Modification Information")).toBeInTheDocument();
         expect(mod.getByText("Modification Date")).toBeInTheDocument();
         expect(mod.getByText("Modification Amount")).toBeInTheDocument();
+        expect(mod.getByText("Contract Total")).toBeInTheDocument();
         expect(mod.queryByText("Award Information")).not.toBeInTheDocument();
         expect(mod.queryByText("Award Date")).not.toBeInTheDocument();
     });

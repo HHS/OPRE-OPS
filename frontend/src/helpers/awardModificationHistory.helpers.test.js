@@ -151,13 +151,14 @@ describe("awardModificationHistory helpers", () => {
             expect(modification.dataCy).toBe("modification-information");
             expect(modification.fields.map((f) => [f.label, f.value])).toEqual([
                 ["Modification Date", "March 1, 2025"],
-                ["Modification Amount", "$250,000.00"]
+                ["Modification Amount", "$250,000.00"],
+                ["Contract Total", "$5,250,000.00"]
             ]);
         });
 
-        it("shows TBD for a contract mod's date and amount until it is awarded", () => {
+        it("shows TBD for a contract mod's date, amount and contract total until they're known", () => {
             const [modification] = getAwardModificationSections({ is_modification: true }).flat();
-            expect(modification.fields.map((f) => f.value)).toEqual([NO_DATA, NO_DATA]);
+            expect(modification.fields.map((f) => f.value)).toEqual([NO_DATA, NO_DATA, NO_DATA]);
         });
 
         it("applies NO_DATA to every missing field", () => {
