@@ -14,31 +14,30 @@ from models import (
     AgreementHistory,
     AgreementHistoryType,
     AgreementMod,
-    AgreementReason,
-    AgreementType,
-    AwardType,
     BudgetLineItemStatus,
-    ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationEdit,
     ContractModificationRequest,
     ContractModificationRequestNotification,
     ContractModificationRequestStatus,
-    ContractType,
     ModificationEditType,
     ModType,
     OpsEvent,
     OpsEventType,
-    ProcurementAction,
-    ProcurementActionStatus,
     Project,
-    ServicesComponent,
-    User,
 )
 from ops_api.ops.utils.cans import calculate_can_funding
-
-SYSTEM_OWNER_USER_ID = 503
-BASIC_USER_ID = 521
+from ops_api.tests.utils import (
+    BASIC_USER_ID,
+    SYSTEM_OWNER_USER_ID,
+)
+from ops_api.tests.utils import cleanup_de_obligation_agreement as _cleanup
+from ops_api.tests.utils import de_obligation_url as _de_obligation_url
+from ops_api.tests.utils import make_contract_agreement as _make_agreement
+from ops_api.tests.utils import make_contract_bli as _make_bli
+from ops_api.tests.utils import review_contract_modification as _review_mod
+from ops_api.tests.utils import submit_contract_modification as _submit_mod
+from ops_api.tests.utils import submit_de_obligation as _submit_de_obligation
 
 
 @pytest.fixture()
@@ -48,92 +47,6 @@ def modified_loe_enabled(app):
     app.config["ENABLE_MODIFIED_LOE_EDITS"] = True
     yield
     app.config["ENABLE_MODIFIED_LOE_EDITS"] = original
-
-
-def _de_obligation_url(bli_id):
-    return url_for("api.budget-line-item-de-obligation", id=bli_id)
-
-
-def _submit_de_obligation(client, bli_id, requested_amount, **kwargs):
-    body = {} if requested_amount is None else {"requested_amount": str(requested_amount)}
-    return client.post(_de_obligation_url(bli_id), json=body, **kwargs)
-
-
-def _submit_mod(client, agreement_id, **body):
-    return client.post(url_for("api.agreements-contract-modifications", id=agreement_id), json=body)
-
-
-def _review_mod(client, request_id, action="APPROVE", **body):
-    return client.patch(
-        url_for("api.contract-modification-requests-item", id=request_id), json={"action": action, **body}
-    )
-
-
-def _make_agreement(loaded_db, test_project, *, awarded: bool, name_suffix: str):
-    agreement = ContractAgreement(
-        name=f"De-obligation Test Agreement {name_suffix}",
-        contract_number=f"CTDEOB{name_suffix}",
-        contract_type=ContractType.FIRM_FIXED_PRICE,
-        agreement_type=AgreementType.CONTRACT,
-        project_id=test_project.id,
-        product_service_code_id=2,
-        description="Agreement for the OPS-6488 de-obligation tests",
-        agreement_reason=AgreementReason.NEW_REQ,
-        project_officer_id=SYSTEM_OWNER_USER_ID,
-        awarding_entity_id=1,
-    )
-    loaded_db.add(agreement)
-    loaded_db.flush()
-    agreement.team_members.append(loaded_db.get(User, BASIC_USER_ID))
-    if awarded:
-        loaded_db.add(
-            ProcurementAction(
-                agreement_id=agreement.id, status=ProcurementActionStatus.AWARDED, award_type=AwardType.NEW_AWARD
-            )
-        )
-    loaded_db.commit()
-    loaded_db.refresh(agreement)
-    return agreement
-
-
-def _make_bli(loaded_db, agreement, test_can, status, amount=500000.00):
-    sc = ServicesComponent(agreement_id=agreement.id, number=1, optional=False)
-    loaded_db.add(sc)
-    loaded_db.commit()
-
-    bli = ContractBudgetLineItem(
-        agreement_id=agreement.id,
-        line_description="De-obligation test BLI",
-        amount=amount,
-        can_id=test_can.id,
-        date_needed=datetime.date(2043, 1, 1),
-        status=status,
-        proc_shop_fee_percentage=0,
-        created_by=SYSTEM_OWNER_USER_ID,
-        services_component_id=sc.id,
-    )
-    loaded_db.add(bli)
-    loaded_db.commit()
-    return bli, sc
-
-
-def _cleanup(loaded_db, agreement_id, bli_id, sc):
-    loaded_db.rollback()
-    params = {"id": agreement_id}
-    loaded_db.execute(text("DELETE FROM contract_modification_request WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM contract_modification_edit WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM agreement_mod WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), params)
-    loaded_db.commit()
-    for bli in loaded_db.query(ContractBudgetLineItem).filter_by(agreement_id=agreement_id).all():
-        loaded_db.delete(bli)
-    loaded_db.commit()
-    loaded_db.delete(sc)
-    loaded_db.commit()
-    agreement = loaded_db.get(ContractAgreement, agreement_id)
-    if agreement is not None:
-        loaded_db.delete(agreement)
-        loaded_db.commit()
 
 
 def _get_edit(loaded_db, bli_id):

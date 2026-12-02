@@ -61,27 +61,35 @@ describe("awardModificationHistory helpers", () => {
     });
 
     describe("getAwardModificationFields", () => {
-        it("returns 12 fields in the mockup order", () => {
-            const record = {
-                award_date: "2024-06-26",
-                award_amount: "1000000.00",
-                contract_total: "5000000.00",
-                contract_number: "C-1",
-                modification_number: "Base",
-                requisition_approval_date: "2024-06-20",
-                requisition_number: "R-1",
-                vendor_name: "Flexion Inc.",
-                vendor_unique_entity_id: "123456789",
-                vendor_type: "SMALL_BUSINESS",
-                purchase_order_number: "PO-1",
-                task_order_number: "TO-1"
-            };
-            const fields = getAwardModificationFields(record);
-            expect(fields).toHaveLength(12);
+        const awardRecord = {
+            is_modification: false,
+            award_date: "2024-06-26",
+            award_amount: "1000000.00",
+            contract_total: "5000000.00",
+            obligated_to_date: "5000000.00",
+            original_obligated_amount: null,
+            total_de_obligated_to_date: null,
+            contract_number: "C-1",
+            modification_number: "Base",
+            requisition_approval_date: "2024-06-20",
+            requisition_number: "R-1",
+            vendor_name: "Flexion Inc.",
+            vendor_unique_entity_id: "123456789",
+            vendor_type: "SMALL_BUSINESS",
+            purchase_order_number: "PO-1",
+            task_order_number: "TO-1"
+        };
+
+        it("returns 15 fields in the mockup order, with Award-flavored labels for the initial award", () => {
+            const fields = getAwardModificationFields(awardRecord);
+            expect(fields).toHaveLength(15);
             expect(fields.map((f) => f.label)).toEqual([
                 "Award Date",
                 "Award Amount",
                 "Contract Total",
+                "Obligated to Date",
+                "Original Obligated Amount",
+                "Total De-obligated to Date",
                 "Contract #",
                 "Modification #",
                 "Requisition Approval Date",
@@ -94,25 +102,19 @@ describe("awardModificationHistory helpers", () => {
             ]);
             expect(fields[0].value).toBe("June 26, 2024");
             expect(fields[1].value).toBe("$1,000,000.00");
-            expect(fields[9].value).toBe("Small Business");
+            expect(fields.find((f) => f.dataCy === "vendor-type").value).toBe("Small Business");
         });
 
-        it("groups every field into the four mockup sections across two columns", () => {
-            const record = {
-                award_date: "2024-06-26",
-                award_amount: "1000000.00",
-                contract_total: "5000000.00",
-                contract_number: "C-1",
-                modification_number: "Base",
-                requisition_approval_date: "2024-06-20",
-                requisition_number: "R-1",
-                vendor_name: "Flexion Inc.",
-                vendor_unique_entity_id: "123456789",
-                vendor_type: "SMALL_BUSINESS",
-                purchase_order_number: "PO-1",
-                task_order_number: "TO-1"
-            };
-            const columns = getAwardModificationSections(record);
+        it("uses Modification-flavored labels for a modification record", () => {
+            const fields = getAwardModificationFields({ ...awardRecord, is_modification: true });
+            const byDataCy = Object.fromEntries(fields.map((f) => [f.dataCy, f]));
+            expect(byDataCy["award-date"].label).toBe("Modification Date");
+            expect(byDataCy["award-amount"].label).toBe("Modification Amount");
+            expect(byDataCy["contract-total"].label).toBe("Contract Total to Date");
+        });
+
+        it("groups the initial award into the four mockup sections across two columns, with no modification-only fields", () => {
+            const columns = getAwardModificationSections(awardRecord);
             expect(columns).toHaveLength(2);
 
             const groups = columns.flat();
@@ -123,20 +125,72 @@ describe("awardModificationHistory helpers", () => {
                 "Requisition Information"
             ]);
 
-            // Every field lands in exactly one section, none dropped.
+            // Every award-specific field lands in exactly one section; the modification-only
+            // fields (Obligated to Date, Original Obligated Amount, Total De-obligated to
+            // Date) are not shown for the initial award.
             const grouped = groups.flatMap((g) => g.fields);
             expect(grouped).toHaveLength(12);
             expect(new Set(grouped.map((f) => f.dataCy)).size).toBe(12);
+            expect(grouped.map((f) => f.dataCy)).not.toContain("obligated-to-date");
+            expect(grouped.map((f) => f.dataCy)).not.toContain("original-obligated-amount");
+            expect(grouped.map((f) => f.dataCy)).not.toContain("total-de-obligated-to-date");
 
             const requisition = groups.find((g) => g.title === "Requisition Information");
             expect(requisition.fields.map((f) => f.label)).toEqual(["Requisition #", "Requisition Approval Date"]);
         });
 
+        it("groups a modification record into Modification/Contract/Requisition Information, with no Vendor Information", () => {
+            const columns = getAwardModificationSections({ ...awardRecord, is_modification: true });
+            expect(columns).toHaveLength(2);
+
+            const groups = columns.flat();
+            expect(groups.map((g) => g.title)).toEqual([
+                "Modification Information",
+                "Contract Information",
+                "Requisition Information"
+            ]);
+
+            const modificationInformation = groups.find((g) => g.title === "Modification Information");
+            expect(modificationInformation.fields.map((f) => f.dataCy)).toEqual([
+                "award-date",
+                "modification-number",
+                "award-amount",
+                "obligated-to-date",
+                "contract-total"
+            ]);
+        });
+
+        it("adds Original Obligated Amount / Total De-obligated to Date only when populated (the de-obligation Pending record)", () => {
+            const pendingRecord = {
+                ...awardRecord,
+                is_modification: true,
+                fiscal_year_label: "Pending",
+                modification_number: "Pending",
+                original_obligated_amount: "500000.00",
+                total_de_obligated_to_date: "100000.00"
+            };
+            const columns = getAwardModificationSections(pendingRecord);
+            const modificationInformation = columns.flat().find((g) => g.title === "Modification Information");
+            expect(modificationInformation.fields.map((f) => f.dataCy)).toEqual([
+                "award-date",
+                "modification-number",
+                "award-amount",
+                "obligated-to-date",
+                "contract-total",
+                "original-obligated-amount",
+                "total-de-obligated-to-date"
+            ]);
+        });
+
         it("applies NO_DATA to every missing field", () => {
             const record = {
+                is_modification: false,
                 award_date: null,
                 award_amount: null,
                 contract_total: null,
+                obligated_to_date: null,
+                original_obligated_amount: null,
+                total_de_obligated_to_date: null,
                 contract_number: null,
                 modification_number: null,
                 requisition_approval_date: null,

@@ -210,5 +210,31 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         apiRequest({ url: `/budget-line-items/${obligatedBliId}` }).then((response) => {
             expect(Number(response.body.amount)).to.eq(800);
         });
+
+        // A de-obligation approved this way never gets a formal Modification # (OPS-6489
+        // follow-up): it shows as its own "Pending" record on Award & Modifications, with the
+        // original/cumulative de-obligated amounts AC27 requires stay viewable. A re-run (or a
+        // Cypress retry) of this test on this shared agreement can leave an earlier attempt's
+        // own approved-but-unlinked de-obligation around too -- sorted oldest-first, so this
+        // run's own record is always the *last* "Pending" accordion on the page.
+        cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
+        cy.contains('[data-cy^="award-mod-accordion-"]', "Pending")
+            .last()
+            .find("button.usa-accordion__button")
+            .first()
+            .click();
+        // Re-query fresh rather than reusing a DOM alias: expanding the accordion re-renders
+        // its content, and the alias's cached element can be stale by the time this runs.
+        cy.contains('[data-cy^="award-mod-accordion-"]', "Pending").last().within(() => {
+            cy.contains("Modification Information").should("be.visible");
+            cy.contains("Modification Amount").should("be.visible");
+            cy.contains("$200.00").should("be.visible");
+            cy.contains("Original Obligated Amount").should("be.visible");
+            cy.contains("$1,000.00").should("be.visible");
+            cy.contains("Total De-obligated to Date").should("be.visible");
+            cy.contains("Obligated to Date").should("be.visible");
+            cy.contains("$800.00").should("be.visible");
+            cy.contains("Vendor Information").should("not.exist");
+        });
     });
 });

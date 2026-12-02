@@ -13,9 +13,18 @@ class AgreementAwardHistoryRecordSchema(Schema):
     """
 
     fiscal_year_label = fields.String(required=True)
+    # True for a modification cycle (including a pending, not-yet-numbered de-obligation
+    # record), False for the initial award. Drives which field grouping the frontend shows.
+    is_modification = fields.Boolean(required=True)
     award_date = fields.Date(allow_none=True)
     award_amount = fields.Decimal(places=2, as_string=True, allow_none=True)
     contract_total = fields.Decimal(places=2, as_string=True, allow_none=True)
+    # Non-de-obligation records mirror contract_total here (no distinct meaning yet); a
+    # pending de-obligation record's own remaining-obligated figure, OPS-6489 follow-up.
+    obligated_to_date = fields.Decimal(places=2, as_string=True, allow_none=True)
+    # De-obligation-only (OPS-6489 follow-up): null for every other record type.
+    original_obligated_amount = fields.Decimal(places=2, as_string=True, allow_none=True)
+    total_de_obligated_to_date = fields.Decimal(places=2, as_string=True, allow_none=True)
     contract_number = fields.String(allow_none=True)
     # The AWARD step's step-6 Modification # ("Base", "P00001"…) when the COR entered one;
     # otherwise "Base" for the initial award / the AgreementMod number (e.g. "Mod 1").

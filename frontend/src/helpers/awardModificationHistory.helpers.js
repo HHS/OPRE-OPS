@@ -35,17 +35,42 @@ export const displayCurrency = (value) => (value == null ? NO_DATA : formatCurre
 export const displayVendorType = (value) => (value ? formatVendorType(value) : NO_DATA);
 
 /**
- * Build the ordered label/value field list for one award/modification record.
- * The order matches the mockup: 5 per row, so a 5-column flex-wrap lays them out
- * as rows of 5, 5, and 2.
+ * Build the ordered label/value field list for one award/modification record. A
+ * modification record (`is_modification: true`, including a synthesized "Pending"
+ * de-obligation record, OPS-6489 follow-up) uses "Modification"-flavored labels for
+ * the date/amount/contract-total fields and adds an "Obligated to Date" field; the
+ * initial award keeps the original "Award"-flavored labels.
  *
  * @param {Object} record - A single award-history record from the API.
  * @returns {{label: string, value: string, dataCy: string}[]}
  */
 export const getAwardModificationFields = (record) => [
-    { label: "Award Date", value: displayDate(record.award_date), dataCy: "award-date" },
-    { label: "Award Amount", value: displayCurrency(record.award_amount), dataCy: "award-amount" },
-    { label: "Contract Total", value: displayCurrency(record.contract_total), dataCy: "contract-total" },
+    {
+        label: record.is_modification ? "Modification Date" : "Award Date",
+        value: displayDate(record.award_date),
+        dataCy: "award-date"
+    },
+    {
+        label: record.is_modification ? "Modification Amount" : "Award Amount",
+        value: displayCurrency(record.award_amount),
+        dataCy: "award-amount"
+    },
+    {
+        label: record.is_modification ? "Contract Total to Date" : "Contract Total",
+        value: displayCurrency(record.contract_total),
+        dataCy: "contract-total"
+    },
+    { label: "Obligated to Date", value: displayCurrency(record.obligated_to_date), dataCy: "obligated-to-date" },
+    {
+        label: "Original Obligated Amount",
+        value: displayCurrency(record.original_obligated_amount),
+        dataCy: "original-obligated-amount"
+    },
+    {
+        label: "Total De-obligated to Date",
+        value: displayCurrency(record.total_de_obligated_to_date),
+        dataCy: "total-de-obligated-to-date"
+    },
     { label: "Contract #", value: displayText(record.contract_number), dataCy: "contract-number" },
     { label: "Modification #", value: displayText(record.modification_number), dataCy: "modification-number" },
     {
@@ -74,9 +99,20 @@ export const getAwardModificationFields = (record) => [
 
 /**
  * Group the award/modification fields into the labeled sections shown in the mockup,
- * arranged as two columns. Each column is a list of groups stacked vertically:
+ * arranged as two columns. Each column is a list of groups stacked vertically.
+ *
+ * The initial award (`is_modification: false`):
  *
  *   Column 1: Award Information,   Vendor Information
+ *   Column 2: Contract Information, Requisition Information
+ *
+ * A modification record (`is_modification: true`, per the Figma redesign applied to
+ * every modification-type record, OPS-6489 follow-up) has no Vendor Information and
+ * uses a "Modification Information" group instead of "Award Information", with its
+ * Original Obligated Amount / Total De-obligated to Date fields included only when
+ * populated (the de-obligation "Pending" record):
+ *
+ *   Column 1: Modification Information
  *   Column 2: Contract Information, Requisition Information
  *
  * @param {Object} record - A single award-history record from the API.
@@ -90,22 +126,42 @@ export const getAwardModificationSections = (record) => {
         fields: dataCys.map((cy) => byDataCy[cy])
     });
 
+    const contractAndRequisitionColumn = [
+        group("Contract Information", "contract-information", [
+            "contract-number",
+            "modification-number",
+            "purchase-order-number",
+            "task-order-number"
+        ]),
+        group("Requisition Information", "requisition-information", ["requisition-number", "requisition-approval-date"])
+    ];
+
+    if (record.is_modification) {
+        const modificationFieldDataCys = [
+            "award-date",
+            "modification-number",
+            "award-amount",
+            "obligated-to-date",
+            "contract-total"
+        ];
+        if (record.original_obligated_amount != null) {
+            modificationFieldDataCys.push("original-obligated-amount");
+        }
+        if (record.total_de_obligated_to_date != null) {
+            modificationFieldDataCys.push("total-de-obligated-to-date");
+        }
+
+        return [
+            [group("Modification Information", "modification-information", modificationFieldDataCys)],
+            contractAndRequisitionColumn
+        ];
+    }
+
     return [
         [
             group("Award Information", "award-information", ["award-date", "award-amount", "contract-total"]),
             group("Vendor Information", "vendor-information", ["vendor", "unique-entity-id", "vendor-type"])
         ],
-        [
-            group("Contract Information", "contract-information", [
-                "contract-number",
-                "modification-number",
-                "purchase-order-number",
-                "task-order-number"
-            ]),
-            group("Requisition Information", "requisition-information", [
-                "requisition-number",
-                "requisition-approval-date"
-            ])
-        ]
+        contractAndRequisitionColumn
     ];
 };

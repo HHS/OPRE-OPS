@@ -1,20 +1,25 @@
 """Unit/integration tests for AgreementAwardHistoryService and its label helper."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from models import (
     AaAgreement,
     AgreementMod,
     AgreementType,
     AwardType,
+    BudgetLineItemStatus,
     ContractAgreement,
+    ContractBudgetLineItem,
+    ContractModificationRequest,
     GrantAgreement,
     ModType,
     ProcurementAction,
     ProcurementActionStatus,
+    ProcurementTracker,
     ProcurementTrackerStatus,
     ProcurementTrackerStepStatus,
     Vendor,
@@ -25,7 +30,26 @@ from ops_api.ops.services.agreement_award_history import (
     build_fiscal_year_label,
 )
 from ops_api.ops.services.ops_service import ResourceNotFoundError, ValidationError
-from ops_api.tests.utils import cleanup_award_history, make_awarded_tracker
+from ops_api.tests.utils import (
+    SYSTEM_OWNER_USER_ID,
+    cleanup_award_history,
+    cleanup_de_obligation_agreement,
+    make_awarded_tracker,
+    make_contract_agreement,
+    make_contract_bli,
+    review_contract_modification,
+    submit_contract_modification,
+    submit_de_obligation,
+)
+
+
+@pytest.fixture()
+def modified_loe_enabled(app):
+    """Turn ENABLE_MODIFIED_LOE_EDITS ON for the duration of a test."""
+    original = app.config.get("ENABLE_MODIFIED_LOE_EDITS", False)
+    app.config["ENABLE_MODIFIED_LOE_EDITS"] = True
+    yield
+    app.config["ENABLE_MODIFIED_LOE_EDITS"] = original
 
 
 class TestBuildFiscalYearLabel:
@@ -56,8 +80,10 @@ class TestAgreementAwardHistoryService:
         # Oldest-first: initial award, then modification.
         assert records[0]["fiscal_year_label"] == "FY 2024 Award"
         assert records[0]["modification_number"] == "Base"
+        assert records[0]["is_modification"] is False
         assert records[1]["fiscal_year_label"] == "FY 2025 Mod 1"
         assert records[1]["modification_number"] == "Mod 1"
+        assert records[1]["is_modification"] is True
 
     def test_mod_label_and_award_date_use_the_same_date_when_mod_date_diverges(self, loaded_db, app_ctx):
         """A mod's fiscal-year label and its "Award Date" field must both derive from
@@ -109,6 +135,9 @@ class TestAgreementAwardHistoryService:
         assert record["award_date"] == date(2024, 6, 26)
         assert record["award_amount"] == Decimal("1000000.00")
         assert record["contract_total"] == Decimal("5000000.00")
+        # Non-de-obligation records mirror contract_total here (OPS-6489 follow-up).
+        assert record["obligated_to_date"] == record["contract_total"]
+        assert record["is_modification"] is False
         assert record["contract_number"] == "CONTRACT-001"
         assert record["requisition_number"] == "REQ-000444"
         assert record["requisition_approval_date"] == date(2024, 6, 20)
@@ -470,3 +499,267 @@ class TestAgreementAwardHistoryService:
         finally:
             loaded_db.delete(agreement)
             loaded_db.commit()
+
+
+class TestPendingDeObligationRecords:
+    """OPS-6489 follow-up: a synthesized "Pending" record for an approved de-obligation
+    modification whose ``AgreementMod`` hasn't (yet) been picked up by a real
+    ``ProcurementAction`` -- see the module docstring on ``agreement_award_history.py``."""
+
+    def test_approved_de_obligation_produces_a_pending_record(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD1")
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            mod_request_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            response = review_contract_modification(division_director_auth_client, mod_request_id, "APPROVE")
+            assert response.status_code == 200, response.json
+
+            loaded_db.expire_all()
+            request = loaded_db.get(ContractModificationRequest, mod_request_id)
+
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert len(records) == 1
+            record = records[0]
+            assert record["fiscal_year_label"] == "Pending"
+            assert record["modification_number"] == "Pending"
+            assert record["is_modification"] is True
+            assert record["award_date"] == request.reviewed_on.date()
+            assert record["award_amount"] == Decimal("100000.00")
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("100000.00")
+            assert record["obligated_to_date"] == Decimal("400000.00")
+            assert record["contract_total"] == agreement.agreement_total
+            assert record["requisition_number"] is None
+            assert record["requisition_approval_date"] is None
+            assert record["vendor_name"] is None
+            assert record["purchase_order_number"] is None
+            assert record["task_order_number"] is None
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_pending_record_sums_amounts_across_bundled_budget_lines(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD2")
+        bli_one, sc = make_contract_bli(
+            loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=500000.00
+        )
+        bli_two, _ = make_contract_bli(
+            loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=300000.00, sc_number=2
+        )
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli_one.id, 100000.00).status_code == 200
+            assert submit_de_obligation(basic_user_auth_client, bli_two.id, 50000.00).status_code == 200
+            mod_request_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            response = review_contract_modification(division_director_auth_client, mod_request_id, "APPROVE")
+            assert response.status_code == 200, response.json
+
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert len(records) == 1
+            record = records[0]
+            assert record["award_amount"] == Decimal("150000.00")
+            assert record["original_obligated_amount"] == Decimal("800000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("150000.00")
+            assert record["obligated_to_date"] == Decimal("650000.00")
+        finally:
+            # Deletes every budget line/services component under the agreement, including
+            # bli_two's -- bli_id is unused by the helper, kept only for its signature.
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli_one.id, sc)
+
+    def test_pending_record_falls_back_to_edit_snapshot_when_budget_line_was_deleted(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """The budget line being deleted after approval doesn't crash the Pending record --
+        it falls back to the submit-time snapshot on the edit itself, same reasoning as
+        ``_de_obligations_applied`` (``contract_modification_edits.py``)."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD3")
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            mod_request_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            response = review_contract_modification(division_director_auth_client, mod_request_id, "APPROVE")
+            assert response.status_code == 200, response.json
+
+            loaded_db.expire_all()
+            bli_row = loaded_db.get(ContractBudgetLineItem, bli.id)
+            loaded_db.delete(bli_row)
+            loaded_db.commit()
+
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert len(records) == 1
+            record = records[0]
+            assert record["award_amount"] == Decimal("100000.00")
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("100000.00")
+            assert record["obligated_to_date"] == Decimal("400000.00")
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_in_review_request_produces_no_pending_record(
+        self, modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+    ):
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD4")
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            assert submit_contract_modification(basic_user_auth_client, agreement.id).status_code == 201
+
+            service = AgreementAwardHistoryService(loaded_db)
+            assert service.get_award_history(agreement.id) == []
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_declined_request_produces_no_pending_record(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD5")
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            mod_request_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            response = review_contract_modification(division_director_auth_client, mod_request_id, "DECLINE")
+            assert response.status_code == 200, response.json
+
+            service = AgreementAwardHistoryService(loaded_db)
+            assert service.get_award_history(agreement.id) == []
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_mixed_request_execute_and_de_obligate_produces_no_pending_record(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """A de-obligation riding along with budget lines to execute classifies as
+        ModType.AS_IS, not ModType.DE_OBLIGATION (mod_type()'s own rule) -- no Pending
+        record, matching the live app (nothing here is "pending a number")."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD6")
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        planned = ContractBudgetLineItem(
+            agreement_id=agreement.id,
+            line_description="Planned line to execute",
+            amount=50000.00,
+            can_id=test_can.id,
+            date_needed=date.today(),
+            status=BudgetLineItemStatus.PLANNED,
+            proc_shop_fee_percentage=0,
+            created_by=SYSTEM_OWNER_USER_ID,
+            services_component_id=sc.id,
+        )
+        loaded_db.add(planned)
+        loaded_db.commit()
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            submitted = submit_contract_modification(
+                basic_user_auth_client, agreement.id, budget_line_item_ids=[planned.id]
+            )
+            assert submitted.status_code == 201, submitted.json
+
+            response = review_contract_modification(division_director_auth_client, submitted.json["id"], "APPROVE")
+            assert response.status_code == 200, response.json
+
+            service = AgreementAwardHistoryService(loaded_db)
+            assert service.get_award_history(agreement.id) == []
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_pending_record_sorts_by_reviewed_on_relative_to_a_real_award(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """Protects the newest-first display PR #6609 relies on: the Pending record's own
+        sort key (``reviewed_on``) must interleave correctly with a real cycle's
+        ``date_awarded_obligated``, not just always sort last."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=False, name_suffix="PD7")
+        action = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+            agreement_total=Decimal("3000000.00"),
+        )
+        loaded_db.add(action)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, action.id)
+        loaded_db.commit()
+
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            mod_request_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            response = review_contract_modification(division_director_auth_client, mod_request_id, "APPROVE")
+            assert response.status_code == 200, response.json
+
+            # Pin the Pending record's own sort key earlier than the real award.
+            request = loaded_db.get(ContractModificationRequest, mod_request_id)
+            request.reviewed_on = datetime(2024, 1, 1)
+            loaded_db.commit()
+
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert len(records) == 2
+            assert records[0]["fiscal_year_label"] == "Pending"
+            assert records[1]["fiscal_year_label"] == "FY 2024 Award"
+
+            # Now pin it after the real award instead -- it must flip to last.
+            request.reviewed_on = datetime(2024, 12, 1)
+            loaded_db.commit()
+
+            records = service.get_award_history(agreement.id)
+            assert records[0]["fiscal_year_label"] == "FY 2024 Award"
+            assert records[1]["fiscal_year_label"] == "Pending"
+        finally:
+            loaded_db.rollback()
+            # The tracker must go before cleanup_de_obligation_agreement's raw DELETE on
+            # procurement_action -- its FK to that table has no ON DELETE cascade.
+            for tracker in loaded_db.scalars(
+                select(ProcurementTracker).where(ProcurementTracker.agreement_id == agreement.id)
+            ).all():
+                loaded_db.delete(tracker)
+            loaded_db.commit()
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)

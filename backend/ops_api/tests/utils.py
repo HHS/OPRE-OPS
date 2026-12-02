@@ -1,15 +1,30 @@
-from sqlalchemy import select
+import datetime
+
+from flask import url_for
+from sqlalchemy import select, text
 
 from models import (
     AgreementMod,
+    AgreementReason,
+    AgreementType,
+    AwardType,
+    ContractAgreement,
+    ContractBudgetLineItem,
+    ContractType,
     DefaultProcurementTracker,
     DefaultProcurementTrackerStep,
     ProcurementAction,
+    ProcurementActionStatus,
     ProcurementTracker,
     ProcurementTrackerStatus,
     ProcurementTrackerStepStatus,
     ProcurementTrackerStepType,
+    ServicesComponent,
+    User,
 )
+
+SYSTEM_OWNER_USER_ID = 503
+BASIC_USER_ID = 521
 
 
 def cleanup_award_history(loaded_db, agreement, vendor=None):
@@ -99,6 +114,106 @@ def make_awarded_tracker(
     loaded_db.add_all([pre_award_step, award_step])
     loaded_db.flush()
     return tracker
+
+
+def de_obligation_url(bli_id):
+    return url_for("api.budget-line-item-de-obligation", id=bli_id)
+
+
+def submit_de_obligation(client, bli_id, requested_amount, **kwargs):
+    """POST a de-obligation request on an Obligated budget line (OPS-6488)."""
+    body = {} if requested_amount is None else {"requested_amount": str(requested_amount)}
+    return client.post(de_obligation_url(bli_id), json=body, **kwargs)
+
+
+def submit_contract_modification(client, agreement_id, **body):
+    """POST the agreement's pending edits (plus any selected budget lines) for review."""
+    return client.post(url_for("api.agreements-contract-modifications", id=agreement_id), json=body)
+
+
+def review_contract_modification(client, request_id, action="APPROVE", **body):
+    """PATCH a Division Director's APPROVE/DECLINE decision on a contract modification request."""
+    return client.patch(
+        url_for("api.contract-modification-requests-item", id=request_id), json={"action": action, **body}
+    )
+
+
+def make_contract_agreement(loaded_db, test_project, *, awarded: bool, name_suffix: str):
+    """A minimal Awarded (or not) ContractAgreement for de-obligation/contract-modification
+    tests. ``awarded=True`` adds a bare AWARDED ProcurementAction (no tracker) -- just
+    enough for ``Agreement.is_awarded``, not enough to appear on the Award & Modifications
+    tab (see ``make_awarded_tracker`` above for that)."""
+    agreement = ContractAgreement(
+        name=f"De-obligation Test Agreement {name_suffix}",
+        contract_number=f"CTDEOB{name_suffix}",
+        contract_type=ContractType.FIRM_FIXED_PRICE,
+        agreement_type=AgreementType.CONTRACT,
+        project_id=test_project.id,
+        product_service_code_id=2,
+        description="Agreement for the OPS-6488/OPS-6489 de-obligation tests",
+        agreement_reason=AgreementReason.NEW_REQ,
+        project_officer_id=SYSTEM_OWNER_USER_ID,
+        awarding_entity_id=1,
+    )
+    loaded_db.add(agreement)
+    loaded_db.flush()
+    agreement.team_members.append(loaded_db.get(User, BASIC_USER_ID))
+    if awarded:
+        loaded_db.add(
+            ProcurementAction(
+                agreement_id=agreement.id, status=ProcurementActionStatus.AWARDED, award_type=AwardType.NEW_AWARD
+            )
+        )
+    loaded_db.commit()
+    loaded_db.refresh(agreement)
+    return agreement
+
+
+def make_contract_bli(loaded_db, agreement, test_can, status, amount=500000.00, sc_number=1):
+    """A ContractBudgetLineItem (and its own ServicesComponent) for de-obligation tests.
+
+    ``sc_number`` defaults to 1; pass a distinct value for a second budget line on the
+    same agreement -- ServicesComponent has a unique (agreement_id, number) constraint.
+    """
+    sc = ServicesComponent(agreement_id=agreement.id, number=sc_number, optional=False)
+    loaded_db.add(sc)
+    loaded_db.commit()
+
+    bli = ContractBudgetLineItem(
+        agreement_id=agreement.id,
+        line_description="De-obligation test BLI",
+        amount=amount,
+        can_id=test_can.id,
+        date_needed=datetime.date(2043, 1, 1),
+        status=status,
+        proc_shop_fee_percentage=0,
+        created_by=SYSTEM_OWNER_USER_ID,
+        services_component_id=sc.id,
+    )
+    loaded_db.add(bli)
+    loaded_db.commit()
+    return bli, sc
+
+
+def cleanup_de_obligation_agreement(loaded_db, agreement_id, bli_id, sc):
+    """Delete a ``make_contract_agreement``/``make_contract_bli`` fixture and everything a
+    de-obligation/contract-modification test may have created on top of it."""
+    loaded_db.rollback()
+    params = {"id": agreement_id}
+    loaded_db.execute(text("DELETE FROM contract_modification_request WHERE agreement_id = :id"), params)
+    loaded_db.execute(text("DELETE FROM contract_modification_edit WHERE agreement_id = :id"), params)
+    loaded_db.execute(text("DELETE FROM agreement_mod WHERE agreement_id = :id"), params)
+    loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), params)
+    loaded_db.commit()
+    for bli in loaded_db.query(ContractBudgetLineItem).filter_by(agreement_id=agreement_id).all():
+        loaded_db.delete(bli)
+    loaded_db.commit()
+    loaded_db.delete(sc)
+    loaded_db.commit()
+    agreement = loaded_db.get(ContractAgreement, agreement_id)
+    if agreement is not None:
+        loaded_db.delete(agreement)
+        loaded_db.commit()
 
 
 def remove_keys(d: dict, keys: list[str]):
