@@ -18,7 +18,11 @@ import {
     useUpdateGrantNumberMutation,
     useUpdateServicesComponentMutation
 } from "../../../api/opsAPI";
-import { cleanBudgetLineItemForApi, isNotDevelopedYet } from "../../../helpers/agreement.helpers";
+import {
+    cleanBudgetLineItemForApi,
+    CONTINUE_EDITING_BUTTON_TEXT,
+    isNotDevelopedYet
+} from "../../../helpers/agreement.helpers";
 import {
     BLI_STATUS,
     BLILabel,
@@ -171,7 +175,7 @@ const useCreateBLIsAndSCs = (
     const [deleteBudgetLineItem] = useDeleteBudgetLineItemMutation();
     const [submitDeObligation] = useSubmitDeObligationMutation();
     const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
-    const [blockerDisabledForCreateAgreement, setBlockerDisabledForCreateAgreement] = React.useState(false);
+    const [blockerDisabledForReviewScreen, setBlockerDisabledForReviewScreen] = React.useState(false);
     const [deleteServicesComponent] = useDeleteServicesComponentMutation();
     const [addServicesComponent] = useAddServicesComponentMutation();
     const [updateServicesComponent] = useUpdateServicesComponentMutation();
@@ -287,23 +291,35 @@ const useCreateBLIsAndSCs = (
         [servicesComponents]
     );
 
-    // Disable this blocker once the wizard advances past step 0. The review-screen
-    // caller (EditAgreementAndBudgetLines) never passes currentStep, so it stays 0 and
-    // this blocker remains disabled there — the review screen owns its own blocker via
-    // useNavigationBlocker. Do NOT pass currentStep from the review screen: that would
-    // activate a second live blocker and both would fire on the same navigation.
+    // OPS-1081: step 3 of the actual new-agreement creation wizard (workflow="agreement",
+    // neither edit nor review mode). In-page validation never lets a user reach step 3 without
+    // a title, so there's nothing to "exit" without saving — any attempt to leave should always
+    // offer to save, never the Exit treatment.
+    const isCreateMode = workflow === "agreement" && !isEditMode && !isReviewMode;
+
+    // Disable this blocker only for the review-screen caller (EditAgreementAndBudgetLines),
+    // which never passes currentStep — it stays undefined there, and that page owns its own
+    // blocker via useNavigationBlocker. Do NOT pass currentStep from the review screen: that
+    // would activate a second live blocker and both would fire on the same navigation. Every
+    // other caller (the standalone "SCs & Budget Lines" tab, which passes currentStep={0}, and
+    // the real multi-step creation wizard, which gets a real step number from
+    // CreateAgreementFlow) keeps this blocker active.
     React.useEffect(() => {
-        if (currentStep != 0) {
-            setBlockerDisabledForCreateAgreement(true);
+        if (currentStep === undefined) {
+            setBlockerDisabledForReviewScreen(true);
         }
     }, [currentStep]);
 
-    const blocker = useBlocker(
+    // Memoized so react-router doesn't see a new predicate function (and re-register the
+    // blocker) on every render — an inline arrow function here is a new reference every render.
+    const shouldBlockNavigation = React.useCallback(
         ({ currentLocation, nextLocation }) =>
-            !blockerDisabledForCreateAgreement &&
-            hasUnsavedChanges &&
-            currentLocation.pathname !== nextLocation.pathname
+            !blockerDisabledForReviewScreen &&
+            (hasUnsavedChanges || isCreateMode) &&
+            currentLocation.pathname !== nextLocation.pathname,
+        [blockerDisabledForReviewScreen, hasUnsavedChanges, isCreateMode]
     );
+    const blocker = useBlocker(shouldBlockNavigation);
 
     // Attach each BLI's current services-component PoP window (sc_period_start/sc_period_end)
     // for the "Obligate By must fall within PoP" validation (row error + tooltip in BLIRow, and
@@ -560,7 +576,7 @@ const useCreateBLIsAndSCs = (
                     heading:
                         "Budget changes require approval from your Division Director. Do you want to send it to approval?",
                     actionButtonText: "Send to Approval",
-                    secondaryButtonText: "Continue Editing",
+                    secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
                     handleConfirm: async () => {
                         try {
                             await sendExistingBLIsToApproval(
@@ -845,7 +861,7 @@ const useCreateBLIsAndSCs = (
         setModalProps({
             heading,
             actionButtonText,
-            secondaryButtonText: "Continue Editing",
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: () => {
                 if (isCreatingNewAgreement) {
                     // The agreement is only persisted once the user clicks "Create Agreement" on

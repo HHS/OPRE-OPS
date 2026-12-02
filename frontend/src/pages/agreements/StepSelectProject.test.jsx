@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { Provider } from "react-redux";
 import configureStore from "redux-mock-store";
 import StepSelectProject from "./StepSelectProject";
-import { useGetAllProjectsQuery, useDeleteAgreementMutation } from "../../api/opsAPI";
+import { useGetAllProjectsQuery, useDeleteAgreementMutation, useAddAgreementMutation } from "../../api/opsAPI";
 
 // ── Mock dependencies ────────────────────────────────────────────────────────
 
@@ -18,6 +18,8 @@ let blockerState = "unblocked";
 const mockReset = vi.fn();
 const mockProceed = vi.fn();
 const mockDeleteAgreement = vi.fn(() => ({ unwrap: () => Promise.resolve({ id: 42 }) }));
+const mockAddAgreement = vi.fn(() => ({ unwrap: () => Promise.resolve({ id: 99 }) }));
+const mockSetAlert = vi.fn();
 
 vi.mock("react-router-dom", async () => {
     const actual = await vi.importActual("react-router-dom");
@@ -33,7 +35,8 @@ vi.mock("react-router-dom", async () => {
 
 vi.mock("../../api/opsAPI", () => ({
     useGetAllProjectsQuery: vi.fn(),
-    useDeleteAgreementMutation: vi.fn()
+    useDeleteAgreementMutation: vi.fn(),
+    useAddAgreementMutation: vi.fn()
 }));
 
 // Stub heavy child components to keep tests fast and focused
@@ -81,18 +84,53 @@ vi.mock("../../components/UI/Modals/ConfirmationModal", () => ({
     )
 }));
 
+// Mirrors SaveChangesAndExitModal's real click wiring (setShowModal(false) before handleConfirm;
+// handleSecondary called directly, without an implicit setShowModal(false), when provided).
+vi.mock("../../components/UI/Modals/SaveChangesAndExitModal", () => ({
+    default: ({
+        heading,
+        description,
+        actionButtonText,
+        secondaryButtonText,
+        handleConfirm,
+        handleSecondary,
+        setShowModal
+    }) => (
+        <div data-testid="save-changes-modal">
+            {heading}
+            {description}
+            <button
+                type="button"
+                onClick={() => {
+                    setShowModal(false);
+                    handleConfirm();
+                }}
+            >
+                {actionButtonText}
+            </button>
+            <button
+                type="button"
+                onClick={() => handleSecondary()}
+            >
+                {secondaryButtonText}
+            </button>
+        </div>
+    )
+}));
+
 vi.mock("./EditModeTitle", () => ({ default: () => null }));
 
 // Stub the AgreementEditorContext hooks — provide minimal state
 let mockSelectedProject = null;
+let mockAgreement;
 vi.mock("../../components/Agreements/AgreementEditor/AgreementEditorContext.hooks", () => ({
-    useEditAgreement: () => ({ selected_project: mockSelectedProject }),
+    useEditAgreement: () => ({ selected_project: mockSelectedProject, agreement: mockAgreement }),
     useSetState: () => vi.fn(),
     useUpdateAgreement: () => vi.fn()
 }));
 
 vi.mock("../../hooks/use-alert.hooks", () => ({
-    default: () => ({ setAlert: vi.fn() })
+    default: () => ({ setAlert: mockSetAlert })
 }));
 
 // ── Test helpers ─────────────────────────────────────────────────────────────
@@ -134,7 +172,9 @@ describe("StepSelectProject", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         useDeleteAgreementMutation.mockReturnValue([mockDeleteAgreement]);
+        useAddAgreementMutation.mockReturnValue([mockAddAgreement]);
         mockSelectedProject = null;
+        mockAgreement = undefined;
         blockerState = "unblocked";
     });
 
@@ -255,8 +295,10 @@ describe("StepSelectProject", () => {
 
     // Browser-Back guard (OPS-1081): selecting a project here is local context state with
     // nothing else protecting it against browser back — unlike steps 2/3 of the wizard,
-    // which already have their own navigation blockers. Browser Back reuses the exact same
-    // Cancel confirmation as the page's Cancel button, rather than a separate modal/wording.
+    // which already have their own navigation blockers. In create mode, browser Back shows an
+    // "are you sure you want to exit" confirmation (distinct wording/button from the page's own
+    // Cancel button); in edit/review mode it reuses the exact same Cancel confirmation as the
+    // Cancel button.
     describe("Browser-Back guard", () => {
         beforeEach(() => {
             useGetAllProjectsQuery.mockReturnValue({
@@ -310,6 +352,125 @@ describe("StepSelectProject", () => {
             expect(shouldBlock).toBe(false);
         });
 
+        // OPS-1081: CreateAgreementFlow only renders the active step, so using the in-page Back
+        // button to return from step 2 to step 1 unmounts and remounts StepSelectProject. That
+        // resets useHasStateChanged's "since mount" baseline to whatever is already selected —
+        // but selected_project itself lives in AgreementEditorContext, above this component, and
+        // survives the remount. In create mode, a browser-Back press right after that round trip
+        // must still be guarded even though nothing changed since this fresh mount.
+        it("blocks navigation in create mode even when the project was already selected before a remount", () => {
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            const { unmount } = renderComponent();
+            unmount();
+
+            renderComponent();
+
+            const shouldBlock = blockerCallback({
+                currentLocation: { pathname: "/agreements/create" },
+                nextLocation: { pathname: "/agreements" }
+            });
+            expect(shouldBlock).toBe(true);
+        });
+
+        it("does not re-flag edit mode's pre-populated selection after the same kind of remount", () => {
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            const { unmount } = renderComponent({ isEditMode: true });
+            unmount();
+
+            renderComponent({ isEditMode: true });
+
+            const shouldBlock = blockerCallback({
+                currentLocation: { pathname: "/agreements/edit/1" },
+                nextLocation: { pathname: "/agreements" }
+            });
+            expect(shouldBlock).toBe(false);
+        });
+
+        // OPS-1081: a title can only exist here after the user typed one on step 2 and came back
+        // to step 1 via the in-page Back button (step 1 itself has no title field) — the title
+        // lives in AgreementEditorContext, above the remounting step, so it survives that trip.
+        // Browser Back in that state should offer to save rather than exit.
+        it("shows the Save-changes modal (not Exit) when a title was entered on step 2 before returning here", () => {
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "My New Agreement" };
+
+            renderComponent();
+
+            const modal = screen.getByTestId("save-changes-modal");
+            expect(modal).toHaveTextContent("Save changes before leaving?");
+            expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "Leave without saving" })).toBeInTheDocument();
+            expect(screen.queryByTestId("confirmation-modal")).not.toBeInTheDocument();
+        });
+
+        it("still shows the Exit modal (not Save) when no title has been entered", () => {
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "" };
+
+            renderComponent();
+
+            expect(screen.getByTestId("confirmation-modal")).toBeInTheDocument();
+            expect(screen.queryByTestId("save-changes-modal")).not.toBeInTheDocument();
+        });
+
+        it("creates the agreement and resumes the original blocked navigation when Save is confirmed", async () => {
+            const user = userEvent.setup();
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "My New Agreement", agreement_type: "CONTRACT", team_members: [] };
+            renderComponent();
+
+            await user.click(screen.getByRole("button", { name: "Save" }));
+
+            expect(mockAddAgreement).toHaveBeenCalledWith(expect.objectContaining({ name: "My New Agreement" }));
+            expect(mockSetAlert).toHaveBeenCalledWith(expect.objectContaining({ type: "success" }));
+            await vi.waitFor(() => expect(mockProceed).toHaveBeenCalled());
+        });
+
+        it("does not create the agreement again if it was somehow already saved (has an id)", async () => {
+            const user = userEvent.setup();
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { id: 42, name: "My New Agreement", agreement_type: "CONTRACT", team_members: [] };
+            renderComponent();
+
+            await user.click(screen.getByRole("button", { name: "Save" }));
+
+            expect(mockAddAgreement).not.toHaveBeenCalled();
+            await vi.waitFor(() => expect(mockProceed).toHaveBeenCalled());
+        });
+
+        it("shows an error and stays put (resets the blocker) when saving fails", async () => {
+            const user = userEvent.setup();
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "My New Agreement", agreement_type: "CONTRACT", team_members: [] };
+            mockAddAgreement.mockReturnValueOnce({ unwrap: () => Promise.reject(new Error("save failed")) });
+            renderComponent();
+
+            await user.click(screen.getByRole("button", { name: "Save" }));
+
+            await vi.waitFor(() =>
+                expect(mockSetAlert).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }))
+            );
+            expect(mockReset).toHaveBeenCalled();
+            expect(mockProceed).not.toHaveBeenCalled();
+        });
+
+        it("resumes the original blocked navigation when Leave without saving is chosen", async () => {
+            const user = userEvent.setup();
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "My New Agreement" };
+            renderComponent();
+
+            await user.click(screen.getByRole("button", { name: "Leave without saving" }));
+
+            expect(mockProceed).toHaveBeenCalled();
+        });
+
         it("still blocks further navigation while the Cancel confirmation dialog is already open", async () => {
             const user = userEvent.setup();
             mockSelectedProject = null;
@@ -342,16 +503,36 @@ describe("StepSelectProject", () => {
             expect(screen.getAllByTestId("confirmation-modal")).toHaveLength(1);
         });
 
-        it("opens the same Cancel confirmation modal when browser Back is blocked", () => {
+        it("opens an Exit confirmation modal (not the Cancel wording) when browser Back is blocked in create mode", () => {
             blockerState = "blocked";
             mockSelectedProject = { id: 1, title: "Child Care Research" };
 
-            renderComponent({ cancelHeading: "Are you sure you want to cancel creating a new agreement?" });
+            renderComponent({
+                cancelHeading: "Are you sure you want to cancel creating a new agreement?",
+                exitHeading: "Are you sure you want to exit creating a new agreement?"
+            });
 
             const modal = screen.getByTestId("confirmation-modal");
-            expect(modal).toHaveTextContent("Are you sure you want to cancel creating a new agreement?");
-            expect(screen.getByRole("button", { name: "Cancel Agreement" })).toBeInTheDocument();
+            expect(modal).toHaveTextContent("Are you sure you want to exit creating a new agreement?");
+            expect(screen.getByRole("button", { name: "Exit Agreement Creation" })).toBeInTheDocument();
             expect(screen.getByRole("button", { name: "Continue Editing" })).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "Cancel Agreement" })).not.toBeInTheDocument();
+        });
+
+        it("still shows the Cancel wording (not Exit) when browser Back is blocked in edit mode", () => {
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+
+            renderComponent({
+                isEditMode: true,
+                cancelHeading: "Are you sure you want to cancel editing this agreement?",
+                exitHeading: "Are you sure you want to exit creating a new agreement?"
+            });
+
+            const modal = screen.getByTestId("confirmation-modal");
+            expect(modal).toHaveTextContent("Are you sure you want to cancel editing this agreement?");
+            expect(screen.getByRole("button", { name: "Cancel Agreement" })).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "Exit Agreement Creation" })).not.toBeInTheDocument();
         });
 
         it("resets the blocked navigation and stays put when Continue Editing is clicked", async () => {
@@ -365,14 +546,14 @@ describe("StepSelectProject", () => {
             expect(mockReset).toHaveBeenCalled();
         });
 
-        it("resets the blocked navigation and bypasses the blocker when Cancel Agreement is confirmed", async () => {
+        it("resets the blocked navigation and bypasses the blocker when Exit Agreement Creation is confirmed", async () => {
             const user = userEvent.setup();
             blockerState = "blocked";
             mockSelectedProject = null;
             const { rerender } = renderComponent();
 
             // Select a project only after mount, and rerender, so hasProjectChanged is
-            // genuinely true by the time Cancel is confirmed below. If it were already
+            // genuinely true by the time Exit is confirmed below. If it were already
             // true before mount (as in an earlier version of this test), the final
             // assertion would pass regardless of isBypassingRef — hasProjectChanged alone
             // would already force the predicate to false, proving nothing about the bypass.
@@ -385,7 +566,7 @@ describe("StepSelectProject", () => {
                 </Provider>
             );
 
-            await user.click(screen.getByRole("button", { name: "Cancel Agreement" }));
+            await user.click(screen.getByRole("button", { name: "Exit Agreement Creation" }));
 
             expect(mockReset).toHaveBeenCalled();
             // isBypassingRef is now set — the predicate must no longer block, even though
@@ -397,13 +578,13 @@ describe("StepSelectProject", () => {
             expect(shouldBlock).toBe(false);
         });
 
-        it("deletes the draft agreement when browser Back is blocked and Cancel Agreement is confirmed", async () => {
+        it("deletes the draft agreement when browser Back is blocked and Exit Agreement Creation is confirmed", async () => {
             const user = userEvent.setup();
             blockerState = "blocked";
             mockSelectedProject = { id: 1, title: "Child Care Research" };
             renderComponent({ selectedAgreementId: 42, isEditMode: false, isReviewMode: false });
 
-            await user.click(screen.getByRole("button", { name: "Cancel Agreement" }));
+            await user.click(screen.getByRole("button", { name: "Exit Agreement Creation" }));
 
             expect(mockDeleteAgreement).toHaveBeenCalledWith(42);
         });

@@ -114,7 +114,8 @@ const renderUseAgreementEditForm = (args = {}) => {
         isEditMode: false,
         setIsEditMode: vi.fn(),
         selectedAgreementId: undefined,
-        cancelHeading: undefined
+        cancelHeading: undefined,
+        exitHeading: undefined
     };
     const merged = { ...defaults, ...args };
     return renderHook(() =>
@@ -128,7 +129,8 @@ const renderUseAgreementEditForm = (args = {}) => {
             merged.isEditMode,
             merged.setIsEditMode,
             merged.selectedAgreementId,
-            merged.cancelHeading
+            merged.cancelHeading,
+            merged.exitHeading
         )
     );
 };
@@ -1524,5 +1526,161 @@ describe("useAgreementEditForm reports unsaved changes to its parent", () => {
         rerender();
 
         expect(setHasAgreementChanged).not.toHaveBeenCalledWith(true);
+    });
+});
+
+// OPS-1081: in create mode, a real navigation away from step 2 (browser Back/Forward, or any
+// other attempt to leave /agreements/create) shows an "are you sure you want to exit"
+// confirmation when no title has been entered, or a Save-changes prompt once one has. The
+// page's own in-page Back button (goBack, wired directly to CreateAgreementFlow's local step
+// state in AgreementEditForm.jsx) is a plain state change, not a react-router navigation, so it
+// never reaches this guard at all — there's nothing in this hook left to test for that case.
+describe("useAgreementEditForm - OPS-1081 exit vs save on browser Back (create mode)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useSelectorMock.mockReturnValue(false);
+        useEditAgreementDispatchMock.mockReturnValue(vi.fn());
+        useSetStateMock.mockReturnValue(vi.fn());
+        useUpdateAgreementMock.mockReturnValue(vi.fn());
+        updateAgreementMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+    });
+
+    it("blocks every navigation attempt in create mode, even when nothing has changed yet", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        // hasAgreementChanged is false — nothing has been typed on step 2 yet (e.g. a user who
+        // selected a project on step 1 and immediately presses browser Back on step 2).
+        hasStateChangedMock.mockReturnValue(false);
+        useEditAgreementMock.mockReturnValue(makeEditState({ name: "" }));
+
+        renderUseAgreementEditForm();
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.hasChanged).toBe(true);
+    });
+
+    it("still gates on hasAgreementChanged outside create mode", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/1/edit" });
+        hasStateChangedMock.mockReturnValue(false);
+        useEditAgreementMock.mockReturnValue(makeEditState({ id: 1, name: "Existing Agreement" }));
+
+        renderUseAgreementEditForm({ isEditMode: true });
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.hasChanged).toBe(false);
+    });
+
+    it("enables the exit content in create mode when no title has been entered", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        hasStateChangedMock.mockReturnValue(false);
+        useEditAgreementMock.mockReturnValue(makeEditState({ name: "" }));
+
+        renderUseAgreementEditForm({ exitHeading: "Are you sure you want to exit?" });
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.exitConfig.enabled).toBe(true);
+        expect(lastCall.exitConfig.heading).toBe("Are you sure you want to exit?");
+        expect(lastCall.exitConfig.actionButtonText).toBe("Exit Agreement Creation");
+    });
+
+    it("disables the exit content once a title has been entered", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        hasStateChangedMock.mockReturnValue(true);
+        useEditAgreementMock.mockReturnValue(makeEditState({ name: "My New Agreement" }));
+
+        renderUseAgreementEditForm();
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.exitConfig.enabled).toBe(false);
+    });
+
+    it("disables the exit content outside create mode even with no title", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        hasStateChangedMock.mockReturnValue(false);
+        useEditAgreementMock.mockReturnValue(makeEditState({ name: "" }));
+
+        renderUseAgreementEditForm({ isEditMode: true });
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.exitConfig.enabled).toBe(false);
+    });
+
+    it("falls back to a default heading when no exitHeading prop is passed", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        hasStateChangedMock.mockReturnValue(false);
+        useEditAgreementMock.mockReturnValue(makeEditState({ name: "" }));
+
+        renderUseAgreementEditForm();
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.exitConfig.heading).toBe(
+            "Are you sure you want to exit creating a new agreement? Your progress will not be saved."
+        );
+    });
+
+    // OPS-1081: saveAgreement only PATCHes an existing agreement — for a brand-new agreement
+    // (no id yet, e.g. never explicitly Save-Drafted) it's a no-op, so confirming "Save" on the
+    // browser-Back "Save changes before leaving?" prompt used to silently do nothing at all.
+    describe("saveChanges passed to the blocker (blockerSaveChanges)", () => {
+        it("creates the agreement when it has no id yet", async () => {
+            useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+            hasStateChangedMock.mockReturnValue(true);
+            useEditAgreementMock.mockReturnValue(
+                makeEditState({ id: undefined, name: "My New Agreement", agreement_type: "CONTRACT" })
+            );
+
+            renderUseAgreementEditForm();
+
+            const { saveChanges } = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+            await act(async () => {
+                await saveChanges(null);
+            });
+
+            expect(updateAgreementMock).not.toHaveBeenCalled();
+            expect(addAgreementMock).toHaveBeenCalledWith(expect.objectContaining({ name: "My New Agreement" }));
+            expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ type: "success" }));
+        });
+
+        it("PATCHes instead of creating when the agreement already has an id", async () => {
+            useLocationMock.mockReturnValue({ pathname: "/agreements/1/edit" });
+            hasStateChangedMock.mockReturnValue(true);
+            useEditAgreementMock.mockReturnValue(
+                makeEditState({ id: 42, name: "Existing Agreement", agreement_type: "CONTRACT" })
+            );
+            updateAgreementMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+
+            renderUseAgreementEditForm({ isEditMode: true });
+
+            const { saveChanges } = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+            await act(async () => {
+                await saveChanges(null);
+            });
+
+            expect(updateAgreementMock).toHaveBeenCalled();
+            expect(addAgreementMock).not.toHaveBeenCalled();
+        });
+    });
+
+    // OPS-1081 regression: a rejected addAgreement from blockerSaveChanges used to be silently
+    // swallowed — useNavigationBlocker's own catch only surfaces it via onSaveError, and this
+    // call previously never passed one.
+    it("passes an onSaveError that surfaces an error alert when blockerSaveChanges's create fails", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        hasStateChangedMock.mockReturnValue(true);
+        useEditAgreementMock.mockReturnValue(
+            makeEditState({ id: undefined, name: "My New Agreement", agreement_type: "CONTRACT" })
+        );
+
+        renderUseAgreementEditForm();
+
+        const { onSaveError } = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(typeof onSaveError).toBe("function");
+
+        act(() => {
+            onSaveError(new Error("create failed"));
+        });
+
+        expect(setAlertMock).toHaveBeenCalledWith(
+            expect.objectContaining({ type: "error", message: "An error occurred while saving the agreement." })
+        );
     });
 });

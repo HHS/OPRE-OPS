@@ -1,5 +1,10 @@
 import React from "react";
 import { proceedIfBlocked } from "../../../hooks/proceedIfBlocked";
+import {
+    LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+    SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
+} from "../../../helpers/agreement.helpers";
 
 /**
  * Prompt to save (or discard) unsaved changes when the user navigates away mid-edit, via
@@ -48,36 +53,31 @@ const useCreateBLIsAndSCsSaveBlocker = ({
             // An Awarded agreement's changes (e.g. deleting a Planned BL) apply directly and are
             // tracked for the next contract modification, with no Division Director approval of
             // any kind — informational copy, not an approval prompt.
-            const modalContent = requiresContractModification
+            const variantContent = requiresContractModification
                 ? {
-                      heading: "Save changes before leaving?",
                       description:
                           "You have unsaved changes on an awarded agreement. If you save, they will require a contract modification and will be tracked on the Award & Modifications Tab. If you leave without saving, these changes will be lost.",
-                      actionButtonText: "Save Changes",
-                      secondaryButtonText: "Leave without saving"
+                      actionButtonText: "Save Changes"
                   }
                 : requiresFinancialApproval
                   ? {
-                        heading: "Save changes before leaving?",
                         description:
                             "You have unsaved changes and some will require approval from your Division Director if you save. If you leave without saving, these changes will be lost.",
-                        actionButtonText: "Save & Send to Approval",
-                        secondaryButtonText: "Leave without saving"
+                        actionButtonText: "Save & Send to Approval"
                     }
                   : {
-                        heading: "Save changes before leaving?",
-                        description:
-                            "You have unsaved changes. If you leave without saving, these changes will be lost.",
-                        actionButtonText: "Save Changes",
-                        secondaryButtonText: "Leave without saving"
+                        description: UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE,
+                        actionButtonText: "Save Changes"
                     };
             setShowSaveChangesModal(true);
             setModalProps({
-                ...modalContent,
+                heading: SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+                secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+                ...variantContent,
                 handleConfirm: async () => {
                     await handleSaveRef.current(true);
                     setShowSaveChangesModal(false);
-                    blocker.reset();
+                    blockerRef.current.reset();
                     if (destination) {
                         navigate(destination);
                     }
@@ -89,12 +89,21 @@ const useCreateBLIsAndSCsSaveBlocker = ({
                     await proceedIfBlocked(blockerRef.current);
                 },
                 closeModal: () => {
-                    blocker.reset();
+                    blockerRef.current.reset();
                 }
             });
         }
+        // Depend on primitives derived from blocker (state, location's pathname), not blocker
+        // itself or blocker.location: useBlocker returns a new object on every render regardless
+        // of whether anything actually changed, and blocker.location is a new object too — object
+        // dependencies compare by reference, so either one re-runs this effect (and therefore
+        // setShowSaveChangesModal/setModalProps, which always create new values) on every render
+        // while blocked, which is an infinite update loop (OPS-1081). This stayed latent before
+        // because this blocker was previously disabled during the actual creation wizard, so
+        // blocker.state never reached "blocked" there to expose it.
     }, [
-        blocker,
+        blocker.state,
+        blocker.location?.pathname,
         requiresFinancialApproval,
         requiresContractModification,
         navigate,

@@ -1,6 +1,6 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import { useDeleteAgreementMutation, useGetAllProjectsQuery } from "../../api/opsAPI";
+import { useAddAgreementMutation, useDeleteAgreementMutation, useGetAllProjectsQuery } from "../../api/opsAPI";
 import {
     useEditAgreement,
     useSetState,
@@ -8,10 +8,20 @@ import {
 } from "../../components/Agreements/AgreementEditor/AgreementEditorContext.hooks";
 import ProjectSelectWithSummaryCard from "../../components/Projects/ProjectSelectWithSummaryCard";
 import ConfirmationModal from "../../components/UI/Modals/ConfirmationModal";
+import SaveChangesAndExitModal from "../../components/UI/Modals/SaveChangesAndExitModal";
 import StepIndicator from "../../components/UI/StepIndicator/StepIndicator";
+import {
+    CONTINUE_EDITING_BUTTON_TEXT,
+    createNewAgreementDraft,
+    EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
+    LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+    SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
+} from "../../helpers/agreement.helpers";
 import useAlert from "../../hooks/use-alert.hooks";
 import useBlockerWithBypassRef from "../../hooks/useBlockerWithBypassRef.hooks";
 import useHasStateChanged from "../../hooks/useHasStateChanged.hooks";
+import { proceedIfBlocked } from "../../hooks/proceedIfBlocked";
 import EditModeTitle from "./EditModeTitle";
 
 /**
@@ -26,6 +36,7 @@ import EditModeTitle from "./EditModeTitle";
  * @param {number} [props.selectedAgreementId] - The ID of the selected agreement. - optional
  * @param {number} [props.currentStep] - The current step of the wizard. - optional
  * @param {string} [props.cancelHeading] - The heading for the cancel modal. - optional
+ * @param {string} [props.exitHeading] - The heading for the browser-Back exit modal (create mode only). - optional
  *
  * @returns {React.ReactElement} - The rendered component.
  */
@@ -36,16 +47,19 @@ export const StepSelectProject = ({
     wizardSteps,
     currentStep,
     selectedAgreementId,
-    cancelHeading
+    cancelHeading,
+    exitHeading
 }) => {
     const navigate = useNavigate();
-    const { selected_project: selectedResearchProject } = useEditAgreement();
+    const { selected_project: selectedResearchProject, agreement } = useEditAgreement();
     // setters
     const setSelectedProject = useSetState("selected_project");
     const setAgreementProjectId = useUpdateAgreement("project_id");
 
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({});
+    const [showSaveModal, setShowSaveModal] = React.useState(false);
+    const [saveModalProps, setSaveModalProps] = React.useState({});
     const { setAlert } = useAlert();
     /** @type {{data?: import("../../types/ProjectTypes").Project[] | undefined, error?: Object, isLoading: boolean}} */
     const {
@@ -54,6 +68,7 @@ export const StepSelectProject = ({
         isLoading: isLoadingProjects
     } = useGetAllProjectsQuery(undefined, { refetchOnMountOrArgChange: true });
     const [deleteAgreement] = useDeleteAgreementMutation();
+    const [addAgreement] = useAddAgreementMutation();
 
     // Browser-Back guard (OPS-1081): selecting a project here is local context state that
     // nothing else protects — unlike steps 2/3, which already have their own blockers via
@@ -62,7 +77,17 @@ export const StepSelectProject = ({
     // Wrapped in an object because useHasStateChanged spreads its argument into a plain
     // object snapshot — a bare null/undefined would spread to {} and immediately mismatch.
     const hasProjectChanged = useHasStateChanged({ id: selectedResearchProject?.id ?? null });
-    const { blocker, blockerRef, isBypassingRef } = useBlockerWithBypassRef(hasProjectChanged);
+    const isCreateMode = !isEditMode && !isReviewMode;
+    // In create mode, "changed since mount" alone misses a real case: going step 1 -> step 2 ->
+    // step 1 via the in-page Back button unmounts and remounts this component, which resets
+    // useHasStateChanged's baseline to whatever is already selected — so a project picked before
+    // that round trip no longer reads as "changed" on return, and browser Back silently skips
+    // the guard. selected_project itself lives in AgreementEditorContext, above this component,
+    // so it survives the remount — block whenever one is selected at all, not just when it just
+    // changed. Edit/review mode keeps the original "changed since mount" check, since a
+    // pre-populated selection there must NOT block on its own.
+    const shouldBlockForProject = isCreateMode ? Boolean(selectedResearchProject?.id) : hasProjectChanged;
+    const { blocker, blockerRef, isBypassingRef } = useBlockerWithBypassRef(shouldBlockForProject);
 
     // Closes the Cancel confirmation (whichever trigger opened it — the Cancel button or
     // the browser-Back guard below) and discards any pending blocked back-navigation so the
@@ -80,59 +105,126 @@ export const StepSelectProject = ({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
+    // Shared by the Cancel button's modal and the browser-Back exit modal below — only the
+    // heading/button copy differs between the two triggers.
+    const confirmCancelCreation = () => {
+        setModalProps({});
+        // Bypass the unsaved-changes blocker: this is an intentional, confirmed exit.
+        // handleCloseModal already reset any blocked back-navigation; this also keeps
+        // the redirect below (fired via Alert's redirectUrl effect) from being blocked
+        // again, since react-router only re-registers the predicate inside an effect.
+        isBypassingRef.current = true;
+        if (selectedAgreementId && !isEditMode && !isReviewMode) {
+            deleteAgreement(selectedAgreementId)
+                .unwrap()
+                .then((fulfilled) => {
+                    console.log(`DELETE agreement success: ${JSON.stringify(fulfilled, null, 2)}`);
+                    setAlert({
+                        type: "success",
+                        heading: "Create New Agreement Cancelled",
+                        message: "Your agreement has been cancelled.",
+                        redirectUrl: "/agreements"
+                    });
+                })
+                .catch((rejected) => {
+                    console.error(`DELETE agreement rejected: ${JSON.stringify(rejected, null, 2)}`);
+                    setAlert({
+                        type: "error",
+                        heading: "Error",
+                        message: "An error occurred while deleting the agreement.",
+                        redirectUrl: "/error"
+                    });
+                });
+        } else {
+            setAlert({
+                type: "success",
+                heading: "Agreement Edits Cancelled",
+                message: "Your agreement edits have been cancelled.",
+                redirectUrl: "/agreements"
+            });
+        }
+    };
+
     const handleCancel = () => {
         setShowModal(true);
         setModalProps({
             heading: cancelHeading,
             actionButtonText: "Cancel Agreement",
-            secondaryButtonText: "Continue Editing",
-            handleConfirm: () => {
-                setModalProps({});
-                // Bypass the unsaved-changes blocker: this is an intentional, confirmed exit.
-                // handleCloseModal already reset any blocked back-navigation; this also keeps
-                // the redirect below (fired via Alert's redirectUrl effect) from being blocked
-                // again, since react-router only re-registers the predicate inside an effect.
-                isBypassingRef.current = true;
-                if (selectedAgreementId && !isEditMode && !isReviewMode) {
-                    deleteAgreement(selectedAgreementId)
-                        .unwrap()
-                        .then((fulfilled) => {
-                            console.log(`DELETE agreement success: ${JSON.stringify(fulfilled, null, 2)}`);
-                            setAlert({
-                                type: "success",
-                                heading: "Create New Agreement Cancelled",
-                                message: "Your agreement has been cancelled.",
-                                redirectUrl: "/agreements"
-                            });
-                        })
-                        .catch((rejected) => {
-                            console.error(`DELETE agreement rejected: ${JSON.stringify(rejected, null, 2)}`);
-                            setAlert({
-                                type: "error",
-                                heading: "Error",
-                                message: "An error occurred while deleting the agreement.",
-                                redirectUrl: "/error"
-                            });
-                        });
-                } else {
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
+            handleConfirm: confirmCancelCreation
+        });
+    };
+
+    // OPS-1081: browser Back is a different user intent than clicking Cancel — the user didn't
+    // choose to leave the wizard, so "Are you sure you want to exit" reads better than
+    // "...cancel". Create mode only; edit/review mode has no "creating a new agreement" concept
+    // and keeps the Cancel wording for both triggers.
+    const handleExit = () => {
+        setShowModal(true);
+        setModalProps({
+            heading: exitHeading,
+            actionButtonText: EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
+            handleConfirm: confirmCancelCreation
+        });
+    };
+
+    // OPS-1081: reaching step 1 with a title already entered only happens by going step 2 ->
+    // step 1 via the in-page Back button (step 1 itself never collects a title) and then
+    // pressing browser Back. That's real in-progress work, so this shows the same "Save changes
+    // before leaving?" modal as steps 2/3 instead of the Exit treatment. "Save" actually creates
+    // the agreement (no id exists yet at this point — nothing earlier in the wizard persists it)
+    // so the draft isn't lost, then resumes the original blocked navigation either way.
+    const handleSaveBeforeLeaving = () => {
+        setShowSaveModal(true);
+        setSaveModalProps({
+            heading: SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+            description: UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE,
+            actionButtonText: "Save",
+            secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+            handleConfirm: async () => {
+                setShowSaveModal(false);
+                try {
+                    // Defensive: agreement.id shouldn't exist yet at this point in the wizard —
+                    // nothing earlier persists it — but if it somehow does, there's nothing new
+                    // to create.
+                    if (!agreement?.id) {
+                        setAlert(await createNewAgreementDraft(agreement, addAgreement));
+                    }
+                    await proceedIfBlocked(blockerRef.current);
+                } catch (error) {
+                    console.error(`CREATE agreement rejected: ${JSON.stringify(error, null, 2)}`);
                     setAlert({
-                        type: "success",
-                        heading: "Agreement Edits Cancelled",
-                        message: "Your agreement edits have been cancelled.",
-                        redirectUrl: "/agreements"
+                        type: "error",
+                        heading: "Error",
+                        message: "An error occurred while saving the agreement."
                     });
+                    blockerRef.current.reset();
                 }
+            },
+            handleSecondary: async () => {
+                setShowSaveModal(false);
+                await proceedIfBlocked(blockerRef.current);
+            },
+            closeModal: () => {
+                setShowSaveModal(false);
+                blockerRef.current.reset();
             }
         });
     };
 
-    // Browser Back with an unsaved project selection opens the same Cancel confirmation as
-    // the page's Cancel button, rather than a separate "leave without saving" modal —
-    // confirming cancels the agreement (same as Cancel) instead of resuming navigation to
-    // wherever Back was headed.
+    // Browser Back with an unsaved project selection opens a confirmation modal rather than a
+    // separate "leave without saving" modal — confirming cancels the agreement (same action as
+    // the Cancel button) instead of resuming navigation to wherever Back was headed.
     React.useEffect(() => {
         if (blocker.state === "blocked") {
-            handleCancel();
+            if (isEditMode || isReviewMode) {
+                handleCancel();
+            } else if (agreement?.name) {
+                handleSaveBeforeLeaving();
+            } else {
+                handleExit();
+            }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [blocker.state]);
@@ -159,11 +251,14 @@ export const StepSelectProject = ({
         <>
             {showModal && (
                 <ConfirmationModal
-                    heading={modalProps.heading}
+                    {...modalProps}
                     setShowModal={handleCloseModal}
-                    actionButtonText={modalProps.actionButtonText}
-                    secondaryButtonText={modalProps.secondaryButtonText}
-                    handleConfirm={modalProps.handleConfirm}
+                />
+            )}
+            {showSaveModal && (
+                <SaveChangesAndExitModal
+                    {...saveModalProps}
+                    setShowModal={setShowSaveModal}
                 />
             )}
             <EditModeTitle isEditMode={isEditMode || isReviewMode} />

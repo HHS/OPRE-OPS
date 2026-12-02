@@ -23,6 +23,12 @@ import { findGrantDescription, findGrantPeriodEnd, findGrantPeriodStart } from "
 import { cleanBudgetLineItemForApi, CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
 import { useEditAgreement } from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
 
+// OPS-1081: a stable reference for the setIsEditMode default. An inline `() => {}` default
+// parameter is re-created on every render whenever the prop isn't passed (e.g. the create
+// wizard never passes it) — that unstable reference was feeding into
+// useCreateBLIsAndSCsSaveBlocker's effect deps and causing an infinite render loop.
+const NOOP = () => {};
+
 /**
  * Renders the Create Budget Lines and Services Components with React context.
  * @component
@@ -70,7 +76,7 @@ export const CreateBLIsAndSCs = ({
     isEditMode,
     isAgreementAwarded = false,
     canUserEditBudgetLines = false,
-    setIsEditMode = () => {},
+    setIsEditMode = NOOP,
     isReviewMode,
     workflow,
     includeDrafts,
@@ -395,25 +401,15 @@ export const CreateBLIsAndSCs = ({
         <>
             {showModal && (
                 <ConfirmationModal
-                    heading={modalProps.heading}
-                    description={modalProps.description}
+                    {...modalProps}
                     setShowModal={setShowModal}
-                    actionButtonText={modalProps.actionButtonText}
-                    secondaryButtonText={modalProps.secondaryButtonText}
-                    handleConfirm={modalProps.handleConfirm}
                 />
             )}
 
             {blocker.state === "blocked" && (
                 <SaveChangesAndExitModal
-                    heading={modalProps.heading}
+                    {...modalProps}
                     setShowModal={setShowSaveChangesModal}
-                    actionButtonText={modalProps.actionButtonText}
-                    secondaryButtonText={modalProps.secondaryButtonText}
-                    handleConfirm={modalProps.handleConfirm}
-                    description={modalProps.description}
-                    handleSecondary={modalProps.handleSecondary}
-                    closeModal={modalProps.closeModal}
                 />
             )}
 

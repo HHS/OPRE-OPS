@@ -10,11 +10,15 @@ let blockerCallback;
 const mockReset = vi.fn();
 const mockProceed = vi.fn();
 let blockerState = "unblocked";
+// A factory (not a fixed object) so each call can return a fresh location object, mirroring
+// real react-router behavior: useBlocker returns a new location reference on every render even
+// when the pending navigation attempt hasn't changed (OPS-1081 regression coverage below).
+let blockerLocationFactory = () => undefined;
 
 vi.mock("react-router-dom", () => ({
     useBlocker: (cb) => {
         blockerCallback = cb;
-        return { state: blockerState, reset: mockReset, proceed: mockProceed };
+        return { state: blockerState, reset: mockReset, proceed: mockProceed, location: blockerLocationFactory() };
     }
 }));
 
@@ -29,6 +33,7 @@ describe("useNavigationBlocker", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         blockerState = "unblocked";
+        blockerLocationFactory = () => undefined;
     });
 
     it("returns initial state with modal hidden", () => {
@@ -216,5 +221,129 @@ describe("useNavigationBlocker", () => {
         });
 
         expect(defaultProps.onExit).toHaveBeenCalled();
+    });
+
+    // OPS-1081 regression: useBlocker returns a new blocker.location object on every render even
+    // when the pending navigation attempt hasn't changed. Depending on that object directly (as
+    // opposed to a primitive derived from it) re-runs the blocked-navigation effect — and
+    // therefore setShowBlockerModal/setBlockerModalProps, which always create new values — on
+    // every re-render while blocked, an infinite update loop. This stayed latent until something
+    // repeatedly re-rendered a blocked page for unrelated reasons.
+    it("does not re-trigger the modal setters across rerenders with a new location object at the same pathname", () => {
+        blockerState = "blocked";
+        blockerLocationFactory = () => ({ pathname: "/agreements/1", search: "", hash: "" });
+
+        const { result, rerender } = renderHook(() => useNavigationBlocker(defaultProps));
+
+        expect(result.current.showBlockerModal).toBe(true);
+        const firstProps = result.current.blockerModalProps;
+
+        // A fresh location object literal with the same pathname/search/hash — mirrors what
+        // useBlocker actually returns on an unrelated re-render while still blocked.
+        blockerLocationFactory = () => ({ pathname: "/agreements/1", search: "", hash: "" });
+        rerender();
+
+        expect(result.current.blockerModalProps).toBe(firstProps);
+    });
+
+    // OPS-1081: exitConfig lets a caller (the agreement creation wizard) show an "are you sure
+    // you want to exit" confirmation instead of the Save-changes content when blocked.
+    describe("exitConfig", () => {
+        const exitConfig = {
+            enabled: true,
+            heading: "Are you sure you want to exit creating a new agreement?",
+            actionButtonText: "Exit Agreement Creation",
+            onConfirm: vi.fn().mockResolvedValue(undefined)
+        };
+
+        it("shows the exit content instead of the save content when enabled and blocked", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+
+            expect(result.current.showBlockerModal).toBe(true);
+            expect(result.current.blockerModalProps.heading).toBe(exitConfig.heading);
+            expect(result.current.blockerModalProps.actionButtonText).toBe("Exit Agreement Creation");
+            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Continue Editing");
+        });
+
+        it("defaults secondaryButtonText to Continue Editing when not provided", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+
+            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Continue Editing");
+        });
+
+        it("still shows the save content when exitConfig.enabled is false", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() =>
+                useNavigationBlocker({ ...defaultProps, exitConfig: { ...exitConfig, enabled: false } })
+            );
+
+            expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving?");
+            expect(result.current.blockerModalProps.actionButtonText).toBe("Save");
+        });
+
+        it("calls onConfirm and onExit (not saveChanges) when the exit primary action is confirmed", async () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+
+            await act(async () => {
+                await result.current.blockerModalProps.handleConfirm();
+            });
+
+            expect(exitConfig.onConfirm).toHaveBeenCalled();
+            expect(defaultProps.saveChanges).not.toHaveBeenCalled();
+            expect(defaultProps.onExit).toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
+
+        // OPS-1081 regression: onConfirm (e.g. cancelAgreementCreation) issues its own independent
+        // navigate via Alert's redirectUrl rather than resuming this blocked transition. Without
+        // bypassing first, react-router's still-"blocked" predicate (only cleared by an effect,
+        // not synchronously) can silently re-block that redirect.
+        it("bypasses the blocker before calling onConfirm, so a subsequent navigate isn't re-blocked", async () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+
+            expect(result.current.isBypassingRef.current).toBe(false);
+
+            await act(async () => {
+                await result.current.blockerModalProps.handleConfirm();
+            });
+
+            expect(result.current.isBypassingRef.current).toBe(true);
+        });
+
+        it("resets the blocker (stays put) instead of proceeding when the secondary action is clicked", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+
+            act(() => {
+                result.current.blockerModalProps.handleSecondary();
+            });
+
+            expect(mockReset).toHaveBeenCalled();
+            expect(mockProceed).not.toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
+
+        it("resets the blocker on closeModal", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+
+            act(() => {
+                result.current.blockerModalProps.closeModal();
+            });
+
+            expect(mockReset).toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
     });
 });

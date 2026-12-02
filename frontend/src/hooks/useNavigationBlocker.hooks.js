@@ -1,6 +1,12 @@
 import React from "react";
 import { useBlocker } from "react-router-dom";
-import { CONTRACT_MODIFICATION_NOTICE_HEADING } from "../helpers/agreement.helpers";
+import {
+    CONTINUE_EDITING_BUTTON_TEXT,
+    CONTRACT_MODIFICATION_NOTICE_HEADING,
+    LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+    SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
+} from "../helpers/agreement.helpers";
 import { proceedIfBlocked } from "./proceedIfBlocked";
 
 /**
@@ -16,6 +22,16 @@ import { proceedIfBlocked } from "./proceedIfBlocked";
  * @param {boolean} [options.requiresCorModification=false] - When true (and no approval is needed),
  *   the description says the changes will be tracked as a contract modification: a COR change on an
  *   Awarded agreement (OPS-3153).
+ * @param {Object|null} [options.exitConfig=null] - When `enabled` is true at block time, shows this
+ *   "are you sure you want to exit" content instead of the save-changes content, and treats the
+ *   primary action as a confirmed exit (calls `onConfirm`, then `onExit`) rather than a save. Used
+ *   by the agreement creation wizard (OPS-1081) when no title has been entered yet, so there's
+ *   nothing meaningful to offer to save.
+ * @param {boolean} [options.exitConfig.enabled]
+ * @param {string} [options.exitConfig.heading]
+ * @param {string} [options.exitConfig.actionButtonText]
+ * @param {string} [options.exitConfig.secondaryButtonText]
+ * @param {() => void|Promise<void>} [options.exitConfig.onConfirm]
  */
 export default function useNavigationBlocker({
     hasChanged,
@@ -23,7 +39,8 @@ export default function useNavigationBlocker({
     onExit,
     onSaveError,
     requiresApproval = false,
-    requiresCorModification = false
+    requiresCorModification = false,
+    exitConfig = null
 }) {
     const [showBlockerModal, setShowBlockerModal] = React.useState(false);
     const [blockerModalProps, setBlockerModalProps] = React.useState({});
@@ -36,14 +53,20 @@ export default function useNavigationBlocker({
 
     // Never block the error page: the app sends users there on failures (a failed save's Alert
     // redirectUrl, or a direct navigate("/error") on a query error) while hasChanged may still be true.
-    const blocker = useBlocker(
+    // Memoized so react-router doesn't see a new predicate function (and re-register the
+    // blocker) on every render — an inline arrow function here is a new reference every render.
+    // isBypassingRef is a ref, not a dep: it's read fresh on every call regardless of when this
+    // function was created, which is the point of using a ref here instead of state.
+    const shouldBlockNavigation = React.useCallback(
         ({ currentLocation, nextLocation }) =>
             !isBypassingRef.current &&
             !isCancelling &&
             hasChanged &&
             nextLocation.pathname !== "/error" &&
-            currentLocation.pathname !== nextLocation.pathname
+            currentLocation.pathname !== nextLocation.pathname,
+        [isCancelling, hasChanged]
     );
+    const blocker = useBlocker(shouldBlockNavigation);
 
     const saveChangesRef = React.useRef(saveChanges);
     React.useEffect(() => {
@@ -60,6 +83,11 @@ export default function useNavigationBlocker({
         onSaveErrorRef.current = onSaveError;
     }, [onSaveError]);
 
+    const exitConfigRef = React.useRef(exitConfig);
+    React.useEffect(() => {
+        exitConfigRef.current = exitConfig;
+    }, [exitConfig]);
+
     const blockerRef = React.useRef(blocker);
     React.useEffect(() => {
         blockerRef.current = blocker;
@@ -75,14 +103,58 @@ export default function useNavigationBlocker({
         await proceedIfBlocked(blockerRef.current);
     };
 
+    // A primitive key derived from blocker.location, used as the effect dependency below instead
+    // of the location object itself: useBlocker returns a new location object on every render
+    // regardless of whether the pending navigation attempt actually changed, so depending on the
+    // object (compared by reference) re-runs the effect — and therefore setShowBlockerModal/
+    // setBlockerModalProps, which always create new values — on every render while blocked. That
+    // is an infinite update loop (OPS-1081), only exposed once something repeatedly re-renders a
+    // blocked page for unrelated reasons.
+    const blockerLocationKey = blocker.location
+        ? `${blocker.location.pathname}${blocker.location.search ?? ""}${blocker.location.hash ?? ""}`
+        : null;
+
     React.useEffect(() => {
         if (blocker.state === "blocked") {
             const loc = blocker.location;
             nextLocationRef.current = loc ? `${loc.pathname}${loc.search ?? ""}${loc.hash ?? ""}` : null;
 
+            const activeExitConfig = exitConfigRef.current;
+            if (activeExitConfig?.enabled) {
+                setShowBlockerModal(true);
+                setBlockerModalProps({
+                    heading: activeExitConfig.heading,
+                    actionButtonText: activeExitConfig.actionButtonText,
+                    secondaryButtonText: activeExitConfig.secondaryButtonText ?? CONTINUE_EDITING_BUTTON_TEXT,
+                    handleConfirm: async () => {
+                        // Bypass the blocker before onConfirm's redirect fires: onConfirm (e.g.
+                        // cancelAgreementCreation) issues its own independent navigate via
+                        // Alert's redirectUrl rather than resuming this blocked transition, and
+                        // react-router only re-registers an unblocked predicate inside an
+                        // effect — without this, that redirect can land before the registration
+                        // effect commits and get silently re-blocked by the still-"blocked"
+                        // predicate (OPS-1081). isBypassingRef is read synchronously by the
+                        // predicate, so setting it here takes effect immediately.
+                        isBypassingRef.current = true;
+                        await activeExitConfig.onConfirm();
+                        setShowBlockerModal(false);
+                        onExitRef.current();
+                    },
+                    handleSecondary: () => {
+                        setShowBlockerModal(false);
+                        blockerRef.current.reset();
+                    },
+                    closeModal: () => {
+                        setShowBlockerModal(false);
+                        blockerRef.current.reset();
+                    }
+                });
+                return;
+            }
+
             const approvalVariant = requiresApproval;
-            const heading = "Save changes before leaving?";
-            let description = "You have unsaved changes. If you leave without saving, these changes will be lost.";
+            const heading = SAVE_CHANGES_BEFORE_LEAVING_HEADING;
+            let description = UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE;
             if (approvalVariant) {
                 description =
                     "You have unsaved changes and some will require approval from your Division Director if you save. If you leave without saving, these changes will be lost.";
@@ -96,7 +168,7 @@ export default function useNavigationBlocker({
                 heading,
                 description,
                 actionButtonText,
-                secondaryButtonText: "Leave without saving",
+                secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
                 handleConfirm: async () => {
                     try {
                         await saveChangesRef.current(nextLocationRef.current);
@@ -122,7 +194,10 @@ export default function useNavigationBlocker({
                 }
             });
         }
-    }, [blocker.state, blocker.location, requiresApproval, requiresCorModification]);
+        // blockerLocationKey stands in for blocker.location (read above via the closed-over
+        // `blocker`) on purpose — see the comment where it's computed.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [blocker.state, blockerLocationKey, requiresApproval, requiresCorModification]);
 
     return { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBypassingRef };
 }
