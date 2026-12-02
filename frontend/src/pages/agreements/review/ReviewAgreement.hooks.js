@@ -109,12 +109,15 @@ const useReviewAgreement = (agreementId) => {
     // Contract-modification tracking only applies with the ENABLE_MODIFIED_LOE_EDITS capability on.
     const tracksContractModifications = enableModifiedLoeEdits && isAgreementAwarded;
     const appliesImmediately = isDraftToPlannedAction && (tracksContractModifications || skipCrForDraftPlanned);
-    // No Division Director approval is involved for a tracked, direct-apply edit -- this only
-    // decides whether to show the informational confirmation before saving.
-    const requiresContractModification = tracksContractModifications && isDraftToPlannedAction;
     // Planned→Executing on an Awarded agreement requires a Contract Modification, so it isn't
     // offered. Superusers bypass this, matching the backend.
     const isSuperUser = useIsUserSuperUser();
+    // No Division Director approval is involved for a tracked, direct-apply edit -- this only
+    // decides whether to show the informational confirmation before saving. Excludes superusers:
+    // their Draft→Planned edit bypasses modification tracking entirely on the backend
+    // (existing_bypass in budget_line_items.py), so the confirmation's "will be tracked on the
+    // Award & Modifications Tab" promise would otherwise be wrong for them.
+    const requiresContractModification = tracksContractModifications && isDraftToPlannedAction && !isSuperUser;
     const blocksPlannedToExecuting = tracksContractModifications && !isSuperUser;
     const isAnythingSelected = getSelectedBudgetLines(budgetLines).length > 0;
     const isDRAFTSubmissionReady =

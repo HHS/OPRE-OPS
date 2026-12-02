@@ -705,6 +705,43 @@ describe("useReviewAgreement", () => {
         });
     });
 
+    it("sends Draft→Planned on an Awarded agreement without the modal for a superuser, matching the backend bypass", async () => {
+        useGetAgreementByIdQueryMock.mockReturnValue({
+            isSuccess: true,
+            data: makeAgreement({ is_awarded: true }),
+            error: null,
+            isLoading: false
+        });
+        useGetVersionQueryMock.mockReturnValue({
+            data: { version: "1.0.0", skip_cr_for_draft_planned: true, enable_modified_loe_edits: true },
+            isSuccess: true
+        });
+        useIsUserSuperUserMock.mockReturnValue(true);
+
+        const { result } = renderHook(() => useReviewAgreement(77));
+
+        act(() => {
+            result.current.handleActionChange(actionOptions.CHANGE_DRAFT_TO_PLANNED);
+            result.current.handleSelectBLI(101);
+        });
+
+        await waitFor(() => {
+            expect(result.current.selectedBudgetLines.map((item) => item.id)).toEqual([101]);
+        });
+
+        act(() => {
+            result.current.handleSendToApproval();
+        });
+
+        // A superuser's edit bypasses modification tracking on the backend (existing_bypass in
+        // budget_line_items.py), so the "will require a contract modification" confirmation --
+        // which promises Award & Modifications tracking -- must not be shown to them.
+        expect(result.current.showModal).toBe(false);
+        await waitFor(() => {
+            expect(updateBudgetLineItemMock).toHaveBeenCalled();
+        });
+    });
+
     it("sends Draft→Planned without the contract modification modal when the agreement is not Awarded", async () => {
         const { result } = renderHook(() => useReviewAgreement(77));
 
