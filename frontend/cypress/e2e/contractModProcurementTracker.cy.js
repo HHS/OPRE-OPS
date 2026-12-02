@@ -244,7 +244,7 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         );
     });
 
-    it("a COR change joins the mod, and the mod's history entry lists its edits", () => {
+    it("a COR change joins the mod, and the mod's history entry carries its edits", () => {
         getNewestTracker();
         changeCor();
         submitContractModification([]);
@@ -257,9 +257,13 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
                 .its("body.data.0.id")
                 .should("eq", before.id);
         });
-        cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
-        cy.contains("button", "Contract Modification (").click();
-        cy.get('[data-cy="award-mod-edits"]').should("contain", "COR").and("contain", "Amount");
+        // The history accordion's design comes in a separate issue; check the data it will render.
+        apiRequest({ url: `/agreements/${AGREEMENT_ID}/award-history/` }).then((response) => {
+            const mod = response.body.data.find((record) => record.is_modification);
+            const fields = mod.edits.map((edit) => edit.field);
+            expect(fields).to.include("project_officer_id");
+            expect(fields).to.include("amount");
+        });
     });
 
     it("declining a modification leaves the mod in procurement unchanged", () => {

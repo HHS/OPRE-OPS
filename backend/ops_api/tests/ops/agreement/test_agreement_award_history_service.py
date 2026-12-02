@@ -4,19 +4,23 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from models import (
     AaAgreement,
     AgreementMod,
     AgreementType,
     AwardType,
+    BudgetLineItemStatus,
     ContractAgreement,
+    ContractBudgetLineItem,
     ContractModificationEdit,
     GrantAgreement,
     ModificationEditType,
     ModType,
     ProcurementAction,
     ProcurementActionStatus,
+    ProcurementShopFee,
     ProcurementTrackerStatus,
     ProcurementTrackerStepStatus,
     Vendor,
@@ -437,6 +441,87 @@ class TestAgreementAwardHistoryService:
             new_value=new_value,
             **kwargs,
         )
+
+    def test_obligated_to_date_sums_each_award_and_the_ones_before_it(self, loaded_db, app_ctx):
+        """OPS-6513: each entry's Obligated to Date is every line obligated through its award, fees
+        included: the initial award's lines, then each contract mod's, in award order. A mod not yet
+        awarded shows TBD, and its lines don't count for earlier entries."""
+        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
+        agreement = ContractAgreement(
+            name="Award History Obligated To Date Test", agreement_type=AgreementType.CONTRACT
+        )
+        loaded_db.add(agreement)
+        loaded_db.flush()
+
+        award = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+        )
+        mods = []
+        for approved_on, awarded_on in ((date(2025, 1, 1), date(2025, 1, 15)), (date(2025, 3, 1), None)):
+            mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.AS_IS, mod_date=approved_on)
+            loaded_db.add(mod)
+            loaded_db.flush()
+            mods.append(
+                ProcurementAction(
+                    agreement_id=agreement.id,
+                    agreement_mod_id=mod.id,
+                    award_type=AwardType.MODIFICATION,
+                    status=ProcurementActionStatus.AWARDED if awarded_on else ProcurementActionStatus.PLANNED,
+                    date_awarded_obligated=awarded_on,
+                )
+            )
+        loaded_db.add_all([award, *mods])
+        loaded_db.flush()
+        awarded_mod, pending_mod = mods
+        make_awarded_tracker(loaded_db, agreement.id, award.id)
+        make_awarded_tracker(loaded_db, agreement.id, awarded_mod.id)
+        make_awarded_tracker(
+            loaded_db,
+            agreement.id,
+            pending_mod.id,
+            tracker_status=ProcurementTrackerStatus.ACTIVE,
+            award_step_status=ProcurementTrackerStepStatus.PENDING,
+            award_approval_status=None,
+        )
+
+        def line(amount, status=BudgetLineItemStatus.OBLIGATED, **kwargs):
+            return ContractBudgetLineItem(
+                agreement_id=agreement.id,
+                amount=Decimal(amount),
+                status=status,
+                procurement_shop_fee_id=fee.id,
+                **kwargs,
+            )
+
+        lines = [
+            line("1000.00"),  # obligated by the initial award (not linked to it)
+            line("2000.00", procurement_action_id=award.id),  # obligated by the initial award (linked)
+            line("500.00", procurement_action_id=awarded_mod.id),  # obligated by the awarded mod
+            line("300.00", status=BudgetLineItemStatus.IN_EXECUTION, procurement_action_id=pending_mod.id),
+            line("999.00", is_obe=True),  # OBE: never counted
+        ]
+        loaded_db.add_all(lines)
+        loaded_db.commit()
+        rate = Decimal(str(fee.fee)) / Decimal("100")
+
+        def with_fee(amount):
+            return (Decimal(amount) * (1 + rate)).quantize(Decimal("0.01"))
+
+        try:
+            records = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert [record["is_modification"] for record in records] == [False, True, True]
+            initial, mod, pending = records
+            assert initial["obligated_to_date"] == with_fee("3000.00")
+            assert mod["obligated_to_date"] == with_fee("3500.00")
+            assert pending["obligated_to_date"] is None
+        finally:
+            for budget_line in lines:
+                loaded_db.delete(budget_line)
+            loaded_db.commit()
+            cleanup_award_history(loaded_db, agreement)
 
     def test_contract_mod_is_listed_from_approval_with_award_fields_empty(self, loaded_db, app_ctx):
         """OPS-6513: a contract mod shows from the Division Director's approval, labeled with

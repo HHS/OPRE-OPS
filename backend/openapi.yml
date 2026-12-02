@@ -7840,6 +7840,14 @@ components:
           type: string
           nullable: true
           description: Cumulative agreement total as string for precision
+        obligated_to_date:
+          type: string
+          nullable: true
+          description: >-
+            Total obligated on the agreement through this award, fees included, as a string for
+            precision: the initial award's budget lines plus those of every contract modification
+            awarded up to and including this one. Null until the award is approved.
+          example: "7000000.00"
         contract_number:
           type: string
           nullable: true
@@ -10810,9 +10818,10 @@ components:
             is_active_contract_mod_locked:
               type: boolean
               description: >-
-                Whether the agreement's contract modification in procurement has had its Pre-Award
-                approval requested, so no new contract modification can start until its tracker is
-                complete
+                Whether a new contract modification can't start yet: the contract modification in
+                procurement has had its Pre-Award approval requested, or a contract modification's
+                award is still waiting on the Budget Team. It can start once that tracker is complete
+                and its award is approved.
             authorized_user_ids:
               type: array
               items:

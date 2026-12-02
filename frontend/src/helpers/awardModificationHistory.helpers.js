@@ -79,9 +79,6 @@ export const getAwardModificationFields = (record) => [
  *   Column 1: Award Information,   Vendor Information
  *   Column 2: Contract Information, Requisition Information
  *
- * A contract mod's entry (``record.is_modification``) shows Modification Information
- * (Modification Date, Modification Amount, Contract Total) in place of Award Information (OPS-6513).
- *
  * @param {Object} record - A single award-history record from the API.
  * @returns {AwardModificationGroup[][]} Columns of grouped fields.
  */
@@ -95,26 +92,7 @@ export const getAwardModificationSections = (record) => {
 
     return [
         [
-            record.is_modification
-                ? {
-                      // A contract mod's own date and amount: its award step's, labeled for the mod.
-                      title: "Modification Information",
-                      dataCy: "modification-information",
-                      fields: [
-                          {
-                              label: "Modification Date",
-                              value: displayDate(record.award_date),
-                              dataCy: "modification-date"
-                          },
-                          {
-                              label: "Modification Amount",
-                              value: displayCurrency(record.award_amount),
-                              dataCy: "modification-amount"
-                          },
-                          byDataCy["contract-total"]
-                      ]
-                  }
-                : group("Award Information", "award-information", ["award-date", "award-amount", "contract-total"]),
+            group("Award Information", "award-information", ["award-date", "award-amount", "contract-total"]),
             group("Vendor Information", "vendor-information", ["vendor", "unique-entity-id", "vendor-type"])
         ],
         [

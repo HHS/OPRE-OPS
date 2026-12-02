@@ -22,6 +22,7 @@ Task Order #), the step wins — see ``_prefer_step_value``.
 """
 
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple, Optional
 
 from flask import current_app
@@ -33,6 +34,8 @@ from models import (
     Agreement,
     AgreementType,
     AwardType,
+    BudgetLineItem,
+    BudgetLineItemStatus,
     ContractModificationEdit,
     ProcurementAction,
     ProcurementTracker,
@@ -146,6 +149,7 @@ class AgreementAwardHistoryService:
             .options(selectinload(ProcurementAction.agreement_mod))
         ).all()
         edits_by_mod = self._edits_by_mod([action.agreement_mod_id for action in actions if action.agreement_mod_id])
+        obligated_to_date = self._obligated_to_date_by_action(agreement_id, actions)
 
         entries = [
             self._build_record(
@@ -155,6 +159,7 @@ class AgreementAwardHistoryService:
                 task_order_number=task_order_number,
                 contract_number=contract_number,
                 edits=edits_by_mod.get(action.agreement_mod_id, []),
+                obligated_to_date=obligated_to_date.get(action.id),
             )
             for action in actions
         ]
@@ -210,6 +215,53 @@ class AgreementAwardHistoryService:
             by_action.setdefault(tracker.procurement_action, tracker)
         return by_action
 
+    def _obligated_to_date_by_action(self, agreement_id: int, actions) -> dict[int, Decimal]:
+        """Return procurement_action_id -> the total (amount plus fees) obligated on the agreement
+        through that award (OPS-6513), for each action whose award has an obligation date.
+
+        Counts every Obligated budget line on the agreement except those a contract mod awarded
+        after this one obligated. The initial award's lines aren't always linked to its action, so a
+        line not linked to a contract mod counts as obligated by the initial award. OBE lines are
+        left out. An action not yet awarded has no entry (TBD).
+        """
+
+        def award_order(action):
+            # Same order as the history: by award date, the initial award before a mod on the same day.
+            return (action.date_awarded_obligated, action.agreement_mod_id is not None, action.id)
+
+        mod_actions = {
+            action.id: action
+            for action in self.db_session.scalars(
+                select(ProcurementAction).where(
+                    ProcurementAction.agreement_id == agreement_id,
+                    ProcurementAction.award_type == AwardType.MODIFICATION,
+                    ProcurementAction.agreement_mod_id.isnot(None),
+                )
+            ).all()
+        }
+        obligated_lines = self.db_session.scalars(
+            select(BudgetLineItem).where(
+                BudgetLineItem.agreement_id == agreement_id,
+                BudgetLineItem.status == BudgetLineItemStatus.OBLIGATED,
+                BudgetLineItem.is_obe.isnot(True),
+            )
+        ).all()
+
+        totals = {}
+        for action in actions:
+            if action.date_awarded_obligated is None:
+                continue
+            total = Decimal("0")
+            for line in obligated_lines:
+                line_mod = mod_actions.get(line.procurement_action_id)
+                if line_mod is not None and (
+                    line_mod.date_awarded_obligated is None or award_order(line_mod) > award_order(action)
+                ):
+                    continue
+                total += line.total
+            totals[action.id] = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return totals
+
     def _edits_by_mod(self, agreement_mod_ids: list[int]) -> dict[int, list[dict]]:
         """Return each mod's edits, collapsed to what changed (see ``net_mod_edits``), as the
         edit cards' JSON: From comes from the first row, everything else from the latest."""
@@ -247,6 +299,7 @@ class AgreementAwardHistoryService:
         task_order_number: Optional[str],
         contract_number: Optional[str],
         edits: list[dict],
+        obligated_to_date: Optional[Decimal] = None,
     ) -> _AwardHistoryEntry:
         pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
         # A contract mod's entry shows before its award is approved (OPS-6513). Until then its award
@@ -280,6 +333,8 @@ class AgreementAwardHistoryService:
             "award_date": action_date,
             "award_amount": award_step.award_amount if award_step else None,
             "contract_total": action.agreement_total,
+            # Everything obligated on the agreement through this award, fees included (OPS-6513).
+            "obligated_to_date": obligated_to_date,
             "contract_number": contract_number,
             "modification_number": _prefer_step_value(
                 step_mod_number,
