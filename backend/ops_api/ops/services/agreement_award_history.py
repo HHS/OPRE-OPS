@@ -219,23 +219,27 @@ class AgreementAwardHistoryService:
         """Return procurement_action_id -> the total (amount plus fees) obligated on the agreement
         through that award (OPS-6513), for each action whose award has an obligation date.
 
-        Counts every Obligated budget line on the agreement except those a contract mod awarded
-        after this one obligated. The initial award's lines aren't always linked to its action, so a
-        line not linked to a contract mod counts as obligated by the initial award. OBE lines are
-        left out. An action not yet awarded has no entry (TBD).
+        Counts every Obligated budget line on the agreement except those a modification awarded after
+        this one obligated: a contract mod, or a legacy modification cycle from the data import (a
+        MODIFICATION action with no AgreementMod). The initial award's lines aren't always linked to
+        its action, so any other Obligated line counts from the initial award on, including one on a
+        modification action with no award date (its obligation predates OPS). OBE lines are left out.
+        An action not yet awarded has no entry (TBD).
         """
 
         def award_order(action):
-            # Same order as the history: by award date, the initial award before a mod on the same day.
-            return (action.date_awarded_obligated, action.agreement_mod_id is not None, action.id)
+            # Same order as the history: by award date, the initial award before a modification on the
+            # same day, then by id.
+            return (action.date_awarded_obligated, action.award_type == AwardType.MODIFICATION, action.id)
 
-        mod_actions = {
+        # Modifications whose award has a date: their lines count only from that award on.
+        dated_modifications = {
             action.id: action
             for action in self.db_session.scalars(
                 select(ProcurementAction).where(
                     ProcurementAction.agreement_id == agreement_id,
                     ProcurementAction.award_type == AwardType.MODIFICATION,
-                    ProcurementAction.agreement_mod_id.isnot(None),
+                    ProcurementAction.date_awarded_obligated.isnot(None),
                 )
             ).all()
         }
@@ -253,10 +257,8 @@ class AgreementAwardHistoryService:
                 continue
             total = Decimal("0")
             for line in obligated_lines:
-                line_mod = mod_actions.get(line.procurement_action_id)
-                if line_mod is not None and (
-                    line_mod.date_awarded_obligated is None or award_order(line_mod) > award_order(action)
-                ):
+                modification = dated_modifications.get(line.procurement_action_id)
+                if modification is not None and award_order(modification) > award_order(action):
                     continue
                 total += line.total
             totals[action.id] = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

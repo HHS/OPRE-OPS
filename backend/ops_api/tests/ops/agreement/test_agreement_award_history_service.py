@@ -523,6 +523,68 @@ class TestAgreementAwardHistoryService:
             loaded_db.commit()
             cleanup_award_history(loaded_db, agreement)
 
+    def test_obligated_to_date_treats_a_legacy_modification_cycle_as_a_later_award(self, loaded_db, app_ctx):
+        """OPS-6513: the data import can create a MODIFICATION cycle with no AgreementMod. Its lines
+        count only from its own award on, not toward the initial award's Obligated to Date. A line
+        already Obligated on a modification action with no award date (obligated before OPS) still
+        counts from the initial award on."""
+        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
+        agreement = ContractAgreement(name="Award History Legacy Cycle Test", agreement_type=AgreementType.CONTRACT)
+        loaded_db.add(agreement)
+        loaded_db.flush()
+        award = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+        )
+        legacy_cycle = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2025, 2, 1),
+        )
+        undated_legacy_cycle = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.PLANNED,
+        )
+        loaded_db.add_all([award, legacy_cycle, undated_legacy_cycle])
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, award.id)
+        make_awarded_tracker(loaded_db, agreement.id, legacy_cycle.id)
+        lines = [
+            ContractBudgetLineItem(
+                agreement_id=agreement.id,
+                amount=Decimal(amount),
+                status=BudgetLineItemStatus.OBLIGATED,
+                procurement_shop_fee_id=fee.id,
+                procurement_action_id=action_id,
+            )
+            for amount, action_id in (
+                ("1000.00", None),  # the initial award's
+                ("400.00", legacy_cycle.id),  # obligated by the legacy cycle's award
+                ("250.00", undated_legacy_cycle.id),  # obligated before OPS, on an undated cycle
+            )
+        ]
+        loaded_db.add_all(lines)
+        loaded_db.commit()
+        rate = Decimal(str(fee.fee)) / Decimal("100")
+
+        def with_fee(amount):
+            return (Decimal(amount) * (1 + rate)).quantize(Decimal("0.01"))
+
+        try:
+            initial, legacy = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert initial["fiscal_year_label"] == "FY 2024 Award"
+            assert initial["obligated_to_date"] == with_fee("1250.00")
+            assert legacy["obligated_to_date"] == with_fee("1650.00")
+        finally:
+            for budget_line in lines:
+                loaded_db.delete(budget_line)
+            loaded_db.commit()
+            cleanup_award_history(loaded_db, agreement)
+
     def test_contract_mod_is_listed_from_approval_with_award_fields_empty(self, loaded_db, app_ctx):
         """OPS-6513: a contract mod shows from the Division Director's approval, labeled with
         the approval date, before its award is approved."""

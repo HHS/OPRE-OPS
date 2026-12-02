@@ -7845,8 +7845,9 @@ components:
           nullable: true
           description: >-
             Total obligated on the agreement through this award, fees included, as a string for
-            precision: the initial award's budget lines plus those of every contract modification
-            awarded up to and including this one. Null until the award is approved.
+            precision: the initial award's budget lines plus those of every modification (contract
+            mod or imported legacy cycle) awarded up to and including this one. Null until the award
+            is approved.
           example: "7000000.00"
         contract_number:
           type: string
