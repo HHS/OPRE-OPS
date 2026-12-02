@@ -244,7 +244,7 @@ class TestAgreementAwardHistoryService:
             cleanup_award_history(loaded_db, agreement)
 
     def test_undated_cycle_sorts_last(self, loaded_db, app_ctx):
-        """The history is oldest-first, with undated cycles last, even after a modification.
+        """Undated cycles sort last, even when the undated one is the initial award.
         The frontend's newest-first reversal relies on this."""
         agreement = ContractAgreement(
             name="Award History Undated Sorts Last Test",
