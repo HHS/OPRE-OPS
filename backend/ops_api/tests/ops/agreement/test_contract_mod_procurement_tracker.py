@@ -660,6 +660,82 @@ def test_approving_while_a_completed_mods_award_is_pending_is_rejected_and_write
     assert len(loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all()) == 1
 
 
+def _active_tracker(loaded_db, agreement, award_type):
+    """An ACTIVE tracker that isn't a contract mod's: the initial award's (NEW_AWARD, approved but
+    step 6 not completed) or an imported modification cycle's (MODIFICATION with no AgreementMod)."""
+    action = loaded_db.scalars(
+        select(ProcurementAction).where(
+            ProcurementAction.agreement_id == agreement.id, ProcurementAction.award_type == award_type
+        )
+    ).first()
+    if action is None:
+        action = ProcurementAction(
+            agreement_id=agreement.id, award_type=award_type, status=ProcurementActionStatus.PLANNED
+        )
+        loaded_db.add(action)
+        loaded_db.flush()
+    tracker = DefaultProcurementTracker.create_with_steps(
+        agreement_id=agreement.id, status=ProcurementTrackerStatus.ACTIVE, procurement_action=action.id
+    )
+    loaded_db.add(tracker)
+    loaded_db.commit()
+    return tracker
+
+
+@pytest.mark.parametrize("award_type", [AwardType.NEW_AWARD, AwardType.MODIFICATION])
+def test_no_new_modification_while_another_tracker_is_active(
+    award_type,
+    modified_loe_enabled,  # noqa: F811
+    basic_user_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,  # noqa: F811
+):
+    """A new contract mod's tracker would become the newest, and the tracker tab and the approval
+    pages act on the newest tracker, so an older active cycle's remaining steps (and the obligation
+    of an imported cycle's Executing lines) could no longer be done."""
+    agreement, seeded_bli = make_agreement(test_can)
+    tracker = _active_tracker(loaded_db, agreement, award_type)
+    line = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+
+    response = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[line.id])
+
+    assert response.status_code == 400, response.json
+    assert "Procurement Tracker isn't complete yet" in str(response.json)
+    agreement_response = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}")
+    assert agreement_response.json["is_active_contract_mod_locked"] is True
+
+    tracker.status = ProcurementTrackerStatus.COMPLETED
+    loaded_db.commit()
+    response = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[line.id])
+    assert response.status_code == 201, response.json
+
+
+def test_approving_while_another_tracker_is_active_is_rejected_and_writes_nothing(
+    modified_loe_enabled,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,  # noqa: F811
+):
+    """A request sent before an imported cycle's tracker was active can't be approved while it is."""
+    agreement, seeded_bli = make_agreement(test_can)
+    line = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[line.id]).json["id"]
+    _active_tracker(loaded_db, agreement, AwardType.MODIFICATION)
+
+    response = _review_mod(division_director_auth_client, request_id)
+
+    assert response.status_code == 400, response.json
+    assert "Procurement Tracker isn't complete yet" in str(response.json)
+    loaded_db.expire_all()
+    line = loaded_db.get(ContractBudgetLineItem, line.id)
+    assert line.status == BudgetLineItemStatus.PLANNED
+    assert line.procurement_action_id is None
+    assert loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all() == []
+
+
 def test_a_completed_mod_lets_the_next_approval_start_a_new_one(
     approved_as_is,
     basic_user_auth_client,

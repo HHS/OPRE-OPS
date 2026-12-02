@@ -46,6 +46,7 @@ __all__ = [
     "active_contract_mod",
     "contract_mod_award_unapproved",
     "contract_mod_is_frozen",
+    "other_procurement_cycle_active",
     "join_contract_mod",
 ]
 
@@ -596,6 +597,27 @@ def contract_mod_award_unapproved(agreement: "Agreement") -> bool:
         if tracker.status == ProcurementTrackerStatus.COMPLETED or getattr(award_step, "award_approval_requested", False):
             return True
     return False
+
+
+def other_procurement_cycle_active(agreement: "Agreement") -> bool:
+    """Whether the agreement has an ACTIVE procurement tracker that isn't a contract mod's (OPS-6513):
+    the initial award's, before its last step is completed, or a modification cycle from the data
+    import (a MODIFICATION action with no AgreementMod).
+
+    A new contract mod can't start until that tracker is complete. Its tracker would become the
+    newest one, and the Procurement Tracker tab and the approval pages act on the newest tracker, so
+    the older cycle's remaining steps, and the obligation of its budget lines, could no longer be
+    done. Uses the loaded relationships.
+    """
+    contract_mod_action_ids = {
+        action.id
+        for action in agreement.procurement_actions
+        if action.award_type == AwardType.MODIFICATION and action.agreement_mod_id is not None
+    }
+    return any(
+        tracker.status == ProcurementTrackerStatus.ACTIVE and tracker.procurement_action not in contract_mod_action_ids
+        for tracker in agreement.procurement_trackers
+    )
 
 
 def join_contract_mod(

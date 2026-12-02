@@ -26,9 +26,9 @@ import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
  * @param {Object} props
  * @param {number} props.agreementId
  * @param {boolean} [props.isAgreementEditable] - The agreement's `_meta.isEditable` (team membership)
- * @param {boolean} [props.isActiveContractModLocked] - The agreement's contract mod in procurement
- *   is past its Pre-Award request, so a new one can't start until its tracker completes and its
- *   award is approved (OPS-6513)
+ * @param {boolean} [props.isActiveContractModLocked] - A new contract mod can't start yet: the mod in
+ *   procurement is past its Pre-Award request, a mod's award is unapproved, or another tracker is
+ *   still active (OPS-6513)
  * @returns {React.ReactElement | null}
  */
 const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, isActiveContractModLocked = false }) => {
@@ -95,7 +95,7 @@ const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, i
         disabledReason = "A Contract Modification is already in review for this agreement";
     } else if (isActiveContractModLocked) {
         disabledReason =
-            "This agreement's current Contract Modification has been sent for Pre-Award approval. You can start a new one once its Procurement Tracker is complete and its award is approved";
+            "A Contract Modification can't start until this agreement's current Procurement Tracker is complete and its award is approved";
     }
 
     return (

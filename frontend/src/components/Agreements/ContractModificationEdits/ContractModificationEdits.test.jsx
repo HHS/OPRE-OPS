@@ -146,7 +146,7 @@ describe("ContractModificationEdits", () => {
         expect(within(getCards()[0]).getByText("In Review")).toBeInTheDocument();
     });
 
-    it("disables Start modification once the contract mod in procurement is sent for Pre-Award approval (OPS-6513)", () => {
+    it("disables Start modification while the agreement's current procurement can't take a new one (OPS-6513)", () => {
         mockQuery({ data: [AMOUNT_EDIT] });
         mockRequests([{ id: 9, status: "APPROVED" }]);
 
@@ -160,9 +160,8 @@ describe("ContractModificationEdits", () => {
 
         expect(isDisabledWithReachableTooltip("Start modification")).toBe(true);
         expect(
-            screen.getByText(/current Contract Modification has been sent for Pre-Award approval/, { exact: false })
+            screen.getByText(/current Procurement Tracker is complete and its award is approved/, { exact: false })
         ).toBeInTheDocument();
-        expect(screen.getByText(/its award is approved/, { exact: false })).toBeInTheDocument();
     });
 
     it("shows neither the In Review warning nor the review card here -- both live at the agreement level now (#6546)", () => {

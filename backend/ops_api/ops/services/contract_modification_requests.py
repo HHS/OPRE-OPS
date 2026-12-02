@@ -42,6 +42,7 @@ from models.procurement_workflow import (
     contract_mod_is_frozen,
     create_procurement_records_for_contract_mod,
     join_contract_mod,
+    other_procurement_cycle_active,
 )
 from models.utils.fiscal_year import get_current_fiscal_year
 from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
@@ -56,6 +57,10 @@ _ALREADY_IN_REVIEW = "A contract modification is already in review for this agre
 _ACTIVE_MOD_FROZEN = (
     "This agreement's current contract modification has been sent for Pre-Award approval, so it can't take new "
     "changes. You can start a new contract modification once its Procurement Tracker is complete."
+)
+_OTHER_CYCLE_ACTIVE = (
+    "This agreement's current Procurement Tracker isn't complete yet. You can start a contract modification "
+    "once it is."
 )
 _MOD_AWARD_UNAPPROVED = (
     "This agreement's last contract modification is waiting for award approval. You can start a new contract "
@@ -155,6 +160,8 @@ class ContractModificationRequestService:
             raise ValidationError({"agreement_id": _ACTIVE_MOD_FROZEN})
         if contract_mod_award_unapproved(agreement):
             raise ValidationError({"agreement_id": _MOD_AWARD_UNAPPROVED})
+        if other_procurement_cycle_active(agreement):
+            raise ValidationError({"agreement_id": _OTHER_CYCLE_ACTIVE})
 
         budget_line_items = self._get_executable_budget_lines(agreement_id, budget_line_item_ids)
         if not pending_edits and not budget_line_items:
@@ -302,10 +309,13 @@ class ContractModificationRequestService:
             )
             self.joined_existing_mod = True
         else:
-            # Starting a new mod while an earlier one's award still waits on the Budget Team would
-            # leave that award unreachable (the award pages act on the newest tracker).
+            # Starting a new mod while an earlier one's award still waits on the Budget Team, or while
+            # another tracker is still active, would leave that work unreachable (the tracker tab and
+            # the approval pages act on the newest tracker).
             if contract_mod_award_unapproved(request.agreement):
                 raise ValidationError({"action": _MOD_AWARD_UNAPPROVED})
+            if other_procurement_cycle_active(request.agreement):
+                raise ValidationError({"action": _OTHER_CYCLE_ACTIVE})
             agreement_mod = AgreementMod(
                 agreement_id=request.agreement_id, mod_type=mod_type(request), mod_date=date.today()
             )

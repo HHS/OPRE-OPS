@@ -10820,9 +10820,10 @@ components:
               type: boolean
               description: >-
                 Whether a new contract modification can't start yet: the contract modification in
-                procurement has had its Pre-Award approval requested, or a contract modification's
-                award is still waiting on the Budget Team. It can start once that tracker is complete
-                and its award is approved.
+                procurement has had its Pre-Award approval requested, a contract modification's award
+                is still waiting on the Budget Team, or another procurement tracker (the initial
+                award's, or an imported modification cycle's) is still active. It can start once that
+                tracker is complete and its award is approved.
             authorized_user_ids:
               type: array
               items:
