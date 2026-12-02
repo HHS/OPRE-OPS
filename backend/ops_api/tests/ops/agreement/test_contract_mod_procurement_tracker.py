@@ -607,6 +607,59 @@ def test_approving_after_pre_award_was_requested_is_rejected_and_writes_nothing(
     assert another.procurement_action_id is None
 
 
+def _complete_with_award(tracker, loaded_db, award_approval_status=None):
+    """The mod's tracker COMPLETED with its award requested and, unless given, not yet decided."""
+    award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+    award_step.award_approval_requested = True
+    award_step.award_approval_status = award_approval_status
+    tracker.status = ProcurementTrackerStatus.COMPLETED
+    loaded_db.commit()
+
+
+@pytest.mark.parametrize("award_approval_status", [None, "DECLINED"])
+def test_no_new_modification_while_a_completed_mods_award_is_unapproved(
+    approved_as_is, award_approval_status, basic_user_auth_client, loaded_db, test_can, app_ctx
+):
+    """A mod's tracker can complete before the Budget Team approves its award. A new mod then would
+    become the newest tracker, and the award pages act on the newest one, so the earlier award
+    could no longer be approved."""
+    agreement, _, _, tracker = approved_as_is
+    _complete_with_award(tracker, loaded_db, award_approval_status=award_approval_status)
+    another = _add_bli(loaded_db, agreement, test_can)
+
+    response = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id])
+
+    assert response.status_code == 400, response.json
+    assert "waiting for award approval" in str(response.json)
+    agreement_response = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}")
+    assert agreement_response.json["is_active_contract_mod_locked"] is True
+
+
+def test_approving_while_a_completed_mods_award_is_pending_is_rejected_and_writes_nothing(
+    approved_as_is,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    app_ctx,
+):
+    """A request sent before the mod's tracker completed can't be approved while its award waits."""
+    agreement, _, action, tracker = approved_as_is
+    another = _add_bli(loaded_db, agreement, test_can)
+    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id]).json["id"]
+    _complete_with_award(tracker, loaded_db)
+
+    response = _review_mod(division_director_auth_client, request_id)
+
+    assert response.status_code == 400, response.json
+    assert "waiting for award approval" in str(response.json)
+    loaded_db.expire_all()
+    another = loaded_db.get(ContractBudgetLineItem, another.id)
+    assert another.status == BudgetLineItemStatus.PLANNED
+    assert another.procurement_action_id is None
+    assert len(loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all()) == 1
+
+
 def test_a_completed_mod_lets_the_next_approval_start_a_new_one(
     approved_as_is,
     basic_user_auth_client,
@@ -616,8 +669,7 @@ def test_a_completed_mod_lets_the_next_approval_start_a_new_one(
     app_ctx,
 ):
     agreement, _, action, tracker = approved_as_is
-    tracker.status = ProcurementTrackerStatus.COMPLETED
-    loaded_db.commit()
+    _complete_with_award(tracker, loaded_db, award_approval_status="APPROVED")
     another = _add_bli(loaded_db, agreement, test_can)
 
     approved = _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [another.id])

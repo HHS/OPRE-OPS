@@ -162,6 +162,7 @@ describe("ContractModificationEdits", () => {
         expect(
             screen.getByText(/current Contract Modification has been sent for Pre-Award approval/, { exact: false })
         ).toBeInTheDocument();
+        expect(screen.getByText(/its award is approved/, { exact: false })).toBeInTheDocument();
     });
 
     it("shows neither the In Review warning nor the review card here -- both live at the agreement level now (#6546)", () => {

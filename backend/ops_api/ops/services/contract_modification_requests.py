@@ -38,6 +38,7 @@ from models import (
 )
 from models.procurement_workflow import (
     active_contract_mod,
+    contract_mod_award_unapproved,
     contract_mod_is_frozen,
     create_procurement_records_for_contract_mod,
     join_contract_mod,
@@ -55,6 +56,10 @@ _ALREADY_IN_REVIEW = "A contract modification is already in review for this agre
 _ACTIVE_MOD_FROZEN = (
     "This agreement's current contract modification has been sent for Pre-Award approval, so it can't take new "
     "changes. You can start a new contract modification once its Procurement Tracker is complete."
+)
+_MOD_AWARD_UNAPPROVED = (
+    "This agreement's last contract modification is waiting for award approval. You can start a new contract "
+    "modification once the Budget Team approves its award."
 )
 
 
@@ -148,6 +153,8 @@ class ContractModificationRequestService:
         active = active_contract_mod(agreement)
         if active is not None and contract_mod_is_frozen(active[1]):
             raise ValidationError({"agreement_id": _ACTIVE_MOD_FROZEN})
+        if contract_mod_award_unapproved(agreement):
+            raise ValidationError({"agreement_id": _MOD_AWARD_UNAPPROVED})
 
         budget_line_items = self._get_executable_budget_lines(agreement_id, budget_line_item_ids)
         if not pending_edits and not budget_line_items:
@@ -295,6 +302,10 @@ class ContractModificationRequestService:
             )
             self.joined_existing_mod = True
         else:
+            # Starting a new mod while an earlier one's award still waits on the Budget Team would
+            # leave that award unreachable (the award pages act on the newest tracker).
+            if contract_mod_award_unapproved(request.agreement):
+                raise ValidationError({"action": _MOD_AWARD_UNAPPROVED})
             agreement_mod = AgreementMod(
                 agreement_id=request.agreement_id, mod_type=mod_type(request), mod_date=date.today()
             )

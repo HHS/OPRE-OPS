@@ -493,13 +493,14 @@ class Agreement(BaseModel):
 
     @property
     def is_active_contract_mod_locked(self) -> bool:
-        """Whether the agreement's contract mod in procurement no longer takes new requests,
-        because its Pre-Award approval has been requested (OPS-6513). A new contract
-        modification can start again once that mod's tracker is complete."""
-        from models.procurement_workflow import active_contract_mod, contract_mod_is_frozen
+        """Whether a new contract modification can't start yet (OPS-6513): the contract mod in
+        procurement has been sent for Pre-Award approval, or a contract mod's award is still
+        waiting on the Budget Team. It can start again once that mod's tracker is complete and its
+        award is approved."""
+        from models.procurement_workflow import active_contract_mod, contract_mod_award_unapproved, contract_mod_is_frozen
 
         active = active_contract_mod(self)
-        return active is not None and contract_mod_is_frozen(active[1])
+        return (active is not None and contract_mod_is_frozen(active[1])) or contract_mod_award_unapproved(self)
 
     @override
     def to_dict(self) -> dict[str, Any]:  # type: ignore[override]

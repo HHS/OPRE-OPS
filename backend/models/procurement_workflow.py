@@ -44,6 +44,7 @@ __all__ = [
     "create_procurement_records_for_contract_mod",
     "skipped_step_types_for_mod",
     "active_contract_mod",
+    "contract_mod_award_unapproved",
     "contract_mod_is_frozen",
     "join_contract_mod",
 ]
@@ -571,6 +572,30 @@ def contract_mod_is_frozen(tracker: ProcurementTracker) -> bool:
     if pre_award.status == ProcurementTrackerStepStatus.COMPLETED:
         return True
     return bool(pre_award.pre_award_approval_requested) and pre_award.pre_award_approval_status != "DECLINED"
+
+
+def contract_mod_award_unapproved(agreement: "Agreement") -> bool:
+    """Whether one of the agreement's contract mods is waiting on its award approval (OPS-6513): its
+    award was requested, or its tracker completed, without the Budget Team approving it.
+
+    A new contract mod can't start until then. Its tracker would become the newest one, and the
+    award pages act on the newest tracker, so the earlier mod's award could no longer be approved.
+    Uses the loaded relationships.
+    """
+    mod_action_ids = {
+        action.id
+        for action in agreement.procurement_actions
+        if action.award_type == AwardType.MODIFICATION and action.agreement_mod_id is not None
+    }
+    for tracker in agreement.procurement_trackers:
+        if tracker.procurement_action not in mod_action_ids or tracker.status == ProcurementTrackerStatus.INACTIVE:
+            continue
+        award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+        if getattr(award_step, "award_approval_status", None) == AWARD_APPROVED_STATUS:
+            continue
+        if tracker.status == ProcurementTrackerStatus.COMPLETED or getattr(award_step, "award_approval_requested", False):
+            return True
+    return False
 
 
 def join_contract_mod(
