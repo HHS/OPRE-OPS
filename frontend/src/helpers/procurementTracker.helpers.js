@@ -22,7 +22,7 @@ export const PROCUREMENT_STEP_LABELS = Object.freeze({
  */
 export const PROCUREMENT_STEP_ORDER = Object.freeze(Object.keys(PROCUREMENT_STEP_LABELS));
 
-/** The Modification # options a contract mod can use, in order (OPS-5892). */
+/** A contract mod's Modification #: P00001 to P00020 (OPS-5892). */
 const MOD_NUMBER_PATTERN = /^P(\d{5})$/;
 const MAX_MOD_NUMBER = 20;
 
@@ -126,6 +126,20 @@ export const getTrackerBudgetLines = (tracker, budgetLines) => {
 };
 
 /**
+ * The P numbers (Modification #) already used on the agreement's other trackers' Award steps. The
+ * current tracker's own number isn't counted, so it stays selectable when its award is edited.
+ * @param {ProcurementTracker[] | undefined | null} trackers
+ * @param {ProcurementTracker | undefined | null} currentTracker
+ * @returns {string[]}
+ */
+export const getUsedModificationNumbers = (trackers, currentTracker) =>
+    (trackers ?? [])
+        .filter((tracker) => tracker.id !== currentTracker?.id)
+        .flatMap((tracker) => tracker.steps ?? [])
+        .map((step) => /** @type {any} */ (step).modification_number ?? "")
+        .filter((number) => MOD_NUMBER_PATTERN.test(number));
+
+/**
  * The default Modification # for a contract mod's Award step: the number after the highest one
  * already used on the agreement's other trackers (P00001 for the first mod). Returns "" when every
  * number is used, so the user must pick one.
@@ -134,12 +148,9 @@ export const getTrackerBudgetLines = (tracker, budgetLines) => {
  * @returns {string}
  */
 export const getNextModificationNumber = (trackers, currentTracker) => {
-    const used = (trackers ?? [])
-        .filter((tracker) => tracker.id !== currentTracker?.id)
-        .flatMap((tracker) => tracker.steps ?? [])
-        .map((step) => MOD_NUMBER_PATTERN.exec(/** @type {any} */ (step).modification_number ?? ""))
-        .filter(Boolean)
-        .map((match) => Number(/** @type {RegExpExecArray} */ (match)[1]));
+    const used = getUsedModificationNumbers(trackers, currentTracker).map((number) =>
+        Number(/** @type {RegExpExecArray} */ (MOD_NUMBER_PATTERN.exec(number))[1])
+    );
     const next = (used.length ? Math.max(...used) : 0) + 1;
     return next > MAX_MOD_NUMBER ? "" : `P${String(next).padStart(5, "0")}`;
 };

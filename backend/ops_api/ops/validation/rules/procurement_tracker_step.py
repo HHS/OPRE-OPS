@@ -890,6 +890,49 @@ class ContractModAwardNotBaseRule(ValidationRule):
             raise ValidationError({"modification_number": "A contract modification's Modification # can't be Base."})
 
 
+class ModificationNumberNotUsedRule(ValidationRule):
+    """
+    Rejects a P number (Modification #) that another tracker on the same agreement already uses on
+    its AWARD step (OPS-6513): each contract mod gets its own number. "Base" isn't checked here.
+    """
+
+    @property
+    def name(self) -> str:
+        return "AWARD Modification # Not Already Used"
+
+    def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
+        from sqlalchemy import select
+
+        from models.procurement_tracker import (
+            DEFAULT_AWARD_MODIFICATION_NUMBER,
+            DefaultProcurementTrackerStep,
+            ProcurementTracker,
+        )
+
+        number = context.updated_fields.get("modification_number")
+        if not number or number == DEFAULT_AWARD_MODIFICATION_NUMBER:
+            return
+
+        tracker = procurement_tracker_step.procurement_tracker
+        if tracker is None:
+            return
+        used_elsewhere = context.db_session.execute(
+            select(DefaultProcurementTrackerStep.id)
+            .join(ProcurementTracker, DefaultProcurementTrackerStep.procurement_tracker_id == ProcurementTracker.id)
+            .where(
+                ProcurementTracker.agreement_id == tracker.agreement_id,
+                ProcurementTracker.id != tracker.id,
+                DefaultProcurementTrackerStep.step_type == ProcurementTrackerStepType.AWARD,
+                DefaultProcurementTrackerStep.award_modification_number == number,
+            )
+            .limit(1)
+        ).first()
+        if used_elsewhere is not None:
+            raise ValidationError(
+                {"modification_number": f"Modification # {number} is already used on this agreement."}
+            )
+
+
 class AwardApprovalObligatedDateRequiredRule(ValidationRule):
     """
     Validates that an obligated date is provided when approving an AWARD step.

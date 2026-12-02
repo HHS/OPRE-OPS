@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import {
     getCurrentProcurementTracker,
     getNextModificationNumber,
+    getUsedModificationNumbers,
     getTrackerBudgetLines,
     isContractModTracker
 } from "../../../helpers/procurementTracker.helpers";
@@ -162,6 +163,8 @@ export default function useRequestAwardApproval(agreementId) {
         ? getNextModificationNumber(trackers, activeTracker)
         : DEFAULT_MODIFICATION_NUMBER;
     const modificationNumberOptions = getModificationNumberOptions(isContractModAward);
+    // P numbers the agreement's other mods already used: listed but not selectable (OPS-6513).
+    const usedModificationNumbers = getUsedModificationNumbers(trackers, activeTracker);
     const seededAwardFields = useMemo(
         () => getSeededAwardFields(step6, agreement, defaultModificationNumber),
         [step6, agreement, defaultModificationNumber]
@@ -385,6 +388,7 @@ export default function useRequestAwardApproval(agreementId) {
         setAgreementTitle,
         modificationNumber,
         modificationNumberOptions,
+        usedModificationNumbers,
         setModificationNumber,
         purchaseOrderNumber,
         setPurchaseOrderNumber,

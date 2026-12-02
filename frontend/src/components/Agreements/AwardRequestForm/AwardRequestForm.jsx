@@ -36,6 +36,7 @@ import { formatVendorType, MODIFICATION_NUMBER_OPTIONS } from "./awardForm.helpe
  * @param {string}   props.modificationNumber                  - Modification # field value (OPS-5892)
  * @param {Function} props.onModificationNumberChange          - (value: string) => void
  * @param {readonly string[]} [props.modificationNumberOptions] - Modification # choices; a contract mod's omit "Base" (OPS-6513)
+ * @param {readonly string[]} [props.usedModificationNumbers] - Modification # choices already used by the agreement's other mods: listed but disabled (OPS-6513)
  * @param {string}   props.purchaseOrderNumber                 - Purchase Order # (ODN) field value (OPS-5892)
  * @param {Function} props.onPurchaseOrderNumberChange         - (value: string) => void
  * @param {string}   props.taskOrderNumber                     - Task Order # field value (OPS-5892)
@@ -74,6 +75,7 @@ const AwardRequestForm = ({
     modificationNumber,
     onModificationNumberChange,
     modificationNumberOptions = MODIFICATION_NUMBER_OPTIONS,
+    usedModificationNumbers = [],
     purchaseOrderNumber,
     onPurchaseOrderNumberChange,
     taskOrderNumber,
@@ -422,6 +424,7 @@ const AwardRequestForm = ({
                                         <option
                                             key={option}
                                             value={option}
+                                            disabled={usedModificationNumbers.includes(option)}
                                         >
                                             {option}
                                         </option>

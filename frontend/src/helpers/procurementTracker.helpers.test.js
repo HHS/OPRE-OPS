@@ -3,6 +3,7 @@ import {
     getCurrentProcurementTracker,
     getCurrentTrackerPerAgreement,
     getNextModificationNumber,
+    getUsedModificationNumbers,
     getRequiredStepTypes,
     getRequiredSteps,
     getTrackerBudgetLines,
@@ -106,6 +107,23 @@ describe("getTrackerBudgetLines", () => {
         expect(getTrackerBudgetLines(initialAward, lines)).toEqual(lines);
         expect(getTrackerBudgetLines(undefined, lines)).toEqual(lines);
         expect(getTrackerBudgetLines(modTracker(), undefined)).toEqual([]);
+    });
+});
+
+describe("getUsedModificationNumbers", () => {
+    const withAwardNumber = (id, modificationNumber) =>
+        modTracker({ id, steps: [{ step_type: "AWARD", modification_number: modificationNumber }] });
+
+    it("lists the P numbers on the agreement's other trackers, not Base or the current tracker's own", () => {
+        const current = withAwardNumber(10, "P00004");
+        const trackers = [
+            withAwardNumber(1, "Base"),
+            withAwardNumber(2, "P00003"),
+            withAwardNumber(3, "P00001"),
+            current
+        ];
+        expect(getUsedModificationNumbers(trackers, current)).toEqual(["P00003", "P00001"]);
+        expect(getUsedModificationNumbers(undefined, current)).toEqual([]);
     });
 });
 

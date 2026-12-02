@@ -41,6 +41,7 @@ from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerSte
 from ops_api.ops.utils.budget_line_items_helpers import PreAwardLock, compute_bli_editable, get_pre_award_lock
 from ops_api.ops.validation.context import ValidationContext
 from ops_api.ops.validation.rules.procurement_tracker_step import Step4CompletionRequiredForApprovalRequestRule
+from ops_api.tests.utils import make_awarded_tracker
 from tests.ops.agreement.test_contract_modification_edits import (  # noqa: F401 (fixtures)
     BASIC_USER_ID,
     make_agreement,
@@ -241,6 +242,30 @@ def test_a_contract_mod_award_cannot_be_numbered_base(approved_as_is, basic_user
     assert response.status_code == 200, response.json
     loaded_db.expire_all()
     assert loaded_db.get(type(award_step), award_step.id).award_modification_number == "P00001"
+
+
+def test_a_contract_mod_award_cannot_reuse_another_trackers_number(
+    approved_as_is, basic_user_auth_client, loaded_db, app_ctx
+):
+    """Each contract mod gets its own P number: one already used on another tracker of the agreement
+    is rejected, while an unused one (or the mod's own, re-saved) is accepted."""
+    agreement, _, _, tracker = approved_as_is
+    make_awarded_tracker(loaded_db, agreement.id, None, award_modification_number="P00001")
+    loaded_db.commit()
+    award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+    url = f"/api/v1/procurement-tracker-steps/{award_step.id}"
+
+    response = basic_user_auth_client.patch(url, json={"modification_number": "P00001"})
+    assert response.status_code == 400, response.json
+    assert "already used" in str(response.json)
+    loaded_db.expire_all()
+    assert loaded_db.get(type(award_step), award_step.id).award_modification_number != "P00001"
+
+    for _ in range(2):  # the second PATCH re-saves the mod's own number
+        response = basic_user_auth_client.patch(url, json={"modification_number": "P00002"})
+        assert response.status_code == 200, response.json
+    loaded_db.expire_all()
+    assert loaded_db.get(type(award_step), award_step.id).award_modification_number == "P00002"
 
 
 def test_a_skipped_step_cannot_be_updated(approved_as_is, basic_user_auth_client, loaded_db, app_ctx):

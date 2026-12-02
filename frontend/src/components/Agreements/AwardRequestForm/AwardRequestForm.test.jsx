@@ -303,6 +303,17 @@ describe("AwardRequestForm", () => {
             expect(within(select).queryByRole("option", { name: "Base" })).not.toBeInTheDocument();
         });
 
+        it("lists Modification # numbers other mods used, but they can't be selected (OPS-6513)", () => {
+            renderForm({
+                modificationNumber: "P00003",
+                modificationNumberOptions: ["P00001", "P00002", "P00003"],
+                usedModificationNumbers: ["P00001", "P00002"]
+            });
+            expect(screen.getByRole("option", { name: "P00001" })).toBeDisabled();
+            expect(screen.getByRole("option", { name: "P00002" })).toBeDisabled();
+            expect(screen.getByRole("option", { name: "P00003" })).toBeEnabled();
+        });
+
         it("renders Purchase Order # and Task Order # inputs", () => {
             renderForm();
             expect(screen.getByLabelText("Purchase Order #")).toBeInTheDocument();

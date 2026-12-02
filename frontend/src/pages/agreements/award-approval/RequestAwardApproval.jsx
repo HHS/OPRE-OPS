@@ -79,6 +79,7 @@ export const RequestAwardApproval = () => {
         setAgreementTitle,
         modificationNumber,
         modificationNumberOptions,
+        usedModificationNumbers,
         setModificationNumber,
         purchaseOrderNumber,
         setPurchaseOrderNumber,
@@ -193,6 +194,7 @@ export const RequestAwardApproval = () => {
                 modificationNumber={modificationNumber}
                 onModificationNumberChange={setModificationNumber}
                 modificationNumberOptions={modificationNumberOptions}
+                usedModificationNumbers={usedModificationNumbers}
                 purchaseOrderNumber={purchaseOrderNumber}
                 onPurchaseOrderNumberChange={setPurchaseOrderNumber}
                 taskOrderNumber={taskOrderNumber}

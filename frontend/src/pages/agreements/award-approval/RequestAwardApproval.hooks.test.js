@@ -334,6 +334,7 @@ describe("useRequestAwardApproval — reseeding after a declined request (OPS-58
         expect(result.current.modificationNumber).toBe("P00002");
         expect(result.current.modificationNumberOptions).not.toContain("Base");
         expect(result.current.modificationNumberOptions).toContain("P00002");
+        expect(result.current.usedModificationNumbers).toEqual(["P00001"]);
     });
 
     beforeEach(() => {

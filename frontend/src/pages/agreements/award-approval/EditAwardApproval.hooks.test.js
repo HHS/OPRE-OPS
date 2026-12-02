@@ -363,6 +363,20 @@ describe("useEditAwardApproval — CLINs required only on the lines this award c
         expect(result.current.modificationNumberOptions).toHaveLength(20);
     });
 
+    it("a mod's award lists other mods' P numbers as used, but not its own (OPS-6513)", async () => {
+        const earlierMod = {
+            id: 1,
+            status: "COMPLETED",
+            award_type: "MODIFICATION",
+            agreement_mod_id: 8,
+            steps: [{ step_number: 6, id: 50, modification_number: "P00001" }]
+        };
+        const current = { ...modTracker, steps: [{ step_number: 6, id: 60, modification_number: "P00002" }] };
+        const { result } = render([current, earlierMod], [{ ...modLine, clin_id: 7 }]);
+        await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(1));
+        expect(result.current.usedModificationNumbers).toEqual(["P00001"]);
+    });
+
     it("a mod's award isn't blocked by other lines on the agreement that have no CLIN", async () => {
         const { result } = render([modTracker], [obligatedLine, plannedLine, { ...modLine, clin_id: 7 }]);
         await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(3));
