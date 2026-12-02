@@ -36,6 +36,7 @@ LOE, Admin, As-Is) is real but out of scope here.
 """
 
 from datetime import date
+from decimal import Decimal
 from typing import NamedTuple, Optional
 
 from flask import current_app
@@ -46,7 +47,6 @@ from models import (
     DEFAULT_AWARD_MODIFICATION_NUMBER,
     Agreement,
     AgreementType,
-    BudgetLineItem,
     ContractModificationRequest,
     ContractModificationRequestStatus,
     ModificationEditType,
@@ -65,6 +65,16 @@ from ops_api.ops.services.ops_service import ResourceNotFoundError, ValidationEr
 # Mirrored on the frontend by isContractOrAaAgreement in helpers/agreement.helpers.js;
 # keep both in sync.
 _SUPPORTED_AGREEMENT_TYPES = (AgreementType.CONTRACT, AgreementType.AA)
+
+
+def _to_decimal(value: Optional[object]) -> Decimal:
+    """Coerce a ``ContractModificationEdit.old_value``/``new_value`` (JSONB, so a plain
+    Python float/int/str on read) to ``Decimal`` -- adding a bare float to a ``Decimal``
+    (e.g. a snapshot column, which is ``Numeric``) raises ``TypeError``."""
+    if value is None:
+        return Decimal("0")
+    return Decimal(str(value))
+
 
 # The accordion title and "Modification #" field for a synthesized Pending record (OPS-6489
 # follow-up) -- deliberately not FY-prefixed like a real cycle's label; the user asked for
@@ -299,20 +309,26 @@ class AgreementAwardHistoryService:
             edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
         ]
 
-        modification_amount = sum((edit.new_value or 0) for edit in de_obligation_edits)
-        original_obligated_amount = 0
-        total_de_obligated_to_date = 0
+        modification_amount = Decimal("0")
+        original_obligated_amount = Decimal("0")
+        total_de_obligated_to_date = Decimal("0")
         for edit in de_obligation_edits:
-            bli = self.db_session.get(BudgetLineItem, edit.budget_line_item_id)
-            if bli is not None:
-                original_obligated_amount += bli.original_obligated_amount or 0
-                total_de_obligated_to_date += bli.total_de_obligated_to_date or 0
-            else:
-                # The budget line was deleted since -- fall back to the submit-time
-                # snapshot on the edit itself, same reasoning as
-                # _de_obligations_applied (ops/resources/contract_modification_edits.py).
-                original_obligated_amount += edit.budget_line_original_obligated_amount or (edit.old_value or 0)
-                total_de_obligated_to_date += (edit.budget_line_total_de_obligated_to_date or 0) + (edit.new_value or 0)
+            modification_amount += _to_decimal(edit.new_value)
+            # Always the submit-time snapshot on the edit itself, never the budget line's
+            # current (live) hybrid properties: a later approval on this same line changes
+            # those going forward, which would retroactively change what THIS already-decided
+            # request's own record shows (OPS-6489 follow-up review finding). The snapshot is
+            # the true as-of-this-approval figure regardless of what happens to the line
+            # afterward (deleted, or de-obligated again) -- same reasoning as
+            # _de_obligations_applied (ops/resources/contract_modification_edits.py).
+            original_obligated_amount += (
+                edit.budget_line_original_obligated_amount
+                if edit.budget_line_original_obligated_amount is not None
+                else _to_decimal(edit.old_value)
+            )
+            total_de_obligated_to_date += (edit.budget_line_total_de_obligated_to_date or Decimal("0")) + _to_decimal(
+                edit.new_value
+            )
         obligated_to_date = original_obligated_amount - total_de_obligated_to_date
         action_date = request.reviewed_on.date() if request.reviewed_on else None
 
@@ -324,7 +340,11 @@ class AgreementAwardHistoryService:
             "obligated_to_date": obligated_to_date,
             "original_obligated_amount": original_obligated_amount,
             "total_de_obligated_to_date": total_de_obligated_to_date,
-            "contract_total": agreement.agreement_total,
+            # Never agreement.agreement_total: that nets a pending, unapproved de-obligation
+            # request the moment it's merely submitted (BudgetLineItem.net_amount), which would
+            # retroactively change an EARLIER, already-decided record's own total before the
+            # later request is even reviewed (OPS-6489 follow-up review finding).
+            "contract_total": agreement.applied_agreement_total,
             "contract_number": agreement.contract_number,
             "modification_number": PENDING_MODIFICATION_LABEL,
             "requisition_approval_date": (

@@ -217,15 +217,20 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         // Cypress retry) of this test on this shared agreement can leave an earlier attempt's
         // own approved-but-unlinked de-obligation around too -- sorted oldest-first, so this
         // run's own record is always the *last* "Pending" accordion on the page.
+        // cy.contains(selector, text) narrows to its own best match, not every matching
+        // element, so .last() on it can't reliably pick the newest one -- explicitly collect
+        // every accordion and filter to the ones containing "Pending" first.
+        const lastPendingAccordion = () =>
+            cy
+                .get('[data-cy^="award-mod-accordion-"]')
+                .filter((_index, el) => el.textContent.includes("Pending"))
+                .last();
+
         cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
-        cy.contains('[data-cy^="award-mod-accordion-"]', "Pending")
-            .last()
-            .find("button.usa-accordion__button")
-            .first()
-            .click();
+        lastPendingAccordion().find("button.usa-accordion__button").first().click();
         // Re-query fresh rather than reusing a DOM alias: expanding the accordion re-renders
         // its content, and the alias's cached element can be stale by the time this runs.
-        cy.contains('[data-cy^="award-mod-accordion-"]', "Pending").last().within(() => {
+        lastPendingAccordion().within(() => {
             cy.contains("Modification Information").should("be.visible");
             cy.contains("Modification Amount").should("be.visible");
             cy.contains("$200.00").should("be.visible");

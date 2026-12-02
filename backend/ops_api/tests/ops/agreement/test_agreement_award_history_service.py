@@ -622,6 +622,116 @@ class TestPendingDeObligationRecords:
         finally:
             cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
 
+    def test_a_second_approval_does_not_retroactively_change_the_first_pending_record(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """Regression (PR 6617 review): each Pending record must reflect its own
+        as-of-approval snapshot, not the budget line's current (live) cumulative state --
+        otherwise a later approval on the same line retroactively changes an earlier,
+        already-decided record's own total. Also covers the line being deleted afterward: a
+        second approval leaves a non-null ``budget_line_total_de_obligated_to_date`` snapshot
+        on its edit, which used to be added to the (JSONB, so plain float) ``new_value`` as a
+        bare ``Decimal + float`` and raised ``TypeError``."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD8")
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            first_mod_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            assert (
+                review_contract_modification(division_director_auth_client, first_mod_id, "APPROVE").status_code == 200
+            )
+
+            service = AgreementAwardHistoryService(loaded_db)
+            first_only = service.get_award_history(agreement.id)
+            assert len(first_only) == 1
+            assert first_only[0]["total_de_obligated_to_date"] == Decimal("100000.00")
+            assert first_only[0]["obligated_to_date"] == Decimal("400000.00")
+
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 50000.00).status_code == 200
+            second_mod_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            assert (
+                review_contract_modification(division_director_auth_client, second_mod_id, "APPROVE").status_code == 200
+            )
+
+            records = service.get_award_history(agreement.id)
+            assert len(records) == 2
+            first, second = records
+            # The first request's own record is unchanged by the second approval.
+            assert first["award_amount"] == Decimal("100000.00")
+            assert first["original_obligated_amount"] == Decimal("500000.00")
+            assert first["total_de_obligated_to_date"] == Decimal("100000.00")
+            assert first["obligated_to_date"] == Decimal("400000.00")
+            # The second request's record reflects the cumulative total as of its own approval.
+            assert second["award_amount"] == Decimal("50000.00")
+            assert second["original_obligated_amount"] == Decimal("500000.00")
+            assert second["total_de_obligated_to_date"] == Decimal("150000.00")
+            assert second["obligated_to_date"] == Decimal("350000.00")
+
+            # Deleting the line afterward must not crash, and must leave both records as-is.
+            loaded_db.expire_all()
+            bli_row = loaded_db.get(ContractBudgetLineItem, bli.id)
+            loaded_db.delete(bli_row)
+            loaded_db.commit()
+
+            records_after_delete = service.get_award_history(agreement.id)
+            assert len(records_after_delete) == 2
+            assert records_after_delete[0]["total_de_obligated_to_date"] == Decimal("100000.00")
+            assert records_after_delete[1]["total_de_obligated_to_date"] == Decimal("150000.00")
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_pending_record_contract_total_unaffected_by_a_later_pending_request(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """Regression (PR 6617 review): ``contract_total`` must not come from the live,
+        pending-netted ``Agreement.agreement_total`` -- merely submitting (not approving) a
+        second de-obligation request nets it immediately (``BudgetLineItem.net_amount``),
+        which would retroactively change the first, already-decided record's own total before
+        the second request is even reviewed."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD9")
+        bli_one, sc = make_contract_bli(
+            loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=500000.00
+        )
+        bli_two, _ = make_contract_bli(
+            loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=300000.00, sc_number=2
+        )
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli_one.id, 100000.00).status_code == 200
+            first_mod_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            assert (
+                review_contract_modification(division_director_auth_client, first_mod_id, "APPROVE").status_code == 200
+            )
+
+            service = AgreementAwardHistoryService(loaded_db)
+            before = service.get_award_history(agreement.id)
+            assert len(before) == 1
+            contract_total_before = before[0]["contract_total"]
+            assert contract_total_before == Decimal("700000.00")  # 400,000 + 300,000
+
+            # Merely submitting (not approving) a second de-obligation on the other line nets
+            # the agreement's live total immediately.
+            assert submit_de_obligation(basic_user_auth_client, bli_two.id, 50000.00).status_code == 200
+
+            after = service.get_award_history(agreement.id)
+            assert len(after) == 1
+            assert after[0]["contract_total"] == contract_total_before
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli_one.id, sc)
+
     def test_in_review_request_produces_no_pending_record(
         self, modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
     ):

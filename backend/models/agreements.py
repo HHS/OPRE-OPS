@@ -338,6 +338,28 @@ class Agreement(BaseModel):
         return self.agreement_subtotal + self.total_agreement_fees
 
     @property
+    def applied_agreement_total(self) -> Decimal:
+        """Like ``agreement_total``, but never nets a pending, unapproved de-obligation
+        request (``BudgetLineItem.net_amount``) -- only an approved change ever touches
+        ``amount`` itself. Used by the Award & Modifications tab's synthesized Pending
+        de-obligation record (OPS-6489 follow-up), so merely submitting (not yet approving) a
+        later de-obligation request doesn't retroactively change an earlier, already-decided
+        record's displayed contract total."""
+        from models.budget_line_items import BudgetLineItemStatus
+
+        if not self.budget_line_items:
+            return Decimal("0")
+        subtotal = sum(
+            (
+                (bli.amount or Decimal("0"))
+                for bli in self.budget_line_items
+                if bli.is_obe or bli.status != BudgetLineItemStatus.DRAFT
+            ),
+            Decimal("0"),
+        )
+        return subtotal + self.total_agreement_fees
+
+    @property
     def lifetime_obligated(self) -> Decimal:
         """Sum of (net amount + fees) for all OBLIGATED budget line items, net of any pending,
         unapproved de-obligation request (OPS-6488; see BudgetLineItem.net_amount)."""
