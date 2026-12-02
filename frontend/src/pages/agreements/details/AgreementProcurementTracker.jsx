@@ -7,6 +7,7 @@ import ProcurementTrackerStepFour from "../../../components/Agreements/Procureme
 import ProcurementTrackerStepFive from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepFive";
 import ProcurementTrackerStepSix from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepSix";
 import StepBuilderAccordion from "../../../components/Agreements/ProcurementTracker/StepBuilderAccordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import StepIndicator from "../../../components/UI/StepIndicator";
 import { IS_PROCUREMENT_TRACKER_READY_MAP } from "../../../constants";
 import { useIsUserSuperUser, useIsUserOnlyProcurementTeam, useCanEditByRole } from "../../../hooks/user.hooks";
@@ -175,6 +176,15 @@ const AgreementProcurementTracker = ({ agreement }) => {
             <p className="font-sans-sm margin-bottom-4">
                 Follow the steps below to complete the procurement process for Budget Lines in Executing Status.
             </p>
+            {agreement?.is_awarded && (
+                <SimpleAlert
+                    type="warning"
+                    heading="Procurement Tracker Support Is Incomplete"
+                    message="This agreement is awarded, so a contract modification may be started for it, but the procurement tracker does not yet reflect modification activity."
+                    isClosable={false}
+                    headingLevel={2}
+                />
+            )}
             <StepIndicator
                 steps={WIZARD_STEPS}
                 currentStep={indicatorCurrentStep}

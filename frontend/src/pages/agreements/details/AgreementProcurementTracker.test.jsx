@@ -467,6 +467,30 @@ describe("AgreementProcurementTracker", () => {
         expect(screen.getByText("Step 4 of 6")).toBeInTheDocument();
     });
 
+    it("warns that the procurement tracker is incomplete when the agreement is awarded", () => {
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: mockTrackerData,
+            isLoading: false,
+            isError: false
+        });
+
+        renderWithProviders(<AgreementProcurementTracker agreement={{ ...mockAgreement, is_awarded: true }} />);
+
+        expect(screen.getByText("Procurement Tracker Support Is Incomplete")).toBeInTheDocument();
+    });
+
+    it("does not warn about the procurement tracker when the agreement is not awarded", () => {
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: mockTrackerData,
+            isLoading: false,
+            isError: false
+        });
+
+        renderWithProviders(<AgreementProcurementTracker agreement={mockAgreement} />);
+
+        expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
+    });
+
     it("defaults to step 1 when active_step_number is not provided", () => {
         const trackerWithoutStep = {
             data: [
