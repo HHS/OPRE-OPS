@@ -10,7 +10,8 @@ import AgreementProcurementTracker from "./AgreementProcurementTracker";
 vi.mock("../../../api/opsAPI", () => ({
     useGetProcurementTrackersByAgreementIdQuery: vi.fn(),
     useUpdateProcurementTrackerStepMutation: vi.fn(),
-    useGetUsersQuery: vi.fn()
+    useGetUsersQuery: vi.fn(),
+    useGetVersionQuery: vi.fn()
 }));
 
 // Declare the blocker spy with vi.hoisted() so it is available inside the vi.mock() factory,
@@ -282,7 +283,8 @@ vi.mock("../../../components/UI/Tag", () => ({
 import {
     useGetProcurementTrackersByAgreementIdQuery,
     useUpdateProcurementTrackerStepMutation,
-    useGetUsersQuery
+    useGetUsersQuery,
+    useGetVersionQuery
 } from "../../../api/opsAPI";
 import useGetUserFullNameFromId, { useIsUserSuperUser, useCanEditByRole } from "../../../hooks/user.hooks";
 
@@ -341,6 +343,10 @@ describe("AgreementProcurementTracker", () => {
             data: [{ id: 1, full_name: "Test User", email: "test@example.com" }],
             isLoading: false,
             error: undefined
+        });
+        // Mock the version query with the modified-LOE flag on by default
+        useGetVersionQuery.mockReturnValue({
+            data: { enable_modified_loe_edits: true }
         });
         // Mock useGetUserFullNameFromId
         useGetUserFullNameFromId.mockReturnValue("Test User");
@@ -487,6 +493,21 @@ describe("AgreementProcurementTracker", () => {
         });
 
         renderWithProviders(<AgreementProcurementTracker agreement={mockAgreement} />);
+
+        expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
+    });
+
+    it("does not warn about the procurement tracker when the modified-LOE flag is off", () => {
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: mockTrackerData,
+            isLoading: false,
+            isError: false
+        });
+        useGetVersionQuery.mockReturnValue({
+            data: { enable_modified_loe_edits: false }
+        });
+
+        renderWithProviders(<AgreementProcurementTracker agreement={{ ...mockAgreement, is_awarded: true }} />);
 
         expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
     });

@@ -1,5 +1,5 @@
 import React from "react";
-import { useGetProcurementTrackersByAgreementIdQuery, useGetUsersQuery } from "../../../api/opsAPI";
+import { useGetProcurementTrackersByAgreementIdQuery, useGetUsersQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ProcurementTrackerStepOne from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepOne";
 import ProcurementTrackerStepTwo from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepTwo";
 import ProcurementTrackerStepThree from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepThree";
@@ -80,6 +80,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
 
     // Fetch all users for filtering
     const { data: allUsers } = useGetUsersQuery({ excludeReadOnlyUsers: true, excludeSystemAdmin: true });
+
+    const { data: versionData } = useGetVersionQuery();
 
     // Filter users by authorized_user_ids from the agreement (shared across all steps)
     const authorizedUsers = React.useMemo(() => {
@@ -176,7 +178,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
             <p className="font-sans-sm margin-bottom-4">
                 Follow the steps below to complete the procurement process for Budget Lines in Executing Status.
             </p>
-            {agreement?.is_awarded && (
+            {agreement?.is_awarded && versionData?.enable_modified_loe_edits && (
                 <SimpleAlert
                     type="warning"
                     heading="Procurement Tracker Support Is Incomplete"

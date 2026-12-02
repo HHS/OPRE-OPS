@@ -52,5 +52,7 @@ ALLOW_PAST_OBLIGATE_BY_DATES = True
 # starting/reviewing a contract modification for them (OPS-3072, OPS-3268). The full flow has
 # merged to main and is proven out in staging; enabled in production (overrides the
 # default-OFF in default_settings.py). The procurement tracker for a started modification is
-# still incomplete, so the Start Modification screen warns users of that gap.
+# still incomplete, so the Start Modification screen warns users of that gap. To turn it off
+# here without a code change, set FLASK_ENABLE_MODIFIED_LOE_EDITS=false (lowercase false, or 0)
+# on the backend container app and restart it; see default_settings.py for why the casing matters.
 ENABLE_MODIFIED_LOE_EDITS = True
