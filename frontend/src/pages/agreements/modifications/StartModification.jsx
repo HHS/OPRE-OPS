@@ -10,6 +10,7 @@ import ModificationDocumentUploads from "../../../components/Agreements/Modifica
 import AgreementBLIReviewTable from "../../../components/BudgetLineItems/BLIReviewTable";
 import ServicesComponentAccordion from "../../../components/ServicesComponents/ServicesComponentAccordion";
 import Accordion from "../../../components/UI/Accordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TextArea from "../../../components/UI/Form/TextArea";
 import ConfirmationModal from "../../../components/UI/Modals/ConfirmationModal";
 import PageHeader from "../../../components/UI/PageHeader";
@@ -101,6 +102,13 @@ export const StartModification = () => {
             <PageHeader
                 title="Start Modification"
                 subTitle={agreement?.name}
+            />
+            <SimpleAlert
+                type="warning"
+                heading="Procurement Tracker Support Is Incomplete"
+                message="You may begin a modification, but the procurement tracker for contract modifications is still being built. Some steps may not yet reflect this modification."
+                isClosable={false}
+                headingLevel={2}
             />
             <Accordion
                 heading="Review Contract Modifications"
