@@ -270,7 +270,12 @@ class AgreementAwardHistoryService:
                 ContractModificationRequest.status == ContractModificationRequestStatus.APPROVED,
                 ContractModificationRequest.agreement_mod_id.isnot(None),
             )
-            .options(selectinload(ContractModificationRequest.edits))
+            .options(
+                selectinload(ContractModificationRequest.edits),
+                # mod_type() below also reads budget_line_items -- eager-load it too, or it's
+                # a lazy (N+1) query per request (PR 6617 review).
+                selectinload(ContractModificationRequest.budget_line_items),
+            )
         ).all()
 
         # mod_type() reads request.edits/budget_line_items in Python -- it can't be
