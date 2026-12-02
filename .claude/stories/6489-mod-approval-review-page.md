@@ -234,3 +234,15 @@ supported (OPS-6489) ===---` section is written to be flipped by this ticket):
   lines section only (per the "BLI Status Change approval" Figma reference, node `9533:231489`).
   Every other section of the page follows the original "Mod Approval" Figma frame (`19052:48981`)
   as described above — this is a correction to one section, not a new overall layout.
+- **Explicit AC narrowing**: the "modification record" surface named in AC27 ("...remain viewable
+  on the line's details, the modification record, and the agreement history") and the
+  outcome-viewability half of AC31 ("The modification record shows its outcome...") are deferred
+  to follow-up work within this story, not covered by this PR. Once a `ContractModificationRequest`
+  is decided (approved/declined), there is currently no UI surface showing that decided request's
+  own per-line original/cumulative amounts or outcome as its own record — the review page falls
+  back to "Nothing to Review," and the Award & Modifications tab only lists edits not yet attached
+  to a modification. The line's-details and agreement-history surfaces named in the same two ACs
+  are fully covered by this PR and are not part of this narrowing. Separately, `AgreementMod.number`
+  (the "P00001"/"P00002"-style mod number) is never populated by the live approval flow either — it
+  stays `null` for every mod created this way — which the decided-request view would also need to
+  address when it's built.
