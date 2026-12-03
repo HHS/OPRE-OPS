@@ -286,4 +286,33 @@ describe("useApproveAwardApproval — handleApprove", () => {
             }
         });
     });
+
+    it("escapes the agreement display name in the success alert", async () => {
+        const mockUpdate = vi.fn().mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([mockUpdate, {}]);
+        const setAlert = vi.fn();
+        useAlert.mockReturnValue({ setAlert });
+        useGetAgreementByIdQuery.mockReturnValue({
+            data: { id: 1, name: "Test", display_name: "Study <b>pilot</b> & Co", budget_line_items: [] },
+            isLoading: false
+        });
+
+        const { result } = setup();
+
+        act(() => {
+            result.current.setObligatedDate("09/30/2024");
+        });
+        act(() => {
+            result.current.handleApprove();
+        });
+        await act(async () => {
+            await result.current.modalProps.handleConfirm();
+        });
+
+        expect(setAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                message: 'Agreement "Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co" has been successfully approved for Award.'
+            })
+        );
+    });
 });

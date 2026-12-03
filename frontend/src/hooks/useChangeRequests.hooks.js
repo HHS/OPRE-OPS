@@ -9,7 +9,7 @@ import {
     useGetProcurementShopsQuery
 } from "../api/opsAPI";
 import { useGetAllCans } from "./useGetAllCans";
-import { convertToCurrency, renderField } from "../helpers/utils";
+import { convertToCurrency, escapeHtml, renderField } from "../helpers/utils";
 import { calculateAgreementTotal } from "../helpers/agreement.helpers";
 import { getChangeRequestMessages } from "../helpers/changeRequests.helpers";
 
@@ -317,7 +317,10 @@ function getFilteredChangeRequestsFromBudgetLines(budgetLines, cans, targetStatu
                 if (changeRequest?.requested_change_data?.can_id) {
                     let matchingCan = cans?.find((can) => can.id === changeRequest.requested_change_data.can_id);
                     let canName = matchingCan?.display_name || "TBD";
-                    changeRequestsMessages.add(`${bliId} CAN: ${budgetLine.can?.display_name || "TBD"} to ${canName}`);
+                    // This fragment only feeds the approval alert, which renders HTML.
+                    changeRequestsMessages.add(
+                        `${bliId} CAN: ${escapeHtml(budgetLine.can?.display_name || "TBD")} to ${escapeHtml(canName)}`
+                    );
                 }
             }
             if (!isBudgetChange) {

@@ -18,7 +18,7 @@ import { AgreementType } from "../agreements.constants";
 import { BLI_STATUS, groupByGrantNumber, groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
 import { getInReviewChangeRequests, titleGenerator } from "../../../helpers/changeRequests.helpers";
 import { getAwardingEntityIds } from "../../../helpers/procurementShop.helpers";
-import { fromUpperCaseToTitleCase, renderField, toTitleCaseFromSlug } from "../../../helpers/utils";
+import { escapeHtml, fromUpperCaseToTitleCase, renderField, toTitleCaseFromSlug } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks.js";
 import {
     useChangeRequestsForBudgetLines,
@@ -472,10 +472,10 @@ const useApproveAgreement = () => {
             alertType = "success";
             alertHeading = "Changes Approved";
             alertMsg =
-                `The following change(s) have been updated on the ${agreement.display_name} agreement.\n\n` +
+                `The following change(s) have been updated on the ${escapeHtml(agreement.display_name)} agreement.\n\n` +
                 `<strong>Changes Approved:</strong>\n` +
                 `${relevantMessages}\n\n` +
-                `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`;
+                `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`;
             changeRequests = budgetChangeRequests;
         }
         if (BUDGET_REJECT) {
@@ -484,10 +484,10 @@ const useApproveAgreement = () => {
             alertType = "error";
             alertHeading = "Changes Declined";
             alertMsg =
-                `The following change(s) have been declined on the ${agreement.display_name} agreement.\n\n` +
+                `The following change(s) have been declined on the ${escapeHtml(agreement.display_name)} agreement.\n\n` +
                 `<strong>Changes Declined:</strong>\n` +
                 `${relevantMessages}\n\n` +
-                `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`;
+                `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`;
             changeRequests = budgetChangeRequests;
         }
         if (PLANNED_STATUS_APPROVE) {
@@ -496,10 +496,10 @@ const useApproveAgreement = () => {
             alertType = "success";
             alertHeading = "Changes Approved";
             alertMsg =
-                `The following change(s) have been updated on the ${agreement.display_name} agreement.\n\n` +
+                `The following change(s) have been updated on the ${escapeHtml(agreement.display_name)} agreement.\n\n` +
                 `<strong>Changes Approved:</strong>\n` +
                 `${relevantMessages}\n\n` +
-                `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`;
+                `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`;
             changeRequests = statusChangeRequestsToPlanned;
         }
         if (PLANNED_STATUS_REJECT) {
@@ -508,10 +508,10 @@ const useApproveAgreement = () => {
             alertType = "error";
             alertHeading = "Changes Declined";
             alertMsg =
-                `The following change(s) have been declined on the ${agreement.display_name} agreement.\n\n` +
+                `The following change(s) have been declined on the ${escapeHtml(agreement.display_name)} agreement.\n\n` +
                 `<strong>Changes Declined:</strong>\n` +
                 `${relevantMessages}\n\n` +
-                `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`;
+                `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`;
             changeRequests = statusChangeRequestsToPlanned;
         }
         if (EXECUTING_STATUS_APPROVE) {
@@ -520,10 +520,10 @@ const useApproveAgreement = () => {
             alertType = "success";
             alertHeading = "Changes Approved";
             alertMsg =
-                `The following change(s) have been updated on the ${agreement.display_name} agreement. \n\n` +
+                `The following change(s) have been updated on the ${escapeHtml(agreement.display_name)} agreement. \n\n` +
                 `<strong>Changes Approved:</strong>\n` +
                 `${relevantMessages}\n\n` +
-                `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`;
+                `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`;
             changeRequests = statusChangeRequestsToExecuting;
         }
         if (EXECUTING_STATUS_REJECT) {
@@ -532,10 +532,10 @@ const useApproveAgreement = () => {
             alertType = "error";
             alertHeading = "Changes Declined";
             alertMsg =
-                `The following change(s) have been declined on the ${agreement.display_name} agreement. \n\n` +
+                `The following change(s) have been declined on the ${escapeHtml(agreement.display_name)} agreement. \n\n` +
                 `<strong>Changes Declined:</strong>\n` +
                 `${relevantMessages}\n\n` +
-                `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`;
+                `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`;
             changeRequests = statusChangeRequestsToExecuting;
         }
 
