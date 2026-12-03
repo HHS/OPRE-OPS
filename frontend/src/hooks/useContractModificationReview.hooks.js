@@ -28,7 +28,8 @@ const approveConfirmationHeading = (request) =>
  * @returns {{
  *   showModal: boolean,
  *   setShowModal: Function,
- *   modalProps: {heading: string, actionButtonText: string, handleConfirm: Function} | null,
+ *   modalProps: {heading: string, actionButtonText: string, secondaryButtonText?: string, handleConfirm: Function} | null,
+ *   setModalProps: Function,
  *   handleReview: (action: "APPROVE" | "DECLINE", reviewerNotes?: string | null) => void,
  *   isSubmitDisabled: boolean,
  *   submitError: string
@@ -74,10 +75,10 @@ const useContractModificationReview = (request) => {
                             type: isApprove ? "success" : "error",
                             heading: isApprove
                                 ? "Agreement Approved for Contract Modification"
-                                : "Contract Modification Declined",
+                                : "Agreement Declined for Contract Modification",
                             message: isApprove
                                 ? `Agreement "${agreementName}" has been successfully approved for Contract Modification.`
-                                : "This Contract Modification has been declined and returned to the submitter.",
+                                : `Agreement "${agreementName}" has been declined for Contract Modification.`,
                             redirectUrl: "/agreements?filter=change-requests"
                         });
                     })
@@ -93,7 +94,7 @@ const useContractModificationReview = (request) => {
         setShowModal(true);
     };
 
-    return { showModal, setShowModal, modalProps, handleReview, isSubmitDisabled, submitError };
+    return { showModal, setShowModal, modalProps, setModalProps, handleReview, isSubmitDisabled, submitError };
 };
 
 export default useContractModificationReview;

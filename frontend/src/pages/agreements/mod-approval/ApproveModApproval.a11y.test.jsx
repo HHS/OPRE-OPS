@@ -23,6 +23,7 @@ vi.mock("../../../api/opsAPI", async (importOriginal) => {
         ...actual,
         useGetAgreementByIdQuery: vi.fn(),
         useGetAgreementContractModificationsByIdQuery: vi.fn(),
+        useGetAgreementAwardHistoryByIdQuery: vi.fn(() => ({ data: [] })),
         useGetServicesComponentsListQuery: vi.fn(() => ({ data: [] })),
         useGetGrantNumbersListQuery: vi.fn(() => ({ data: [] })),
         useReviewContractModificationMutation: vi.fn()
@@ -104,7 +105,7 @@ describe("ApproveModApproval + Alert (real Redux alert, not mocked)", () => {
         await userEvent.click(confirmButtons[confirmButtons.length - 1]);
 
         const alert = await screen.findByRole("alert");
-        expect(alert).toHaveTextContent("Contract Modification Declined");
+        expect(alert).toHaveTextContent("Agreement Declined for Contract Modification");
     });
 
     it('gives the Approve outcome an accessible role="status" live region', async () => {

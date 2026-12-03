@@ -31,6 +31,8 @@ export const ApproveModApproval = () => {
         isLoading,
         request,
         hasPermission,
+        awardRecord,
+        awardTotal,
         allBudgetLines,
         servicesComponents,
         groupedBudgetLinesByServicesComponent,
@@ -130,6 +132,9 @@ export const ApproveModApproval = () => {
                 convertCodeForDisplay={convertCodeForDisplay}
                 instructions="Please review the agreement details below."
                 changeRequestType=""
+                isAgreementAwarded={true}
+                awardRecord={awardRecord}
+                awardTotal={awardTotal}
             />
 
             {/* Budget Lines and Executing Total */}
@@ -242,6 +247,7 @@ export const ApproveModApproval = () => {
                     heading={modalProps.heading}
                     setShowModal={setShowModal}
                     actionButtonText={modalProps.actionButtonText}
+                    secondaryButtonText={modalProps.secondaryButtonText}
                     handleConfirm={modalProps.handleConfirm}
                 />
             )}

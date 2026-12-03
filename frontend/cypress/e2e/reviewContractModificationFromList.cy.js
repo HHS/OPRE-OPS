@@ -145,7 +145,7 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         cy.get(".usa-modal__content").contains("The agreement will remain as it was before the change was requested.");
         cy.get("[data-cy='confirm-action']").click();
 
-        cy.get(".usa-alert__body").contains(/contract modification declined/i);
+        cy.get(".usa-alert__body").contains(/agreement declined for contract modification/i);
 
         testLogin("system-owner");
         cy.visit(`/agreements/${AGREEMENT_ID}`);

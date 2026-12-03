@@ -100,8 +100,8 @@ describe("useContractModificationReview", () => {
         await waitFor(() =>
             expect(mockSetAlert).toHaveBeenCalledWith({
                 type: "error",
-                heading: "Contract Modification Declined",
-                message: "This Contract Modification has been declined and returned to the submitter.",
+                heading: "Agreement Declined for Contract Modification",
+                message: 'Agreement "Agreement Name B" has been declined for Contract Modification.',
                 redirectUrl: "/agreements?filter=change-requests"
             })
         );
