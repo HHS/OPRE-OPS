@@ -144,8 +144,10 @@ describe("AgreementBudgetLines", () => {
             </Provider>
         );
 
-        // $450,000 subtotal, not the $550,000 gross.
-        expect(screen.getByText("$450,000.00")).toBeInTheDocument();
+        // $450,000 subtotal, not the $550,000 gross -- and the Budget Lines by Fiscal Year card
+        // beside it (both lines are in one FY) nets the same way.
+        expect(screen.getAllByText("$450,000.00")).toHaveLength(2);
+        expect(screen.queryByText("$550,000.00")).not.toBeInTheDocument();
         // Agreement Total renders dollars and cents in separate spans.
         const totalCard = screen.getByTestId("currency-summary-card-total");
         expect(totalCard).toHaveTextContent("$ 450,000");
