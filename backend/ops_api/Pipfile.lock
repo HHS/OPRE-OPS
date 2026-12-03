@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "fc62e7ffdcdab6621a7dfdd539c96020f3da4f77a6e964ed9ec42fc26ad98446"
+            "sha256": "2a4a0b6d7bea77902e9b4cd89dc860f44121db8553579b854e993c1935e2c4ce"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -36,12 +36,12 @@
         },
         "authlib": {
             "hashes": [
-                "sha256:c62d10e1b23945c6d4c578a16170bfefe4879bd23d4be62edea494993dce70aa",
-                "sha256:f7453c4a3f5975f94cc55223c4d48ff9c7d8d3b4e3d727ed2549edaeb9b85d50"
+                "sha256:be5949a75d1b6c561098f2d4c79bba58ccfd162efdf94848331378c75de99636",
+                "sha256:d1948a155562ffe4090ff68f3475d1708f141fc3774ae7d45ccfb3fdaa8fa5b0"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.10'",
-            "version": "==1.9.10"
+            "version": "==1.9.11"
         },
         "azure-core": {
             "hashes": [
@@ -3484,22 +3484,22 @@
         },
         "python-engineio": {
             "hashes": [
-                "sha256:1a412e798a90c64fabe7b20798939ae6d4a03f34da8a33d5a21a25a8bbbc3612",
-                "sha256:745cb3c07701c719a2906439a00b67e44ef042904036568530a2c3a8cf18c89a"
+                "sha256:42a24b72c30de9215e2903abce93133755be0bb414a69670f39fa64778e83917",
+                "sha256:e0e3e5229cc0caa586a97099c30ee9a547458b4ebae4635f72a6e171c82ab491"
             ],
             "markers": "python_version >= '3.8'",
-            "version": "==4.15.1"
+            "version": "==4.15.2"
         },
         "python-socketio": {
             "extras": [
                 "client"
             ],
             "hashes": [
-                "sha256:07ab0e7c94a52833a67af1dc05958ad6fb0de69adc87de9198a61b22588c40d4",
-                "sha256:e768c473842be811f6dd24bd0a49cd0d4a0c994182e3eba23cc9d1489c7a697e"
+                "sha256:23146e7f687f9c2e4e33f0daa0c46a21a57173c3b4d4e3193a99a0421e42c856",
+                "sha256:86a7119eb8c96ce647c12270bae3e7c6d7738cdfcd59715be1a4c18d1f57f8a5"
             ],
             "markers": "python_version >= '3.8'",
-            "version": "==5.18.1"
+            "version": "==5.19.0"
         },
         "pytokens": {
             "hashes": [
