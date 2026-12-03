@@ -265,11 +265,6 @@ class AgreementAwardHistoryService:
         """Build a "Pending" record for each approved de-obligation-only
         ``ContractModificationRequest`` whose ``AgreementMod`` hasn't (yet) been picked
         up by a real ``ProcurementAction`` -- see the module docstring."""
-        # Deferred import: contract_modification_requests -> contract_modification_edits
-        # -> agreement_award_history (for _SUPPORTED_AGREEMENT_TYPES) would otherwise be
-        # a circular import at module load time.
-        from ops_api.ops.services.contract_modification_requests import mod_type
-
         requests = self.db_session.scalars(
             select(ContractModificationRequest)
             .where(
@@ -279,9 +274,9 @@ class AgreementAwardHistoryService:
             )
             .options(
                 selectinload(ContractModificationRequest.edits),
-                # mod_type() below also reads budget_line_items -- eager-load it too, or it's
-                # a lazy (N+1) query per request (PR 6617 review).
-                selectinload(ContractModificationRequest.budget_line_items),
+                # Eager-load the already-classified mod_type below, or it's a lazy (N+1)
+                # query per request.
+                selectinload(ContractModificationRequest.agreement_mod),
             )
             # The final sort below truncates reviewed_on to a bare date, so two requests
             # approved the same day tie on sort_date; ordering by the full timestamp (and id
@@ -291,9 +286,15 @@ class AgreementAwardHistoryService:
             .order_by(ContractModificationRequest.reviewed_on, ContractModificationRequest.id)
         ).all()
 
-        # mod_type() reads request.edits/budget_line_items in Python -- it can't be
-        # expressed as a SQL WHERE clause.
-        de_obligation_requests = [request for request in requests if mod_type(request) == ModType.DE_OBLIGATION]
+        # AgreementMod.mod_type, not a fresh mod_type(request) call: that reads
+        # request.edits/budget_line_items live, so a mixed (de-obligation + execute)
+        # request that already classified as AS_IS at approval time could get silently
+        # reclassified as DE_OBLIGATION later if its executed budget line is deleted
+        # afterward (contract_mod_request_budget_lines cascades on that FK) -- the
+        # persisted classification from _approve() can't drift like that (PR 6617 review).
+        de_obligation_requests = [
+            request for request in requests if request.agreement_mod.mod_type == ModType.DE_OBLIGATION
+        ]
         if not de_obligation_requests:
             return []
 
