@@ -364,6 +364,21 @@ def test_negative_amount_rejected(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+def test_sub_cent_amount_rejected(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="SUBCENT")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 0.005)
+        assert response.status_code == 400, response.json
+        assert "fractions of a cent" in response.json["errors"]["requested_de_obligation_amount"]
+        loaded_db.expire_all()
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).requested_de_obligation_amount is None
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
 def test_amount_exceeding_remaining_rejected(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
@@ -661,6 +676,43 @@ def test_can_funding_summary_unchanged_before_and_after_approval(
         can = loaded_db.get(CAN, test_can.id)
         after = calculate_can_funding(can)
         assert after == before
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_approving_a_sub_cent_edit_keeps_the_can_funded_amount_exact(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """amount and total_de_obligated_amount each round to cents, so approval must apply one
+    rounded delta to both -- otherwise amount + total (what the CAN counts) drifts by a cent."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="SUBCENTAPPROVE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        # A sub-cent value submit now rejects, as older data or a direct write could still hold.
+        edit = loaded_db.scalars(
+            select(ContractModificationEdit).where(
+                ContractModificationEdit.budget_line_item_id == bli.id,
+                ContractModificationEdit.modification_type == ModificationEditType.DE_OBLIGATION,
+            )
+        ).one()
+        edit.new_value = 0.005
+        loaded_db.commit()
+
+        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.amount + bli.total_de_obligated_amount == Decimal("500000.00")
+        assert bli.can_funding_amount == Decimal("500000.00")
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 

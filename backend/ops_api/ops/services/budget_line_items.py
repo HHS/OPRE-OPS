@@ -1075,6 +1075,12 @@ class BudgetLineItemService:
         if budget_line_item.status != BudgetLineItemStatus.OBLIGATED:
             raise ValidationError({"status": "Only an Obligated budget line can be de-obligated."})
         self._validate_not_in_review_modification(budget_line_item)
+        # amount and total_de_obligated_amount each round to cents on save, so a sub-cent request
+        # would round differently on each side at approval and shift the CAN's funded total.
+        if requested_amount and requested_amount != requested_amount.quantize(Decimal("0.01")):
+            raise ValidationError(
+                {"requested_de_obligation_amount": "The de-obligated amount can't include fractions of a cent."}
+            )
         if requested_amount and not (0 < requested_amount <= (budget_line_item.amount or Decimal("0"))):
             raise ValidationError(
                 {

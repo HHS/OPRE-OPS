@@ -301,10 +301,11 @@ class ContractModificationRequestService:
         of the same line, and even if ``amount`` is changed again for an unrelated reason."""
         for edit in de_obligation_edits:
             bli = budget_lines_by_id[edit.budget_line_item_id]
-            bli.total_de_obligated_amount = (bli.total_de_obligated_amount or Decimal("0")) + Decimal(
-                str(edit.new_value)
-            )
-            bli.amount = (bli.amount or Decimal("0")) - Decimal(str(edit.new_value))
+            # One cent-rounded delta for both columns: each rounds to cents on save, so applying a
+            # raw sub-cent value to each would change amount + total, which is the CAN's funding.
+            delta = Decimal(str(edit.new_value)).quantize(Decimal("0.01"))
+            bli.total_de_obligated_amount = (bli.total_de_obligated_amount or Decimal("0")) + delta
+            bli.amount = (bli.amount or Decimal("0")) - delta
             bli.requested_de_obligation_amount = None
 
     def _get_executable_budget_lines(self, agreement_id: int, budget_line_item_ids: list[int]) -> list[BudgetLineItem]:
