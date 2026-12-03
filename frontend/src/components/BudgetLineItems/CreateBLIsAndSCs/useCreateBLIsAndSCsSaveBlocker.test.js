@@ -3,9 +3,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import useCreateBLIsAndSCsSaveBlocker from "./useCreateBLIsAndSCsSaveBlocker";
 
 const setAlertMock = vi.fn();
+// Mirrors the real useAlert hook (../../../hooks/use-alert.hooks): it returns a brand-new
+// setAlert closure on every call, not a memoized one. Depending on that directly in a dependency
+// array -- rather than via a ref -- causes the exact infinite-update-loop class this file already
+// guards against for blocker.location (OPS-1081 regression, caught by CI's saveChangesToEdits.cy.js).
 vi.mock("../../../hooks/use-alert.hooks", () => ({
     __esModule: true,
-    default: () => ({ setAlert: setAlertMock })
+    default: () => ({ setAlert: (...args) => setAlertMock(...args) })
 }));
 
 beforeEach(() => {
@@ -127,6 +131,45 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
         });
 
         expect(setShowSaveChangesModal).toHaveBeenCalledTimes(1);
+        expect(setSaveModalProps).toHaveBeenCalledTimes(1);
+    });
+
+    // [S1] fix regression: useAlert() returns a new setAlert closure on every render (see the
+    // mock above). Depending on it directly in the blocked-navigation effect's dependency array
+    // re-runs that effect -- and therefore setSaveModalProps, which always creates a new object --
+    // on every render while blocked, an infinite update loop. This caused saveChangesToEdits.cy.js
+    // to fail in CI (the modal's own focus-trap effect kept tearing down and re-running as its
+    // closeModal/handleConfirm props churned, so Escape/confirm never settled).
+    it("does not re-trigger the modal setters across rerenders even though setAlert is a new reference every time", () => {
+        const setSaveModalProps = vi.fn();
+        const setShowSaveChangesModal = vi.fn();
+        const location = { pathname: "/agreements/1" };
+        const baseProps = {
+            handleSave: vi.fn(),
+            requiresFinancialApproval: false,
+            requiresContractModification: false,
+            navigate: vi.fn(),
+            setIsEditMode: vi.fn(),
+            setHasUnsavedChanges: vi.fn(),
+            setShowSaveChangesModal,
+            setSaveModalProps
+        };
+
+        const { rerender } = renderHook(
+            (props) =>
+                useCreateBLIsAndSCsSaveBlocker({
+                    ...baseProps,
+                    blocker: { state: "blocked", location, reset: vi.fn() },
+                    ...props
+                }),
+            { initialProps: {} }
+        );
+        expect(setSaveModalProps).toHaveBeenCalledTimes(1);
+
+        // Re-render with everything else unchanged. The mocked useAlert() above still returns a
+        // brand-new setAlert wrapper on this render, same as the real hook does on every render.
+        rerender({});
+
         expect(setSaveModalProps).toHaveBeenCalledTimes(1);
     });
 

@@ -48,6 +48,15 @@ const useCreateBLIsAndSCsSaveBlocker = ({
     setSaveModalProps
 }) => {
     const { setAlert } = useAlert();
+    // useAlert() returns a brand-new setAlert closure on every render (it's not memoized) --
+    // depending on it directly in the blocked-navigation effect below would re-run that effect,
+    // and therefore setSaveModalProps (which always creates a new object), on every render while
+    // blocked. That's the exact infinite-update-loop class this file already guards against for
+    // blocker.location (OPS-1081); a ref sidesteps it the same way handleSaveRef does below.
+    const setAlertRef = React.useRef(setAlert);
+    React.useEffect(() => {
+        setAlertRef.current = setAlert;
+    }, [setAlert]);
 
     const handleSaveRef = React.useRef(handleSave);
 
@@ -113,7 +122,7 @@ const useCreateBLIsAndSCsSaveBlocker = ({
                     } catch (error) {
                         console.error("Error saving before leaving:", error);
                         const backendMessage = extractBackendErrorMessage(error);
-                        setAlert({
+                        setAlertRef.current({
                             type: "error",
                             heading: "Error",
                             message: backendMessage ?? "An error occurred while saving. Please try again."
@@ -150,8 +159,7 @@ const useCreateBLIsAndSCsSaveBlocker = ({
         setIsEditMode,
         setHasUnsavedChanges,
         setShowSaveChangesModal,
-        setSaveModalProps,
-        setAlert
+        setSaveModalProps
     ]);
 };
 
