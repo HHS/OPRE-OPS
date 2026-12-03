@@ -200,8 +200,7 @@ class AgreementAwardHistoryService:
                 for action in actions
             ]
 
-        latest_tracker = self._latest_approved_tracker(approved_trackers_by_action, actions_by_id)
-        entries.extend(self._pending_de_obligation_records(agreement, latest_tracker))
+        entries.extend(self._pending_de_obligation_records(agreement, approved_trackers_by_action, actions_by_id))
 
         # Oldest-first: initial award, then modifications (and pending de-obligation
         # records) in chronological order. Undated cycles sort to the end; the initial
@@ -243,24 +242,44 @@ class AgreementAwardHistoryService:
             by_action.setdefault(tracker.procurement_action, tracker)
         return by_action
 
-    def _latest_approved_tracker(
-        self, approved_trackers_by_action: dict[int, ProcurementTracker], actions_by_id: dict[int, ProcurementAction]
+    def _tracker_as_of(
+        self,
+        approved_trackers_by_action: dict[int, ProcurementTracker],
+        actions_by_id: dict[int, ProcurementAction],
+        as_of: Optional[date],
     ) -> Optional[ProcurementTracker]:
-        """The agreement's most recently award-dated approved tracker, for a Pending
-        de-obligation record's Requisition # / Requisition Approval Date -- a
-        de-obligation modification doesn't create its own tracker, but the agreement
-        still has one from its original award or last real modification. Undated
-        actions sort last, same convention as the main record sort."""
-        if not approved_trackers_by_action:
+        """The agreement's most recently award-dated approved tracker that existed on or
+        before ``as_of``, for a Pending de-obligation record's Requisition # /
+        Requisition Approval Date -- a de-obligation modification doesn't create its own
+        tracker, but the agreement still has one from its original award or last real
+        modification as of when the de-obligation was decided.
+
+        ``as_of`` must be the de-obligation request's own ``reviewed_on`` date, not
+        "now": picking the overall-latest tracker at render time let an unrelated, LATER
+        modification silently change an already-decided Pending record's requisition info
+        after the fact (OPS-6489 follow-up review finding) -- the same drift already fixed
+        for this record's money fields via snapshot columns. Undated actions are ranked
+        lowest (never preferred over a dated one) rather than excluded, same convention as
+        the main record sort.
+        """
+        candidates = {
+            action_id: action
+            for action_id, action in actions_by_id.items()
+            if action_id in approved_trackers_by_action
+            and (as_of is None or action.date_awarded_obligated is None or action.date_awarded_obligated <= as_of)
+        }
+        if not candidates:
             return None
         latest_action_id = max(
-            approved_trackers_by_action.keys(),
-            key=lambda action_id: actions_by_id[action_id].date_awarded_obligated or date.min,
+            candidates, key=lambda action_id: candidates[action_id].date_awarded_obligated or date.min
         )
         return approved_trackers_by_action[latest_action_id]
 
     def _pending_de_obligation_records(
-        self, agreement: Agreement, latest_tracker: Optional[ProcurementTracker]
+        self,
+        agreement: Agreement,
+        approved_trackers_by_action: dict[int, ProcurementTracker],
+        actions_by_id: dict[int, ProcurementAction],
     ) -> list[_AwardHistoryEntry]:
         """Build a "Pending" record for each approved de-obligation-only
         ``ContractModificationRequest`` whose ``AgreementMod`` hasn't (yet) been picked
@@ -312,9 +331,16 @@ class AgreementAwardHistoryService:
         if not unnumbered_requests:
             return []
 
-        pre_award_step = latest_tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if latest_tracker else None
         return [
-            self._build_pending_de_obligation_record(request, agreement, pre_award_step)
+            self._build_pending_de_obligation_record(
+                request,
+                agreement,
+                self._tracker_as_of(
+                    approved_trackers_by_action,
+                    actions_by_id,
+                    request.reviewed_on.date() if request.reviewed_on else None,
+                ),
+            )
             for request in unnumbered_requests
         ]
 
@@ -322,8 +348,9 @@ class AgreementAwardHistoryService:
         self,
         request: ContractModificationRequest,
         agreement: Agreement,
-        pre_award_step,
+        tracker: Optional[ProcurementTracker],
     ) -> _AwardHistoryEntry:
+        pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if tracker else None
         de_obligation_edits = [
             edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
         ]

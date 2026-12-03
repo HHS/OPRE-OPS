@@ -740,6 +740,90 @@ class TestPendingDeObligationRecords:
         finally:
             cleanup_de_obligation_agreement(loaded_db, agreement.id, bli_one.id, sc)
 
+    def test_pending_record_requisition_unaffected_by_a_later_tracker(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """Regression (OPS-6489 follow-up review): the Pending record's Requisition # /
+        Requisition Approval Date must reflect the tracker in effect when the de-obligation
+        was decided, not whichever tracker happens to be overall-latest at render time --
+        otherwise an unrelated, LATER real modification (dated after this de-obligation was
+        already approved) would silently flip an already-decided record's requisition info."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=False, name_suffix="PD10")
+        initial_action = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2020, 1, 1),
+            agreement_total=Decimal("800000.00"),
+        )
+        loaded_db.add(initial_action)
+        loaded_db.flush()
+        make_awarded_tracker(
+            loaded_db,
+            agreement.id,
+            initial_action.id,
+            requisition_number="REQ-001",
+            requisition_approved_date=date(2020, 1, 1),
+        )
+        loaded_db.commit()
+
+        bli, sc = make_contract_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+            mod_request_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            assert (
+                review_contract_modification(division_director_auth_client, mod_request_id, "APPROVE").status_code
+                == 200
+            )
+
+            service = AgreementAwardHistoryService(loaded_db)
+            before = service.get_award_history(agreement.id)
+            pending_before = next(record for record in before if record["fiscal_year_label"] == "Pending")
+            assert pending_before["requisition_number"] == "REQ-001"
+            assert pending_before["requisition_approval_date"] == date(2020, 1, 1)
+
+            # An unrelated real modification, approved well after the de-obligation above was
+            # already decided, with its own (different) requisition.
+            later_action = ProcurementAction(
+                agreement_id=agreement.id,
+                award_type=AwardType.NEW_AWARD,
+                status=ProcurementActionStatus.AWARDED,
+                date_awarded_obligated=date(2030, 1, 1),
+                agreement_total=Decimal("900000.00"),
+            )
+            loaded_db.add(later_action)
+            loaded_db.flush()
+            make_awarded_tracker(
+                loaded_db,
+                agreement.id,
+                later_action.id,
+                requisition_number="REQ-002",
+                requisition_approved_date=date(2030, 1, 1),
+            )
+            loaded_db.commit()
+
+            after = service.get_award_history(agreement.id)
+            pending_after = next(record for record in after if record["fiscal_year_label"] == "Pending")
+            assert pending_after["requisition_number"] == "REQ-001"
+            assert pending_after["requisition_approval_date"] == date(2020, 1, 1)
+        finally:
+            loaded_db.rollback()
+            # Trackers must go before cleanup_de_obligation_agreement's raw DELETE on
+            # procurement_action -- their FK to that table has no ON DELETE cascade.
+            for tracker in loaded_db.scalars(
+                select(ProcurementTracker).where(ProcurementTracker.agreement_id == agreement.id)
+            ).all():
+                loaded_db.delete(tracker)
+            loaded_db.commit()
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
     def test_in_review_request_produces_no_pending_record(
         self, modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
     ):
