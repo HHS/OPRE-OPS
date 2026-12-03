@@ -149,6 +149,11 @@ const useCreateBLIsAndSCs = (
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
+    // Separate from modalProps/setModalProps (used by Delete/Cancel/De-obligate/financial-
+    // approval confirmations above): useBlocker's "blocked" state is independent of showModal,
+    // so the save-before-leaving modal below could otherwise be clobbered by -- or clobber --
+    // one of those confirmations if both wrote to the same state (OPS-1081).
+    const [saveModalProps, setSaveModalProps] = React.useState({});
     const [servicesComponentNumber, setServicesComponentNumber] = React.useState(null);
     // Grant analog of servicesComponentNumber. Kept as a separate state pair so the two
     // linkage paths never cross-contaminate when the form switches type. See plan §9.
@@ -1142,7 +1147,7 @@ const useCreateBLIsAndSCs = (
         setIsEditMode,
         setHasUnsavedChanges,
         setShowSaveChangesModal,
-        setModalProps
+        setSaveModalProps
     });
 
     return {
@@ -1179,6 +1184,7 @@ const useCreateBLIsAndSCs = (
         isDeObligating,
         isEditing,
         modalProps,
+        saveModalProps,
         needByDate,
         pageErrors: budgetLinePageErrors,
         res,

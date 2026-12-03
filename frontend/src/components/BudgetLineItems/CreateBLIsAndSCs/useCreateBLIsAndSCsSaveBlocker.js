@@ -5,6 +5,8 @@ import {
     SAVE_CHANGES_BEFORE_LEAVING_HEADING,
     UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
 } from "../../../helpers/agreement.helpers";
+import useAlert from "../../../hooks/use-alert.hooks";
+import { extractBackendErrorMessage } from "../../../helpers/utils";
 
 /**
  * Prompt to save (or discard) unsaved changes when the user navigates away mid-edit, via
@@ -19,7 +21,10 @@ import {
  * @param {Function} args.setIsEditMode
  * @param {Function} args.setHasUnsavedChanges
  * @param {Function} args.setShowSaveChangesModal
- * @param {Function} args.setModalProps
+ * @param {Function} args.setSaveModalProps - Modal-props setter dedicated to this blocker's
+ *   own modal. Must be a different state slice than any `ConfirmationModal` trigger on the
+ *   same page (e.g. Delete/Cancel) uses — otherwise this effect's writes race those triggers'
+ *   `modalProps` and the two dialogs render simultaneously over shared DOM ids (OPS-1081).
  */
 const useCreateBLIsAndSCsSaveBlocker = ({
     blocker,
@@ -30,8 +35,10 @@ const useCreateBLIsAndSCsSaveBlocker = ({
     setIsEditMode,
     setHasUnsavedChanges,
     setShowSaveChangesModal,
-    setModalProps
+    setSaveModalProps
 }) => {
+    const { setAlert } = useAlert();
+
     const handleSaveRef = React.useRef(handleSave);
 
     React.useEffect(() => {
@@ -70,16 +77,31 @@ const useCreateBLIsAndSCsSaveBlocker = ({
                         actionButtonText: "Save Changes"
                     };
             setShowSaveChangesModal(true);
-            setModalProps({
+            setSaveModalProps({
                 heading: SAVE_CHANGES_BEFORE_LEAVING_HEADING,
                 secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
                 ...variantContent,
                 handleConfirm: async () => {
-                    await handleSaveRef.current(true);
-                    setShowSaveChangesModal(false);
-                    blockerRef.current.reset();
-                    if (destination) {
-                        navigate(destination);
+                    try {
+                        // suppressErrorAlert: a failed save must not navigate away with the
+                        // draft lost (OPS-1081) — handleSave's own catch block would otherwise
+                        // swallow the error and still let this proceed. Rethrowing here lets
+                        // this handler show its own alert and keep the user on the page.
+                        await handleSaveRef.current(true, true);
+                        setShowSaveChangesModal(false);
+                        blockerRef.current.reset();
+                        if (destination) {
+                            navigate(destination);
+                        }
+                    } catch (error) {
+                        console.error("Error saving before leaving:", error);
+                        const backendMessage = extractBackendErrorMessage(error);
+                        setAlert({
+                            type: "error",
+                            heading: "Error",
+                            message: backendMessage ?? "An error occurred while saving. Please try again."
+                        });
+                        blockerRef.current.reset();
                     }
                 },
                 handleSecondary: async () => {
@@ -97,10 +119,10 @@ const useCreateBLIsAndSCsSaveBlocker = ({
         // itself or blocker.location: useBlocker returns a new object on every render regardless
         // of whether anything actually changed, and blocker.location is a new object too — object
         // dependencies compare by reference, so either one re-runs this effect (and therefore
-        // setShowSaveChangesModal/setModalProps, which always create new values) on every render
-        // while blocked, which is an infinite update loop (OPS-1081). This stayed latent before
-        // because this blocker was previously disabled during the actual creation wizard, so
-        // blocker.state never reached "blocked" there to expose it.
+        // setShowSaveChangesModal/setSaveModalProps, which always create new values) on every
+        // render while blocked, which is an infinite update loop (OPS-1081). This stayed latent
+        // before because this blocker was previously disabled during the actual creation wizard,
+        // so blocker.state never reached "blocked" there to expose it.
     }, [
         blocker.state,
         blocker.location?.pathname,
@@ -110,7 +132,8 @@ const useCreateBLIsAndSCsSaveBlocker = ({
         setIsEditMode,
         setHasUnsavedChanges,
         setShowSaveChangesModal,
-        setModalProps
+        setSaveModalProps,
+        setAlert
     ]);
 };
 

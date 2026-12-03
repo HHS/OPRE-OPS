@@ -105,6 +105,7 @@ export const CreateBLIsAndSCs = ({
         isEditing,
         modalProps,
         setModalProps,
+        saveModalProps,
         pageErrors,
         setEnteredAmount,
         setEnteredDescription,
@@ -408,7 +409,7 @@ export const CreateBLIsAndSCs = ({
 
             {blocker.state === "blocked" && (
                 <SaveChangesAndExitModal
-                    {...modalProps}
+                    {...saveModalProps}
                     setShowModal={setShowSaveChangesModal}
                 />
             )}

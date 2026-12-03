@@ -1,9 +1,19 @@
-import { renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { renderHook, act } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import useCreateBLIsAndSCsSaveBlocker from "./useCreateBLIsAndSCsSaveBlocker";
 
+const setAlertMock = vi.fn();
+vi.mock("../../../hooks/use-alert.hooks", () => ({
+    __esModule: true,
+    default: () => ({ setAlert: setAlertMock })
+}));
+
+beforeEach(() => {
+    setAlertMock.mockClear();
+});
+
 const getBlockerModalProps = ({ requiresFinancialApproval = false, requiresContractModification = false } = {}) => {
-    const setModalProps = vi.fn();
+    const setSaveModalProps = vi.fn();
     const setShowSaveChangesModal = vi.fn();
     renderHook(() =>
         useCreateBLIsAndSCsSaveBlocker({
@@ -15,11 +25,11 @@ const getBlockerModalProps = ({ requiresFinancialApproval = false, requiresContr
             setIsEditMode: vi.fn(),
             setHasUnsavedChanges: vi.fn(),
             setShowSaveChangesModal,
-            setModalProps
+            setSaveModalProps
         })
     );
     expect(setShowSaveChangesModal).toHaveBeenCalledWith(true);
-    return setModalProps.mock.calls.at(-1)[0];
+    return setSaveModalProps.mock.calls.at(-1)[0];
 };
 
 describe("useCreateBLIsAndSCsSaveBlocker", () => {
@@ -56,7 +66,7 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
     // the real creation wizard's step 3 blocker was enabled, since blocker.state never reached
     // "blocked" there before.
     it("does not re-trigger the modal setters when re-rendered with a new blocker wrapper object of the same state/location", () => {
-        const setModalProps = vi.fn();
+        const setSaveModalProps = vi.fn();
         const setShowSaveChangesModal = vi.fn();
         const baseProps = {
             handleSave: vi.fn(),
@@ -66,7 +76,7 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
             setIsEditMode: vi.fn(),
             setHasUnsavedChanges: vi.fn(),
             setShowSaveChangesModal,
-            setModalProps
+            setSaveModalProps
         };
         // Mirrors real react-router behavior: the outer blocker wrapper is a new object on every
         // render, but `location` stays referentially stable for the duration of one blocked
@@ -83,7 +93,7 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
             { initialProps: {} }
         );
         expect(setShowSaveChangesModal).toHaveBeenCalledTimes(1);
-        expect(setModalProps).toHaveBeenCalledTimes(1);
+        expect(setSaveModalProps).toHaveBeenCalledTimes(1);
 
         // A fresh blocker wrapper object literal — same state and location reference, but a
         // different outer reference — mirrors what useBlocker actually returns on an unrelated
@@ -93,6 +103,53 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
         });
 
         expect(setShowSaveChangesModal).toHaveBeenCalledTimes(1);
-        expect(setModalProps).toHaveBeenCalledTimes(1);
+        expect(setSaveModalProps).toHaveBeenCalledTimes(1);
+    });
+
+    // [S1] fix: handleConfirm previously called handleSave(true) with no try/catch. handleSave
+    // swallows its own rejection (toast, no rethrow) when called that way, so the promise always
+    // resolved and handleConfirm unconditionally navigated away -- discarding the user's unsaved
+    // draft even when the save failed (OPS-1081).
+    describe("when the save fails", () => {
+        const getFailingConfirm = async () => {
+            const navigate = vi.fn();
+            const reset = vi.fn();
+            const handleSave = vi.fn().mockRejectedValue(new Error("save failed"));
+            const setSaveModalProps = vi.fn();
+            renderHook(() =>
+                useCreateBLIsAndSCsSaveBlocker({
+                    blocker: { state: "blocked", location: { pathname: "/agreements/1" }, reset },
+                    handleSave,
+                    requiresFinancialApproval: false,
+                    requiresContractModification: false,
+                    navigate,
+                    setIsEditMode: vi.fn(),
+                    setHasUnsavedChanges: vi.fn(),
+                    setShowSaveChangesModal: vi.fn(),
+                    setSaveModalProps
+                })
+            );
+            const { handleConfirm } = setSaveModalProps.mock.calls.at(-1)[0];
+            await act(async () => {
+                await handleConfirm();
+            });
+            return { navigate, reset, handleSave };
+        };
+
+        it("calls handleSave with suppressErrorAlert so the failure isn't swallowed", async () => {
+            const { handleSave } = await getFailingConfirm();
+            expect(handleSave).toHaveBeenCalledWith(true, true);
+        });
+
+        it("does not navigate away when the save fails", async () => {
+            const { navigate } = await getFailingConfirm();
+            expect(navigate).not.toHaveBeenCalled();
+        });
+
+        it("shows an error alert and resets the blocker instead, so the draft isn't lost", async () => {
+            const { reset } = await getFailingConfirm();
+            expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error", heading: "Error" }));
+            expect(reset).toHaveBeenCalled();
+        });
     });
 });
