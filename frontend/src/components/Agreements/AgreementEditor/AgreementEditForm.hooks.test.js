@@ -1579,7 +1579,7 @@ describe("useAgreementEditForm - OPS-1081 exit vs save on browser Back (create m
         const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
         expect(lastCall.exitConfig.enabled).toBe(true);
         expect(lastCall.exitConfig.heading).toBe("Are you sure you want to exit?");
-        expect(lastCall.exitConfig.actionButtonText).toBe("Exit Agreement Creation");
+        expect(lastCall.exitConfig.actionButtonText).toBe("Exit");
     });
 
     it("disables the exit content once a title has been entered", () => {

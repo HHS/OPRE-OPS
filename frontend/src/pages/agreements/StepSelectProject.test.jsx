@@ -514,7 +514,7 @@ describe("StepSelectProject", () => {
 
             const modal = screen.getByTestId("confirmation-modal");
             expect(modal).toHaveTextContent("Are you sure you want to exit creating a new agreement?");
-            expect(screen.getByRole("button", { name: "Exit Agreement Creation" })).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "Exit" })).toBeInTheDocument();
             expect(screen.getByRole("button", { name: "Continue Editing" })).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: "Cancel Agreement" })).not.toBeInTheDocument();
         });
@@ -532,7 +532,7 @@ describe("StepSelectProject", () => {
             const modal = screen.getByTestId("confirmation-modal");
             expect(modal).toHaveTextContent("Are you sure you want to cancel editing this agreement?");
             expect(screen.getByRole("button", { name: "Cancel Agreement" })).toBeInTheDocument();
-            expect(screen.queryByRole("button", { name: "Exit Agreement Creation" })).not.toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "Exit" })).not.toBeInTheDocument();
         });
 
         it("resets the blocked navigation and stays put when Continue Editing is clicked", async () => {
@@ -546,7 +546,7 @@ describe("StepSelectProject", () => {
             expect(mockReset).toHaveBeenCalled();
         });
 
-        it("resets the blocked navigation and bypasses the blocker when Exit Agreement Creation is confirmed", async () => {
+        it("resets the blocked navigation and bypasses the blocker when Exit is confirmed", async () => {
             const user = userEvent.setup();
             blockerState = "blocked";
             mockSelectedProject = null;
@@ -566,7 +566,7 @@ describe("StepSelectProject", () => {
                 </Provider>
             );
 
-            await user.click(screen.getByRole("button", { name: "Exit Agreement Creation" }));
+            await user.click(screen.getByRole("button", { name: "Exit" }));
 
             expect(mockReset).toHaveBeenCalled();
             // isBypassingRef is now set — the predicate must no longer block, even though
@@ -578,13 +578,13 @@ describe("StepSelectProject", () => {
             expect(shouldBlock).toBe(false);
         });
 
-        it("deletes the draft agreement when browser Back is blocked and Exit Agreement Creation is confirmed", async () => {
+        it("deletes the draft agreement when browser Back is blocked and Exit is confirmed", async () => {
             const user = userEvent.setup();
             blockerState = "blocked";
             mockSelectedProject = { id: 1, title: "Child Care Research" };
             renderComponent({ selectedAgreementId: 42, isEditMode: false, isReviewMode: false });
 
-            await user.click(screen.getByRole("button", { name: "Exit Agreement Creation" }));
+            await user.click(screen.getByRole("button", { name: "Exit" }));
 
             expect(mockDeleteAgreement).toHaveBeenCalledWith(42);
         });

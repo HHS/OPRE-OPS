@@ -552,7 +552,7 @@ export const CONTRACT_MODIFICATION_NOTICE_HEADING =
 // between them.
 export const EXIT_CREATING_AGREEMENT_HEADING =
     "Are you sure you want to exit creating a new agreement? Your progress will not be saved.";
-export const EXIT_AGREEMENT_CREATION_BUTTON_TEXT = "Exit Agreement Creation";
+export const EXIT_AGREEMENT_CREATION_BUTTON_TEXT = "Exit";
 export const CONTINUE_EDITING_BUTTON_TEXT = "Continue Editing";
 export const SAVE_CHANGES_BEFORE_LEAVING_HEADING = "Save changes before leaving?";
 export const UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE =
