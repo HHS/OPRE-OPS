@@ -301,6 +301,12 @@ class ContractModificationRequestService:
         of the same line, and even if ``amount`` is changed again for an unrelated reason."""
         for edit in de_obligation_edits:
             bli = budget_lines_by_id[edit.budget_line_item_id]
+            # Re-take the request-time snapshot (record_de_obligation_request) from the line as it is
+            # now, before reducing it: a superuser may have corrected the amount since the request,
+            # and history derives "remaining obligated" from these values.
+            edit.old_value = float(bli.amount or 0)
+            edit.budget_line_original_obligated_amount = bli.original_obligated_amount
+            edit.budget_line_total_de_obligated_to_date = bli.total_de_obligated_to_date
             # One cent-rounded delta for both columns: each rounds to cents on save, so applying a
             # raw sub-cent value to each would change amount + total, which is the CAN's funding.
             delta = Decimal(str(edit.new_value)).quantize(Decimal("0.01"))

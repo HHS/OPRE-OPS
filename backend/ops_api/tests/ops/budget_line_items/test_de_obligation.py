@@ -653,6 +653,52 @@ def test_approved_de_obligation_notifies_submitter_and_writes_history(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+def test_history_uses_the_lines_amount_at_approval_not_at_request(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """A superuser can correct an Obligated line's amount after the de-obligation is requested.
+    History must describe what approval actually left on the line, not the request-time amount."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CORRECTED")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        # The superuser correction, written directly: $500,000 -> $450,000.
+        loaded_db.get(ContractBudgetLineItem, bli.id).amount = Decimal("450000.00")
+        loaded_db.commit()
+
+        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("350000.00")
+        event = loaded_db.scalars(
+            select(OpsEvent)
+            .where(OpsEvent.event_type == OpsEventType.REVIEW_CONTRACT_MODIFICATION)
+            .order_by(OpsEvent.id.desc())
+            .limit(1)
+        ).one()
+        history = loaded_db.scalars(
+            select(AgreementHistory).where(
+                AgreementHistory.agreement_id == agreement.id,
+                AgreementHistory.history_type == AgreementHistoryType.CONTRACT_MODIFICATION_APPROVED,
+                AgreementHistory.ops_event_id == event.id,
+            )
+        ).one()
+        assert "$350,000.00 remaining obligated ($100,000.00 de-obligated to date)" in history.history_message
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
 def test_can_funding_summary_unchanged_before_and_after_approval(
     modified_loe_enabled,
     basic_user_auth_client,
