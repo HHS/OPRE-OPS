@@ -215,9 +215,11 @@ class ContractModificationEditService:
             float(requested_amount),
             user_id,
             modification_type=ModificationEditType.DE_OBLIGATION,
-            # Snapshotted now, not re-derived from the budget line later (OPS-6489 review): the
-            # line may be deleted before this edit is ever read again, same reasoning as
-            # services_component_display_name (see ContractModificationEdit's docstring).
+            # Stored on the edit, not looked up from the budget line when read (OPS-6489 review):
+            # the line may be deleted later, same reasoning as services_component_display_name
+            # (see ContractModificationEdit's docstring). Approval re-takes these from the line
+            # just before reducing it (ContractModificationRequestService._apply_de_obligation_edits),
+            # so a correction made in between is reflected.
             budget_line_original_obligated_amount=budget_line_item.original_obligated_amount,
             budget_line_total_de_obligated_to_date=budget_line_item.total_de_obligated_to_date,
         )

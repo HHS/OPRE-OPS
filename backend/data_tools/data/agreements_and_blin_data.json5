@@ -18632,7 +18632,7 @@
       // "select all in this Services Component"; a third on SC2 gives that a separate group, and
       // a fourth non-current-FY line on SC2 shows an enabled and a disabled row side by side in
       // the same group. Left SC3/SC4 alone -- they're seeded with no budget lines on purpose, for
-      // the OPS-6440/OPS-3268 SC-delete and pending-Add-SC manual tests above. Pick dates clear of
+      // the OPS-6440/OPS-3268 SC-delete manual tests above. Pick dates clear of
       // the fiscal-year boundary (Oct 1) so this doesn't flip stale the moment the file is next
       // touched.
       budget_line_item_type: "CONTRACT",

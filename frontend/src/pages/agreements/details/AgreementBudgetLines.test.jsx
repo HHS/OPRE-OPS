@@ -124,9 +124,10 @@ describe("AgreementBudgetLines", () => {
                     amount: 500000,
                     net_amount: 400000,
                     requested_de_obligation_amount: 100000,
+                    date_needed: "2045-01-15",
                     fees: 0
                 },
-                { id: 11, status: "PLANNED", amount: 50000, net_amount: 50000, fees: 0 }
+                { id: 11, status: "PLANNED", amount: 50000, net_amount: 50000, date_needed: "2045-03-15", fees: 0 }
             ]
         };
 
@@ -145,7 +146,7 @@ describe("AgreementBudgetLines", () => {
         );
 
         // $450,000 subtotal, not the $550,000 gross -- and the Budget Lines by Fiscal Year card
-        // beside it (both lines are in one FY) nets the same way.
+        // beside it (both lines are in FY 2045) nets the same way.
         expect(screen.getAllByText("$450,000.00")).toHaveLength(2);
         expect(screen.queryByText("$550,000.00")).not.toBeInTheDocument();
         // Agreement Total renders dollars and cents in separate spans.
