@@ -221,7 +221,10 @@ describe("ApproveModApproval", () => {
     it("should display the submitter's notes", () => {
         renderComponent();
 
-        expect(screen.getByText("Submitter's Notes")).toBeInTheDocument();
+        // Subheadings of the "Notes" h2, so they sit one level below it in the outline.
+        expect(screen.getByRole("heading", { level: 2, name: "Notes" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 3, name: "Submitter's Notes" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 3, name: "Reviewer's Notes" })).toBeInTheDocument();
         expect(screen.getByText("Please review this modification")).toBeInTheDocument();
     });
 

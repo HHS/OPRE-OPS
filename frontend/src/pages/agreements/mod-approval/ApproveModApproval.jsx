@@ -180,7 +180,7 @@ export const ApproveModApproval = () => {
 
                 {request.requestor_notes && (
                     <section className="margin-top-5">
-                        <h2 className="font-sans-lg text-semibold">Submitter&apos;s Notes</h2>
+                        <h3 className="font-sans-lg text-semibold">Submitter&apos;s Notes</h3>
                         <p
                             className="maxw-mobile-lg"
                             style={{ whiteSpace: "pre-wrap" }}
@@ -191,7 +191,7 @@ export const ApproveModApproval = () => {
                 )}
 
                 <section className={request.requestor_notes ? "margin-top-5" : "margin-top-3"}>
-                    <h2 className="font-sans-lg text-semibold margin-bottom-0">Reviewer&apos;s Notes</h2>
+                    <h3 className="font-sans-lg text-semibold margin-bottom-0">Reviewer&apos;s Notes</h3>
                     <TextArea
                         name="reviewer-notes"
                         label="Notes (optional)"

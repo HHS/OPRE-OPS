@@ -24,7 +24,8 @@ vi.mock("react-router-dom", async () => ({
 import {
     useGetAgreementByIdQuery,
     useGetAgreementContractModificationsByIdQuery,
-    useGetAgreementAwardHistoryByIdQuery
+    useGetAgreementAwardHistoryByIdQuery,
+    useReviewContractModificationMutation
 } from "../../../api/opsAPI";
 
 const inReviewRequest = {
@@ -76,5 +77,64 @@ describe("useApproveModApproval", () => {
         const { result } = renderHook(() => useApproveModApproval(42));
 
         expect(result.current.isLoading).toBe(true);
+    });
+
+    it.each([
+        ["APPROVE", "handleApprove", "Looks right", "Looks right"],
+        ["DECLINE", "handleDecline", "Wrong amount", "Wrong amount"],
+        ["APPROVE", "handleApprove", "", null]
+    ])("sends the reviewer's notes with %s (%s, notes %j)", async (action, handler, notes, sentNotes) => {
+        const reviewContractModification = vi.fn(() => ({ unwrap: () => Promise.resolve({}) }));
+        useReviewContractModificationMutation.mockReturnValue([reviewContractModification, { isLoading: false }]);
+        const { result } = renderHook(() => useApproveModApproval(42));
+
+        act(() => result.current.setReviewerNotes(notes));
+        act(() => result.current[handler]());
+        // Nothing is sent until the Director confirms in the modal.
+        expect(reviewContractModification).not.toHaveBeenCalled();
+        await act(async () => result.current.modalProps.handleConfirm());
+
+        expect(reviewContractModification).toHaveBeenCalledWith({
+            requestId: inReviewRequest.id,
+            action,
+            reviewerNotes: sentNotes
+        });
+    });
+
+    it.each([
+        ["the request is in review and the user can review it", [inReviewRequest], true],
+        ["the user can't review the in-review request", [{ ...inReviewRequest, can_review: false }], false],
+        ["no request is in review", [{ ...inReviewRequest, status: "APPROVED" }], false]
+    ])("only grants permission when %s", (_label, requests, expected) => {
+        useGetAgreementContractModificationsByIdQuery.mockReturnValue({ data: requests, isLoading: false });
+
+        const { result } = renderHook(() => useApproveModApproval(42));
+
+        expect(result.current.hasPermission).toBe(expected);
+    });
+
+    it("highlights the Amount cell for a de-obligation and the Status cell for a status change, and nothing else", () => {
+        useGetAgreementContractModificationsByIdQuery.mockReturnValue({
+            data: [
+                {
+                    ...inReviewRequest,
+                    edits: [
+                        { modification_type: "DE_OBLIGATION", field: "amount", budget_line_item_id: 1 },
+                        { modification_type: "MODIFIED_LOE", field: "status", budget_line_item_id: 2 },
+                        { modification_type: "MODIFIED_LOE", field: "can_id", budget_line_item_id: 3 },
+                        {
+                            modification_type: "MODIFIED_LOE",
+                            field: "services_component_create",
+                            budget_line_item_id: null
+                        }
+                    ]
+                }
+            ],
+            isLoading: false
+        });
+
+        const { result } = renderHook(() => useApproveModApproval(42));
+
+        expect(result.current.highlightedFieldByBudgetLineId).toEqual({ 1: "amount", 2: "status" });
     });
 });

@@ -981,11 +981,13 @@ paths:
                           properties:
                             modification_type:
                               type: string
-                              enum: [MODIFIED_LOE, ADMIN, AS_IS]
+                              enum: [MODIFIED_LOE, ADMIN, AS_IS, DE_OBLIGATION]
                               description: |
-                                Derived from the request's edits (no Modified LOE edits and only
-                                Admin Changes -> ADMIN; no edits at all -> AS_IS; otherwise
-                                MODIFIED_LOE). For display only.
+                                Derived from the request's edits, ignoring de-obligation edits
+                                (only Admin Changes -> ADMIN; none -> AS_IS; otherwise
+                                MODIFIED_LOE), except that a request whose only edits are
+                                de-obligations and that executes no budget lines -> DE_OBLIGATION.
+                                For display only.
                               example: MODIFIED_LOE
         "401":
           description: Unauthorized
@@ -9516,6 +9518,8 @@ components:
         - AMOUNT_TBD
         - AS_IS
         - REPLACEMENT_AMOUNT_FINAL
+        - MODIFIED_LOE
+        - DE_OBLIGATION
       description: Type of modification for the procurement action
     ProcurementActionStatus:
       type: string
