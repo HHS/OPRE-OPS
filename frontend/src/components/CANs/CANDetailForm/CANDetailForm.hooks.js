@@ -2,6 +2,7 @@ import React from "react";
 import classnames from "vest/classnames";
 import { useUpdateCanMutation } from "../../../api/opsAPI";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
+import { escapeHtml } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import useNavigationBlocker from "../../../hooks/useNavigationBlocker.hooks";
 import suite from "./suite.js";
@@ -53,7 +54,7 @@ export default function useCanDetailForm(canId, canNumber, canNickname, canDescr
         setAlert({
             type: "success",
             heading: "CAN Updated",
-            message: `The CAN ${canNumber} has been successfully updated.`
+            message: `The CAN ${escapeHtml(canNumber)} has been successfully updated.`
         });
     }, [canId, canNumber, portfolioId, nickName, description, updateCan, setAlert]);
 

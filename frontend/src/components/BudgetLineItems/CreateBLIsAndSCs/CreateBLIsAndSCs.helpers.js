@@ -298,9 +298,12 @@ export const buildBudgetChangeMessages = (tempBudgetLines, cans) => {
                         budgetChangeMessages.add(`${bliId} Obligate By Date: ${oldValue} to ${newValue}`);
                         break;
                     case "can_id":
-                        oldValue =
-                            cans?.find((can) => can.id === financialSnapshot.originalCanID)?.display_name || "Unknown";
-                        newValue = cans?.find((can) => can.id === tempChangeRequest.can_id)?.display_name || "Unknown";
+                        oldValue = escapeHtml(
+                            cans?.find((can) => can.id === financialSnapshot.originalCanID)?.display_name || "Unknown"
+                        );
+                        newValue = escapeHtml(
+                            cans?.find((can) => can.id === tempChangeRequest.can_id)?.display_name || "Unknown"
+                        );
                         budgetChangeMessages.add(`${bliId} CAN: ${oldValue} to ${newValue}`);
                         break;
                 }

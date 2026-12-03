@@ -163,6 +163,47 @@ describe("buildSaveSuccessAlert", () => {
         );
     });
 
+    it("escapes the CAN names in the pending changes of the sent to approval alert", () => {
+        const alert = buildSaveSuccessAlert({
+            ...baseArgs,
+            tempBudgetLines: [
+                {
+                    id: 77,
+                    financialSnapshot: { originalCanID: 1 },
+                    tempChangeRequest: { can_id: 2 }
+                }
+            ],
+            cans: [
+                { id: 1, display_name: "CAN <b>1</b> & 2" },
+                { id: 2, display_name: "CAN <b>3</b> & 4" }
+            ],
+            canEditDirectly: false,
+            isSuperUser: false,
+            isThereAnyBLIsFinancialSnapshotChanged: true
+        });
+        expect(alert.heading).toBe("Changes Sent to Approval");
+        expect(alert.message).toContain(
+            "• BL 77 CAN: CAN &lt;b&gt;1&lt;/b&gt; &amp; 2 to CAN &lt;b&gt;3&lt;/b&gt; &amp; 4"
+        );
+    });
+
+    it("keeps Unknown for a CAN that is not in the list in the sent to approval alert", () => {
+        const alert = buildSaveSuccessAlert({
+            ...baseArgs,
+            tempBudgetLines: [
+                {
+                    id: 77,
+                    financialSnapshot: { originalCanID: 1 },
+                    tempChangeRequest: { can_id: 2 }
+                }
+            ],
+            canEditDirectly: false,
+            isSuperUser: false,
+            isThereAnyBLIsFinancialSnapshotChanged: true
+        });
+        expect(alert.message).toContain("• BL 77 CAN: Unknown to Unknown");
+    });
+
     it('does not print "undefined" when the agreement has no display name', () => {
         const alert = buildSaveSuccessAlert({
             ...baseArgs,
