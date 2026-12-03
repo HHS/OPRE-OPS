@@ -7835,6 +7835,12 @@ components:
           type: string
           description: Accordion header, e.g. "FY 2024 Award" or "FY 2025 Mod 1"
           example: FY 2024 Award
+        is_modification:
+          type: boolean
+          description: >-
+            True for a modification cycle (including a pending, not-yet-numbered
+            de-obligation record); false for the initial award. Drives which field
+            grouping the frontend shows.
         award_date:
           type: string
           format: date
@@ -7847,6 +7853,20 @@ components:
           type: string
           nullable: true
           description: Cumulative agreement total as string for precision
+        obligated_to_date:
+          type: string
+          nullable: true
+          description: >-
+            Non-de-obligation records mirror contract_total here (no distinct meaning
+            yet); a pending de-obligation record's own remaining-obligated figure.
+        original_obligated_amount:
+          type: string
+          nullable: true
+          description: De-obligation-only; null for every other record type.
+        total_de_obligated_to_date:
+          type: string
+          nullable: true
+          description: De-obligation-only; null for every other record type.
         contract_number:
           type: string
           nullable: true
