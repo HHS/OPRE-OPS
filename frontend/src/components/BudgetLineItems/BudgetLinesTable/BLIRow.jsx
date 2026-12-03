@@ -256,11 +256,11 @@ const BLIRow = ({
             <div className="grid-row grid-gap-4 margin-top-1">
                 <dl className="grid-col-2 grid-offset-5 margin-y-0 font-12px">
                     <dt className="margin-0 text-base-dark">Modification #</dt>
-                    <dd className="margin-0">TBD</dd>
+                    <dd className="margin-0">{NO_DATA}</dd>
                 </dl>
                 <dl className="grid-col-2 margin-y-0 font-12px">
                     <dt className="margin-0 text-base-dark">Modification Date</dt>
-                    <dd className="margin-0">TBD</dd>
+                    <dd className="margin-0">{NO_DATA}</dd>
                 </dl>
                 <dl className="grid-col-2 margin-y-0 font-12px">
                     <dt className="margin-0 text-base-dark">De-obligated Amount</dt>

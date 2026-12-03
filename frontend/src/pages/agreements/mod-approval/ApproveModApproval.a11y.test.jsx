@@ -94,6 +94,19 @@ describe("ApproveModApproval + Alert (real Redux alert, not mocked)", () => {
         useGetAgreementContractModificationsByIdQuery.mockReturnValue({ data: [request], isLoading: false });
     });
 
+    // Without secondaryButtonText the dialog would show two buttons both named "Cancel".
+    it("names the Cancel dialog's stay button distinctly and returns focus to Cancel when kept", async () => {
+        useReviewContractModificationMutation.mockReturnValue([mockReview, { isLoading: false }]);
+        renderPageWithRealAlert();
+        const pageCancel = screen.getByRole("button", { name: "Cancel" });
+
+        await userEvent.click(pageCancel);
+        await userEvent.click(screen.getByRole("button", { name: "Continue reviewing" }));
+
+        expect(screen.queryByRole("button", { name: "Continue reviewing" })).not.toBeInTheDocument();
+        expect(pageCancel).toHaveFocus();
+    });
+
     it('gives the Decline outcome an accessible role="alert" live region', async () => {
         const unwrap = vi.fn().mockResolvedValue({});
         mockReview.mockReturnValue({ unwrap });

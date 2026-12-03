@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useReviewContractModificationMutation } from "../api/opsAPI";
-import { extractBackendErrorMessage } from "../helpers/utils";
+import { escapeHtml, extractBackendErrorMessage } from "../helpers/utils";
 import { useGetAgreementName } from "./lookup.hooks";
 import useAlert from "./use-alert.hooks";
 
@@ -76,9 +76,10 @@ const useContractModificationReview = (request) => {
                             heading: isApprove
                                 ? "Agreement Approved for Contract Modification"
                                 : "Agreement Declined for Contract Modification",
+                            // Alert.jsx renders `message` as HTML, and agreement names are user-entered.
                             message: isApprove
-                                ? `Agreement "${agreementName}" has been successfully approved for Contract Modification.`
-                                : `Agreement "${agreementName}" has been declined for Contract Modification.`,
+                                ? `Agreement "${escapeHtml(agreementName)}" has been successfully approved for Contract Modification.`
+                                : `Agreement "${escapeHtml(agreementName)}" has been declined for Contract Modification.`,
                             redirectUrl: "/agreements?filter=change-requests"
                         });
                     })

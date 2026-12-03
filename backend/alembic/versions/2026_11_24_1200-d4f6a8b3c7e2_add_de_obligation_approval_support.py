@@ -83,6 +83,18 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Dropping total_de_obligated_amount while `amount` stays reduced would quietly hand every
+    # approved de-obligation back to its CAN, with no way to rebuild the original afterwards.
+    de_obligated_lines = (
+        op.get_bind()
+        .execute(sa.text("SELECT count(*) FROM ops.budget_line_item WHERE total_de_obligated_amount <> 0"))
+        .scalar()
+    )
+    if de_obligated_lines:
+        raise RuntimeError(
+            f"Refusing to downgrade: {de_obligated_lines} budget line(s) have approved de-obligations. "
+            "Reverse them first, or their CAN balances would be overstated."
+        )
     op.drop_column("contract_modification_edit_version", "budget_line_total_de_obligated_to_date")
     op.drop_column("contract_modification_edit_version", "budget_line_original_obligated_amount")
     op.drop_column("contract_modification_edit", "budget_line_total_de_obligated_to_date")
