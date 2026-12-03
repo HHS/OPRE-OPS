@@ -15,6 +15,15 @@ Canonical guidance: repository root `AGENTS.md` under `Vest v6 Form Validation P
 
 See root `AGENTS.md` for examples and rationale.
 
+### Alert Messages Render as HTML
+
+`Alert.jsx` renders `message` as HTML so `<strong>`/`<br>`/`<ul><li>` in static text work.
+
+- Wrap every user-entered or backend-supplied value in `escapeHtml` (from `src/helpers/utils.js`) where it joins the message, e.g. `` `<strong>${escapeHtml(agreement.name)}</strong>` ``.
+- Escape a composed fragment (e.g. `changeMsg`) where it is built; its consumer interpolates it as-is.
+- Do not escape static text or numeric ids.
+- `heading` and `SimpleAlert`/`SlimAlert` render text and need no escaping.
+
 ### Data-Viz Percentage Display Convention
 
 Canonical guidance: repository root `AGENTS.md` under `Data-Visualization Percentage Display Convention`.

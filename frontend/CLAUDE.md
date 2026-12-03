@@ -161,6 +161,30 @@ setAlert({ type: "success", heading: "Saved", message: "...", redirectUrl: "/agr
 scrollToTop();
 ```
 
+## Alert Messages Render as HTML
+
+`Alert.jsx` renders `message` as HTML so `<strong>`, `<br>` and `<ul><li>` in static text work. Wrap every user-entered or backend-supplied value in `escapeHtml` (from `src/helpers/utils.js`) where it joins the message, so it displays literally.
+
+```javascript
+// CORRECT — the agreement name is escaped where it joins the message
+setAlert({
+    type: "success",
+    heading: "Saved",
+    message: `The agreement <strong>${escapeHtml(agreement.name)}</strong> has been saved.`
+});
+
+// INCORRECT — the name is interpolated raw and rendered as HTML
+setAlert({
+    type: "success",
+    heading: "Saved",
+    message: `The agreement <strong>${agreement.name}</strong> has been saved.`
+});
+```
+
+- A composed fragment (e.g. `changeMsg`) is escaped where it is built; its consumer interpolates it as-is.
+- Do not escape static text or numeric ids.
+- `heading` and `SimpleAlert`/`SlimAlert` render text, so they need no escaping.
+
 ## Numeric Display Conventions
 
 ### Fee Percentage Storage
