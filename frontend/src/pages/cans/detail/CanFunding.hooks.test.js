@@ -472,11 +472,11 @@ describe("useCanFunding", () => {
     });
 
     describe("CAN number in alert messages", () => {
-        const hostileCanNumber = "CAN <b>1</b> & 2";
+        const canNumberWithMarkup = "CAN <b>1</b> & 2";
         const escapedCanNumber = "CAN &lt;b&gt;1&lt;/b&gt; &amp; 2";
 
         it("escapes the can number in the FY budget alert", () => {
-            const { result } = renderUseCanFunding({ canNumber: hostileCanNumber });
+            const { result } = renderUseCanFunding({ canNumber: canNumberWithMarkup });
 
             act(() => {
                 result.current.handleEnteredBudgetAmount("1200");
@@ -494,7 +494,7 @@ describe("useCanFunding", () => {
         });
 
         it("escapes the can number in the funding received added alert", () => {
-            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: hostileCanNumber });
+            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: canNumberWithMarkup });
 
             act(() => {
                 result.current.handleEnteredFundingReceivedAmount("100");
@@ -513,7 +513,7 @@ describe("useCanFunding", () => {
         });
 
         it("escapes the can number in the funding received updated alert", () => {
-            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: hostileCanNumber });
+            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: canNumberWithMarkup });
 
             act(() => {
                 result.current.populateFundingReceivedForm(5);
@@ -534,7 +534,7 @@ describe("useCanFunding", () => {
         });
 
         it("escapes the can number in the CAN updated alert", async () => {
-            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: hostileCanNumber });
+            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: canNumberWithMarkup });
 
             await act(async () => {
                 await result.current.handleSubmit({ preventDefault: vi.fn() });
