@@ -110,10 +110,11 @@ export const getAwardModificationFields = (record) => [
  * every modification-type record, OPS-6489 follow-up) has no Vendor Information and
  * uses a "Modification Information" group instead of "Award Information", with its
  * Original Obligated Amount / Total De-obligated to Date fields included only when
- * populated (the de-obligation "Pending" record):
+ * populated (the de-obligation "Pending" record). Its Contract Information has no
+ * "Modification #" -- that already shows once, in Modification Information:
  *
  *   Column 1: Modification Information
- *   Column 2: Contract Information, Requisition Information
+ *   Column 2: Contract Information (no Modification #), Requisition Information
  *
  * @param {Object} record - A single award-history record from the API.
  * @returns {AwardModificationGroup[][]} Columns of grouped fields.
@@ -126,15 +127,10 @@ export const getAwardModificationSections = (record) => {
         fields: dataCys.map((cy) => byDataCy[cy])
     });
 
-    const contractAndRequisitionColumn = [
-        group("Contract Information", "contract-information", [
-            "contract-number",
-            "modification-number",
-            "purchase-order-number",
-            "task-order-number"
-        ]),
-        group("Requisition Information", "requisition-information", ["requisition-number", "requisition-approval-date"])
-    ];
+    const requisitionColumn = group("Requisition Information", "requisition-information", [
+        "requisition-number",
+        "requisition-approval-date"
+    ]);
 
     if (record.is_modification) {
         const modificationFieldDataCys = [
@@ -153,7 +149,16 @@ export const getAwardModificationSections = (record) => {
 
         return [
             [group("Modification Information", "modification-information", modificationFieldDataCys)],
-            contractAndRequisitionColumn
+            [
+                // No "Modification #" here -- it already shows once, in Modification
+                // Information above.
+                group("Contract Information", "contract-information", [
+                    "contract-number",
+                    "purchase-order-number",
+                    "task-order-number"
+                ]),
+                requisitionColumn
+            ]
         ];
     }
 
@@ -162,6 +167,14 @@ export const getAwardModificationSections = (record) => {
             group("Award Information", "award-information", ["award-date", "award-amount", "contract-total"]),
             group("Vendor Information", "vendor-information", ["vendor", "unique-entity-id", "vendor-type"])
         ],
-        contractAndRequisitionColumn
+        [
+            group("Contract Information", "contract-information", [
+                "contract-number",
+                "modification-number",
+                "purchase-order-number",
+                "task-order-number"
+            ]),
+            requisitionColumn
+        ]
     ];
 };

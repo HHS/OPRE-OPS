@@ -150,9 +150,9 @@ describe("AgreementAwardModifications", () => {
         expect(screen.getByText("$90,000.00")).toBeInTheDocument();
         // TBD, not "Pending"/a stand-in value: the record's own state is "Pending" (the
         // accordion title), but award_date/award_amount/modification_number themselves have
-        // no value yet (modification_number renders in both the Modification Information and
-        // Contract Information groups) -- same for the two Requisition Information fields.
-        expect(screen.getAllByText(NO_DATA)).toHaveLength(6);
+        // no value yet -- same for the two Requisition Information fields. modification_number
+        // shows once, in Modification Information; Contract Information has no Modification #.
+        expect(screen.getAllByText(NO_DATA)).toHaveLength(5);
     });
 
     it("renders an empty state when there are no records", () => {

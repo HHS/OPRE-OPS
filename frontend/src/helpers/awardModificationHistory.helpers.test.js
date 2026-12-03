@@ -158,6 +158,14 @@ describe("awardModificationHistory helpers", () => {
                 "obligated-to-date",
                 "contract-total"
             ]);
+
+            // Modification # shows once (above), not again in Contract Information.
+            const contractInformation = groups.find((g) => g.title === "Contract Information");
+            expect(contractInformation.fields.map((f) => f.dataCy)).toEqual([
+                "contract-number",
+                "purchase-order-number",
+                "task-order-number"
+            ]);
         });
 
         it("adds Original Obligated Amount / Total De-obligated to Date only when populated (the de-obligation Pending record)", () => {
