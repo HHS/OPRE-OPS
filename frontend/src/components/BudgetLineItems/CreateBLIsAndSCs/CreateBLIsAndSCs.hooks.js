@@ -1141,6 +1141,7 @@ const useCreateBLIsAndSCs = (
     useCreateBLIsAndSCsSaveBlocker({
         blocker,
         handleSave,
+        isCreateMode,
         requiresFinancialApproval,
         requiresContractModification,
         navigate,

@@ -92,8 +92,10 @@ vi.mock("../../components/UI/Modals/SaveChangesAndExitModal", () => ({
         description,
         actionButtonText,
         secondaryButtonText,
+        tertiaryButtonText,
         handleConfirm,
         handleSecondary,
+        closeModal,
         setShowModal
     }) => (
         <div data-testid="save-changes-modal">
@@ -114,6 +116,17 @@ vi.mock("../../components/UI/Modals/SaveChangesAndExitModal", () => ({
             >
                 {secondaryButtonText}
             </button>
+            {tertiaryButtonText && (
+                <button
+                    type="button"
+                    onClick={() => {
+                        closeModal();
+                        setShowModal(false);
+                    }}
+                >
+                    {tertiaryButtonText}
+                </button>
+            )}
         </div>
     )
 }));
@@ -398,9 +411,13 @@ describe("StepSelectProject", () => {
             renderComponent();
 
             const modal = screen.getByTestId("save-changes-modal");
-            expect(modal).toHaveTextContent("Save changes before leaving?");
-            expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+            expect(modal).toHaveTextContent("Save a draft before leaving?");
+            expect(modal).toHaveTextContent(
+                "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost."
+            );
+            expect(screen.getByRole("button", { name: "Save Draft" })).toBeInTheDocument();
             expect(screen.getByRole("button", { name: "Leave without saving" })).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: "Continue Editing" })).toBeInTheDocument();
             expect(screen.queryByTestId("confirmation-modal")).not.toBeInTheDocument();
         });
 
@@ -422,7 +439,7 @@ describe("StepSelectProject", () => {
             mockAgreement = { name: "My New Agreement", agreement_type: "CONTRACT", team_members: [] };
             renderComponent();
 
-            await user.click(screen.getByRole("button", { name: "Save" }));
+            await user.click(screen.getByRole("button", { name: "Save Draft" }));
 
             expect(mockAddAgreement).toHaveBeenCalledWith(expect.objectContaining({ name: "My New Agreement" }));
             expect(mockSetAlert).toHaveBeenCalledWith(expect.objectContaining({ type: "success" }));
@@ -436,7 +453,7 @@ describe("StepSelectProject", () => {
             mockAgreement = { id: 42, name: "My New Agreement", agreement_type: "CONTRACT", team_members: [] };
             renderComponent();
 
-            await user.click(screen.getByRole("button", { name: "Save" }));
+            await user.click(screen.getByRole("button", { name: "Save Draft" }));
 
             expect(mockAddAgreement).not.toHaveBeenCalled();
             await vi.waitFor(() => expect(mockProceed).toHaveBeenCalled());
@@ -450,7 +467,7 @@ describe("StepSelectProject", () => {
             mockAddAgreement.mockReturnValueOnce({ unwrap: () => Promise.reject(new Error("save failed")) });
             renderComponent();
 
-            await user.click(screen.getByRole("button", { name: "Save" }));
+            await user.click(screen.getByRole("button", { name: "Save Draft" }));
 
             await vi.waitFor(() =>
                 expect(mockSetAlert).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }))
@@ -469,6 +486,22 @@ describe("StepSelectProject", () => {
             await user.click(screen.getByRole("button", { name: "Leave without saving" }));
 
             expect(mockProceed).toHaveBeenCalled();
+        });
+
+        // OPS-1081: Continue Editing cancels out of the modal and stays put, same as closeModal
+        // via Escape -- it neither saves nor discards.
+        it("resets the blocker and does not save or proceed when Continue Editing is chosen", async () => {
+            const user = userEvent.setup();
+            blockerState = "blocked";
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "My New Agreement" };
+            renderComponent();
+
+            await user.click(screen.getByRole("button", { name: "Continue Editing" }));
+
+            expect(mockReset).toHaveBeenCalled();
+            expect(mockAddAgreement).not.toHaveBeenCalled();
+            expect(mockProceed).not.toHaveBeenCalled();
         });
 
         it("still blocks further navigation while the Cancel confirmation dialog is already open", async () => {

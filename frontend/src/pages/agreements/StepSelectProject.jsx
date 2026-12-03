@@ -14,9 +14,10 @@ import {
     CONTINUE_EDITING_BUTTON_TEXT,
     createNewAgreementDraft,
     EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
+    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
     LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
-    SAVE_CHANGES_BEFORE_LEAVING_HEADING,
-    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
+    SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+    SAVE_DRAFT_BUTTON_TEXT
 } from "../../helpers/agreement.helpers";
 import useAlert from "../../hooks/use-alert.hooks";
 import useBlockerWithBypassRef from "../../hooks/useBlockerWithBypassRef.hooks";
@@ -178,10 +179,11 @@ export const StepSelectProject = ({
     const handleSaveBeforeLeaving = () => {
         setShowSaveModal(true);
         setSaveModalProps({
-            heading: SAVE_CHANGES_BEFORE_LEAVING_HEADING,
-            description: UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE,
-            actionButtonText: "Save",
+            heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+            description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+            actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
             secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+            tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: async () => {
                 setShowSaveModal(false);
                 try {

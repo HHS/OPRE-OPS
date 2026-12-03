@@ -346,4 +346,66 @@ describe("useNavigationBlocker", () => {
             expect(result.current.showBlockerModal).toBe(false);
         });
     });
+
+    // OPS-1081: saveConfig overrides the default Save-changes content for a caller (the agreement
+    // creation wizard) that needs its own wording once a title has been entered, without affecting
+    // any other useNavigationBlocker caller that never passes it.
+    describe("saveConfig", () => {
+        const saveConfig = {
+            enabled: true,
+            heading: "Save a draft before leaving?",
+            description:
+                "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost.",
+            actionButtonText: "Save Draft",
+            tertiaryButtonText: "Continue Editing"
+        };
+
+        it("overrides the default save content when enabled and blocked", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, saveConfig }));
+
+            expect(result.current.showBlockerModal).toBe(true);
+            expect(result.current.blockerModalProps.heading).toBe(saveConfig.heading);
+            expect(result.current.blockerModalProps.description).toBe(saveConfig.description);
+            expect(result.current.blockerModalProps.actionButtonText).toBe(saveConfig.actionButtonText);
+            expect(result.current.blockerModalProps.tertiaryButtonText).toBe(saveConfig.tertiaryButtonText);
+            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Leave without saving");
+        });
+
+        it("keeps the default save content when saveConfig.enabled is false", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() =>
+                useNavigationBlocker({ ...defaultProps, saveConfig: { ...saveConfig, enabled: false } })
+            );
+
+            expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving?");
+            expect(result.current.blockerModalProps.actionButtonText).toBe("Save");
+            expect(result.current.blockerModalProps.tertiaryButtonText).toBeUndefined();
+        });
+
+        it("still saves and proceeds on confirm, same as the default path", async () => {
+            blockerState = "blocked";
+            mockProceed.mockResolvedValue(undefined);
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, saveConfig }));
+
+            await act(async () => {
+                await result.current.blockerModalProps.handleConfirm();
+            });
+
+            expect(defaultProps.saveChanges).toHaveBeenCalled();
+            expect(defaultProps.onExit).toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
+
+        it("does not render a tertiary button when no caller enables saveConfig or exitConfig", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker(defaultProps));
+
+            expect(result.current.blockerModalProps.tertiaryButtonText).toBeUndefined();
+        });
+    });
 });

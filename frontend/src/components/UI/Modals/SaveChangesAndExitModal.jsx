@@ -10,6 +10,10 @@ import LogItem from "../LogItem";
  * @param {Function} [props.setShowModal=() => {}] - A function to set the visibility of the modal.
  * @param {string} props.actionButtonText - The text to display on the primary action button.
  * @param {string} [props.secondaryButtonText="Cancel"] - The text to display on the secondary action button.
+ * @param {string} [props.tertiaryButtonText] - When provided, renders a third button (styled like the
+ *   secondary button) that cancels out of the modal the same way Escape does -- via `closeModal` --
+ *   rather than confirming or discarding. Omitted entirely when not provided, so existing two-button
+ *   callers are unaffected.
  * @param {Function} [props.handleConfirm=() => {}] - A function to handle the primary action button click.
  * @param {Function} [props.handleSecondary=() => {}] - A function to handle the secondary action button click.
  * @param {Function} [props.closeModal=() => {}] - A function that closes the Save Changes & Exit modal.
@@ -21,6 +25,7 @@ export const SaveChangesAndExitModal = ({
     description = "",
     setShowModal = () => {},
     secondaryButtonText = "Cancel",
+    tertiaryButtonText,
     handleConfirm = () => {},
     handleSecondary = () => {
         setShowModal(false);
@@ -148,6 +153,21 @@ export const SaveChangesAndExitModal = ({
                                             {secondaryButtonText}
                                         </button>
                                     </li>
+                                    {tertiaryButtonText && (
+                                        <li className="usa-button-group__item">
+                                            <button
+                                                type="button"
+                                                data-cy="tertiary-action"
+                                                className="usa-button usa-button--unstyled padding-105 text-center"
+                                                onClick={() => {
+                                                    closeModal();
+                                                    setShowModal(false);
+                                                }}
+                                            >
+                                                {tertiaryButtonText}
+                                            </button>
+                                        </li>
+                                    )}
                                 </ul>
                             </div>
                         </div>

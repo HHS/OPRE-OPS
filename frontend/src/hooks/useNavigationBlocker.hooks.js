@@ -32,6 +32,18 @@ import { proceedIfBlocked } from "./proceedIfBlocked";
  * @param {string} [options.exitConfig.actionButtonText]
  * @param {string} [options.exitConfig.secondaryButtonText]
  * @param {() => void|Promise<void>} [options.exitConfig.onConfirm]
+ * @param {Object|null} [options.saveConfig=null] - When `enabled` is true at block time, overrides
+ *   the default Save-changes heading/description/actionButtonText and adds a third
+ *   `tertiaryButtonText` button (styled like the secondary button) that cancels out of the modal
+ *   instead of saving or discarding. Used by the agreement creation wizard (OPS-1081) once a title
+ *   has been entered, so leaving still offers to save, but with wording specific to a brand-new,
+ *   never-yet-saved agreement rather than the generic "Save changes" copy every other caller
+ *   (CAN Funding, Project Detail, editing an existing agreement) keeps using.
+ * @param {boolean} [options.saveConfig.enabled]
+ * @param {string} [options.saveConfig.heading]
+ * @param {string} [options.saveConfig.description]
+ * @param {string} [options.saveConfig.actionButtonText]
+ * @param {string} [options.saveConfig.tertiaryButtonText]
  */
 export default function useNavigationBlocker({
     hasChanged,
@@ -40,7 +52,8 @@ export default function useNavigationBlocker({
     onSaveError,
     requiresApproval = false,
     requiresCorModification = false,
-    exitConfig = null
+    exitConfig = null,
+    saveConfig = null
 }) {
     const [showBlockerModal, setShowBlockerModal] = React.useState(false);
     const [blockerModalProps, setBlockerModalProps] = React.useState({});
@@ -87,6 +100,11 @@ export default function useNavigationBlocker({
     React.useEffect(() => {
         exitConfigRef.current = exitConfig;
     }, [exitConfig]);
+
+    const saveConfigRef = React.useRef(saveConfig);
+    React.useEffect(() => {
+        saveConfigRef.current = saveConfig;
+    }, [saveConfig]);
 
     const blockerRef = React.useRef(blocker);
     React.useEffect(() => {
@@ -152,8 +170,9 @@ export default function useNavigationBlocker({
                 return;
             }
 
+            const activeSaveConfig = saveConfigRef.current;
             const approvalVariant = requiresApproval;
-            const heading = SAVE_CHANGES_BEFORE_LEAVING_HEADING;
+            let heading = SAVE_CHANGES_BEFORE_LEAVING_HEADING;
             let description = UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE;
             if (approvalVariant) {
                 description =
@@ -161,7 +180,17 @@ export default function useNavigationBlocker({
             } else if (requiresCorModification) {
                 description = `You have unsaved changes. ${CONTRACT_MODIFICATION_NOTICE_HEADING} If you leave without saving, these changes will be lost.`;
             }
-            const actionButtonText = approvalVariant ? "Save & send to approval" : "Save";
+            let actionButtonText = approvalVariant ? "Save & send to approval" : "Save";
+            let tertiaryButtonText;
+            // activeSaveConfig is only ever enabled in create mode, where neither approval nor a
+            // contract modification is possible for a not-yet-saved agreement -- so overriding
+            // unconditionally here never clobbers the variants above.
+            if (activeSaveConfig?.enabled) {
+                heading = activeSaveConfig.heading ?? heading;
+                description = activeSaveConfig.description ?? description;
+                actionButtonText = activeSaveConfig.actionButtonText ?? actionButtonText;
+                tertiaryButtonText = activeSaveConfig.tertiaryButtonText;
+            }
 
             setShowBlockerModal(true);
             setBlockerModalProps({
@@ -169,6 +198,7 @@ export default function useNavigationBlocker({
                 description,
                 actionButtonText,
                 secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+                tertiaryButtonText,
                 handleConfirm: async () => {
                     try {
                         await saveChangesRef.current(nextLocationRef.current);
@@ -195,9 +225,12 @@ export default function useNavigationBlocker({
             });
         }
         // blockerLocationKey stands in for blocker.location (read above via the closed-over
-        // `blocker`) on purpose — see the comment where it's computed.
+        // `blocker`) on purpose — see the comment where it's computed. saveConfig?.enabled stands
+        // in for the whole saveConfig object for the same reason exitConfig isn't a dep: the rest
+        // of saveConfig is read from saveConfigRef, not the closed-over variable, so it's current
+        // without needing to be a dependency.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [blocker.state, blockerLocationKey, requiresApproval, requiresCorModification]);
+    }, [blocker.state, blockerLocationKey, requiresApproval, requiresCorModification, saveConfig?.enabled]);
 
     return { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBypassingRef };
 }

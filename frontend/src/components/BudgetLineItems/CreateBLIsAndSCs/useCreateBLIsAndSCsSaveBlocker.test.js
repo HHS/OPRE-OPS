@@ -12,13 +12,18 @@ beforeEach(() => {
     setAlertMock.mockClear();
 });
 
-const getBlockerModalProps = ({ requiresFinancialApproval = false, requiresContractModification = false } = {}) => {
+const getBlockerModalProps = ({
+    isCreateMode = false,
+    requiresFinancialApproval = false,
+    requiresContractModification = false
+} = {}) => {
     const setSaveModalProps = vi.fn();
     const setShowSaveChangesModal = vi.fn();
     renderHook(() =>
         useCreateBLIsAndSCsSaveBlocker({
             blocker: { state: "blocked", location: { pathname: "/agreements/1" }, reset: vi.fn() },
             handleSave: vi.fn(),
+            isCreateMode,
             requiresFinancialApproval,
             requiresContractModification,
             navigate: vi.fn(),
@@ -56,6 +61,25 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
         expect(modalProps.description).toMatch(/require a contract modification/);
         expect(modalProps.description).not.toMatch(/approval/);
         expect(modalProps.actionButtonText).toBe("Save Changes");
+    });
+
+    // OPS-1081: step 3 of the new-agreement creation wizard gets its own "Save a draft" wording
+    // and a Continue Editing tertiary button, regardless of requiresFinancialApproval/
+    // requiresContractModification -- neither is reachable before an agreement has ever been
+    // saved, so isCreateMode always wins when it's true.
+    it("uses the save-a-draft copy and a Continue Editing tertiary button in create mode", () => {
+        const modalProps = getBlockerModalProps({ isCreateMode: true });
+        expect(modalProps.heading).toBe("Save a draft before leaving?");
+        expect(modalProps.description).toBe(
+            "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost."
+        );
+        expect(modalProps.actionButtonText).toBe("Save Draft");
+        expect(modalProps.tertiaryButtonText).toBe("Continue Editing");
+    });
+
+    it("does not render a tertiary button outside create mode", () => {
+        const modalProps = getBlockerModalProps();
+        expect(modalProps.tertiaryButtonText).toBeUndefined();
     });
 
     // OPS-1081 regression: useBlocker returns a new object reference on every render regardless

@@ -1617,6 +1617,38 @@ describe("useAgreementEditForm - OPS-1081 exit vs save on browser Back (create m
         );
     });
 
+    // OPS-1081: once a title exists, the create wizard's save-before-leaving modal gets its own
+    // "Save a draft" wording (and a Continue Editing tertiary button) instead of the generic
+    // "Save changes" copy every other useNavigationBlocker caller (CAN Funding, Project Detail,
+    // editing an existing agreement) keeps using.
+    it("enables saveConfig with the draft-specific copy in create mode", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        hasStateChangedMock.mockReturnValue(true);
+        useEditAgreementMock.mockReturnValue(makeEditState({ name: "My New Agreement" }));
+
+        renderUseAgreementEditForm();
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.saveConfig.enabled).toBe(true);
+        expect(lastCall.saveConfig.heading).toBe("Save a draft before leaving?");
+        expect(lastCall.saveConfig.description).toBe(
+            "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost."
+        );
+        expect(lastCall.saveConfig.actionButtonText).toBe("Save Draft");
+        expect(lastCall.saveConfig.tertiaryButtonText).toBe("Continue Editing");
+    });
+
+    it("disables saveConfig outside create mode", () => {
+        useLocationMock.mockReturnValue({ pathname: "/agreements/1/edit" });
+        hasStateChangedMock.mockReturnValue(true);
+        useEditAgreementMock.mockReturnValue(makeEditState({ id: 1, name: "Existing Agreement" }));
+
+        renderUseAgreementEditForm({ isEditMode: true });
+
+        const lastCall = navigationBlockerOptionsMock.mock.calls.at(-1)[0];
+        expect(lastCall.saveConfig.enabled).toBe(false);
+    });
+
     // OPS-1081: saveAgreement only PATCHes an existing agreement — for a brand-new agreement
     // (no id yet, e.g. never explicitly Save-Drafted) it's a no-op, so confirming "Save" on the
     // browser-Back "Save changes before leaving?" prompt used to silently do nothing at all.

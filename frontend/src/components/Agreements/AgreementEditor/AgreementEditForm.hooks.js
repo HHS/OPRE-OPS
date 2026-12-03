@@ -20,8 +20,11 @@ import {
     createNewAgreementDraft,
     EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
     EXIT_CREATING_AGREEMENT_HEADING,
+    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
     formatTeamMember,
-    isCorChangeTrackedAsContractModification
+    isCorChangeTrackedAsContractModification,
+    SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+    SAVE_DRAFT_BUTTON_TEXT
 } from "../../../helpers/agreement.helpers.js";
 import { scrollToCenter } from "../../../helpers/scrollToCenter.helper";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
@@ -676,6 +679,17 @@ const useAgreementEditForm = (
             heading: exitHeading ?? EXIT_CREATING_AGREEMENT_HEADING,
             actionButtonText: EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
             onConfirm: cancelAgreementCreation
+        },
+        // OPS-1081: once a title is entered, browser-back offers to save a draft of the brand-new
+        // agreement rather than framing it as "changes" -- isCreateMode is never true alongside
+        // requiresApproval/requiresCorModification (neither applies to a not-yet-saved agreement),
+        // so this never collides with those variants in useNavigationBlocker's default branch.
+        saveConfig: {
+            enabled: isCreateMode,
+            heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+            description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+            actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
+            tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
         }
     });
 

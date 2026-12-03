@@ -157,4 +157,54 @@ describe("SaveChangesAndExitModal", () => {
 
         expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
+
+    it("does not render a third button when tertiaryButtonText is not provided", () => {
+        render(
+            <SaveChangesAndExitModal
+                heading="Save Changes?"
+                actionButtonText="Save"
+                setShowModal={mockSetShowModal}
+            />
+        );
+
+        expect(screen.getAllByRole("button")).toHaveLength(2);
+    });
+
+    it("renders a third button with the same styling as the secondary button when tertiaryButtonText is provided", () => {
+        render(
+            <SaveChangesAndExitModal
+                heading="Save Changes?"
+                actionButtonText="Save"
+                secondaryButtonText="Leave without saving"
+                tertiaryButtonText="Continue Editing"
+                setShowModal={mockSetShowModal}
+            />
+        );
+
+        const secondaryButton = screen.getByText("Leave without saving");
+        const tertiaryButton = screen.getByText("Continue Editing");
+        expect(tertiaryButton).toBeInTheDocument();
+        expect(tertiaryButton.className).toBe(secondaryButton.className);
+    });
+
+    it("calls closeModal and setShowModal, but not handleConfirm/handleSecondary, when the tertiary button is clicked", () => {
+        render(
+            <SaveChangesAndExitModal
+                heading="Save Changes?"
+                actionButtonText="Save"
+                tertiaryButtonText="Continue Editing"
+                setShowModal={mockSetShowModal}
+                handleConfirm={mockHandleConfirm}
+                handleSecondary={mockHandleSecondary}
+                closeModal={mockCloseModal}
+            />
+        );
+
+        fireEvent.click(screen.getByText("Continue Editing"));
+
+        expect(mockCloseModal).toHaveBeenCalled();
+        expect(mockSetShowModal).toHaveBeenCalledWith(false);
+        expect(mockHandleConfirm).not.toHaveBeenCalled();
+        expect(mockHandleSecondary).not.toHaveBeenCalled();
+    });
 });

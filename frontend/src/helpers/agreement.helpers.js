@@ -557,6 +557,14 @@ export const CONTINUE_EDITING_BUTTON_TEXT = "Continue Editing";
 export const SAVE_CHANGES_BEFORE_LEAVING_HEADING = "Save changes before leaving?";
 export const UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE =
     "You have unsaved changes. If you leave without saving, these changes will be lost.";
+// OPS-1081: the new-agreement creation wizard's own wording for its save-before-leaving modal
+// (steps 1-3, title already entered) -- distinct from the shared SAVE_CHANGES_BEFORE_LEAVING_HEADING/
+// UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE above, which stay unchanged for every other caller (CAN
+// Funding, Project Detail, editing an existing agreement's budget lines).
+export const SAVE_DRAFT_BEFORE_LEAVING_HEADING = "Save a draft before leaving?";
+export const EXIT_CREATING_AGREEMENT_SAVE_MESSAGE =
+    "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost.";
+export const SAVE_DRAFT_BUTTON_TEXT = "Save Draft";
 export const LEAVE_WITHOUT_SAVING_BUTTON_TEXT = "Leave without saving";
 
 /**
