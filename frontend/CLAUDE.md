@@ -181,10 +181,9 @@ setAlert({
 });
 ```
 
-- In a composed fragment (e.g. `changeMsg`), escape the individual user values where the fragment is built, never the finished fragment (its `<br>` and bullets must survive); the consumer interpolates it as-is. Do this only when the fragment feeds an alert alone. A builder that also feeds React text (e.g. `getChangeRequestsFromBudgetLines` feeds tooltips) must stay unescaped at the source, so escape in an alert-only wrapper instead.
-- Do not escape static text or numeric ids.
-- System-built labels and numeric ids (e.g. `BL 12`, `Base Period 1`) and admin reference data (e.g. procurement shop names) need no escaping.
-- `heading` and `SimpleAlert`/`SlimAlert` render text, so they need no escaping.
+- In a composed fragment (e.g. `changeMsg`), escape the individual user values where the fragment is built, never the finished fragment (its `<br>` and bullets must survive); the consumer interpolates it as-is. Do this only when the fragment feeds an alert alone. A builder that also feeds React text (e.g. `getChangeRequestsFromBudgetLines` feeds the agreement page's changes-in-review banner) must stay unescaped at the source, so escape in an alert-only wrapper instead.
+- Static text, system-built labels and numeric ids (e.g. `BL 12`, `Base Period 1`) and admin reference data (e.g. procurement shop names) need no escaping.
+- `heading` renders as text, and `SimpleAlert`/`SlimAlert` render text or Markdown (never raw HTML), so none of them need escaping.
 
 ## Numeric Display Conventions
 
