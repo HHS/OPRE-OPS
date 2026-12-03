@@ -1696,6 +1696,31 @@ describe("opsAPI - reviewing a contract modification refreshes the Services Comp
     });
 });
 
+describe("opsAPI - saving an edit-bundle refreshes the grant numbers list (OPS-6588)", () => {
+    afterEach(() => server.resetHandlers());
+
+    it("refetches the grant numbers list, so a newly added grant number isn't stale", async () => {
+        let listRequests = 0;
+        server.use(
+            http.get("*/api/v1/grant-numbers/", () => {
+                listRequests += 1;
+                return HttpResponse.json(listRequests === 1 ? [] : [{ id: 1, number: "GRANT-1" }]);
+            }),
+            http.patch("*/api/v1/agreements/7/edit-bundle", () => HttpResponse.json({ id: 7 }))
+        );
+        const { store } = setupApiStore(opsApi);
+        const subscription = store.dispatch(opsApi.endpoints.getGrantNumbersList.initiate(7));
+        await subscription;
+
+        await store.dispatch(opsApi.endpoints.updateAgreementEditBundle.initiate({ id: 7, data: {} }));
+        await vi.waitFor(() => expect(listRequests).toBe(2));
+
+        const refreshed = opsApi.endpoints.getGrantNumbersList.select(7)(store.getState());
+        expect(refreshed.data).toEqual([{ id: 1, number: "GRANT-1" }]);
+        subscription.unsubscribe();
+    });
+});
+
 describe("opsAPI - submitting a contract modification refreshes the agreement (OPS-3268)", () => {
     afterEach(() => server.resetHandlers());
 

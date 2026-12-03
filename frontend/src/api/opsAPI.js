@@ -279,7 +279,8 @@ export const opsApi = createApi({
                 "BudgetLineItems",
                 "AgreementHistory",
                 "ServicesComponents",
-                "ChangeRequests"
+                "ChangeRequests",
+                "GrantNumbers"
             ]
         }),
         deleteAgreement: builder.mutation({
