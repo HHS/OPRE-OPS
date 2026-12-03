@@ -1,7 +1,7 @@
 import cryptoRandomString from "crypto-random-string";
 import { cleanAgreementForApi, cleanBudgetLineItemsForApi, formatTeamMember } from "../../../helpers/agreement.helpers";
 import { BLI_STATUS, budgetLinesTotal, getNetAmount } from "../../../helpers/budgetLines.helpers";
-import { formatDateForApi, renderField } from "../../../helpers/utils";
+import { escapeHtml, formatDateForApi, renderField } from "../../../helpers/utils";
 
 /**
  * Strip UI-only fields from a services component or grant number before sending it to the API.
@@ -380,7 +380,7 @@ export const buildSaveSuccessAlert = ({
     return {
         type: "success",
         heading: "Agreement Updated",
-        message: `The agreement ${selectedAgreement?.display_name} has been successfully updated.`,
+        message: `The agreement ${escapeHtml(selectedAgreement?.display_name)} has been successfully updated.`,
         redirectUrl
     };
 };

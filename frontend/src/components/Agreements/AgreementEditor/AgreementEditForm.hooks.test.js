@@ -1526,3 +1526,52 @@ describe("useAgreementEditForm reports unsaved changes to its parent", () => {
         expect(setHasAgreementChanged).not.toHaveBeenCalledWith(true);
     });
 });
+
+describe("useAgreementEditForm - agreement name in success alerts", () => {
+    const NAME = "Study <b>pilot</b> & Co";
+    const ESCAPED_NAME = "Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co";
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useLocationMock.mockReturnValue({ pathname: "/agreements/create" });
+        useSelectorMock.mockReturnValue(false);
+        hasStateChangedMock.mockReturnValue(true);
+        useEditAgreementDispatchMock.mockReturnValue(vi.fn());
+        useSetStateMock.mockReturnValue(vi.fn());
+        useUpdateAgreementMock.mockReturnValue(vi.fn());
+        addAgreementMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 1 }) });
+        updateAgreementMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+        unwrapMock.mockResolvedValue({ count: 0, agreements: [] });
+        triggerGetAgreementsMock.mockReturnValue({ unwrap: unwrapMock });
+    });
+
+    it("escapes the agreement name in the updated alert", async () => {
+        useEditAgreementMock.mockReturnValue(
+            makeEditState({ id: 123, name: NAME, agreement_type: "CONTRACT", team_members: [{ id: 1 }] })
+        );
+        const { result } = renderUseAgreementEditForm();
+
+        await act(async () => {
+            await result.current.handleDraft();
+        });
+
+        expect(setAlertMock).toHaveBeenCalledWith(
+            expect.objectContaining({ message: `The agreement ${ESCAPED_NAME} has been successfully updated.` })
+        );
+    });
+
+    it("escapes the agreement name in the created alert", async () => {
+        useEditAgreementMock.mockReturnValue(
+            makeEditState({ name: NAME, agreement_type: "CONTRACT", team_members: [{ id: 1 }] })
+        );
+        const { result } = renderUseAgreementEditForm();
+
+        await act(async () => {
+            await result.current.handleDraft();
+        });
+
+        expect(setAlertMock).toHaveBeenCalledWith(
+            expect.objectContaining({ message: `The agreement ${ESCAPED_NAME} has been successfully created.` })
+        );
+    });
+});

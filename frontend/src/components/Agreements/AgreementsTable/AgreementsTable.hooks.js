@@ -1,6 +1,7 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { useDeleteAgreementMutation } from "../../../api/opsAPI";
+import { escapeHtml } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 
 export const useHandleEditAgreement = () => {
@@ -41,7 +42,7 @@ export const useHandleDeleteAgreement = () => {
                         setAlert({
                             type: "success",
                             heading: "Agreement Deleted",
-                            message: `The agreement ${agreementName} has been successfully deleted.`
+                            message: `The agreement ${escapeHtml(agreementName)} has been successfully deleted.`
                         });
                     })
                     .catch((rejected) => {

@@ -93,7 +93,8 @@ vi.mock("../../../helpers/scrollToTop.helper", () => ({
     scrollToTop: vi.fn()
 }));
 
-vi.mock("../../../helpers/utils", () => ({
+vi.mock("../../../helpers/utils", async (importOriginal) => ({
+    escapeHtml: (await importOriginal()).escapeHtml,
     extractBackendErrorMessage: vi.fn((error) =>
         Object.values(error?.data?.errors ?? {})
             .flat()

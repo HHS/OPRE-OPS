@@ -149,6 +149,30 @@ describe("buildSaveSuccessAlert", () => {
         expect(alert.heading).toBe("Changes Sent to Approval");
         expect(alert.message).toContain("BL 501 Deletion");
     });
+
+    it("escapes the agreement name in the updated alert", () => {
+        const alert = buildSaveSuccessAlert({
+            ...baseArgs,
+            selectedAgreement: { id: 1, display_name: "Study <b>pilot</b> & Co" },
+            canEditDirectly: true,
+            isSuperUser: false,
+            isThereAnyBLIsFinancialSnapshotChanged: false
+        });
+        expect(alert.message).toBe(
+            "The agreement Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co has been successfully updated."
+        );
+    });
+
+    it('does not print "undefined" when the agreement has no display name', () => {
+        const alert = buildSaveSuccessAlert({
+            ...baseArgs,
+            selectedAgreement: { id: 1 },
+            canEditDirectly: true,
+            isSuperUser: false,
+            isThereAnyBLIsFinancialSnapshotChanged: false
+        });
+        expect(alert.message).not.toContain("undefined");
+    });
 });
 
 describe("services component additions tracked for modification (OPS-6440/OPS-3072/OPS-3268)", () => {
