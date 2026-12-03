@@ -178,13 +178,13 @@ export const ApproveModApproval = () => {
             >
                 <p>Notes can be shared between the Submitter and Reviewer, if needed.</p>
 
-                {/* Figma: H3 text style (22px bold), 12px semibold note text, 32px/32px/48px gaps. */}
                 {request.requestor_notes && (
                     <section className="margin-top-4">
                         <h3 className="font-sans-lg text-bold margin-0">Submitter&apos;s Notes</h3>
                         <p
                             className="font-12px text-semibold margin-top-4 margin-bottom-0"
-                            style={{ whiteSpace: "pre-wrap", maxWidth: "25rem" }}
+                            // overflowWrap: a pasted URL or other long unbroken string still wraps (WCAG 1.4.10).
+                            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxWidth: "25rem" }}
                         >
                             {request.requestor_notes}
                         </p>

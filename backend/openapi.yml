@@ -998,13 +998,16 @@ paths:
       operationId: reviewContractModificationRequest
       summary: Approve or decline a contract modification
       description: |
-        Division Director review. Approval creates an agreement modification (type
-        MODIFIED_LOE when any Modified LOE edit is included, ADMIN when only Admin Changes
-        such as a COR change are, AS_IS when there are no edits), attaches the request's
-        edits to it, and changes the selected budget lines to Executing. A decline leaves
-        Modified LOE edits pending and undoes a COR change: the COR goes back to the COR on the
-        contract, a cleared Alternate COR is restored, and the COR card is removed. The submitter
-        is notified either way.
+        Division Director review. Approval creates an agreement modification, typed the same
+        way as `modification_type` on the pending-review list: de-obligation edits are ignored
+        (only Admin Changes such as a COR change -> ADMIN; none -> AS_IS; otherwise
+        MODIFIED_LOE), except that a request whose only edits are de-obligations and that
+        executes no budget lines -> DE_OBLIGATION. Approval attaches the request's edits to
+        the modification, changes the selected budget lines to Executing, and applies each
+        approved de-obligation by reducing its budget line's amount (the line stays Obligated).
+        A decline leaves Modified LOE and de-obligation edits pending and undoes a COR change:
+        the COR goes back to the COR on the contract, a cleared Alternate COR is restored, and
+        the COR card is removed. The submitter is notified either way.
       parameters:
         - in: path
           name: id
@@ -7732,7 +7735,8 @@ components:
           description: >-
             DE_OBLIGATION edits only: the budget line's true lifetime original obligated amount
             (OPS-6489) -- unlike old_value, this stays correct across a second or later
-            de-obligation of the same line. Null for other modification types.
+            de-obligation of the same line. Null for other modification types, and on a line's
+            first de-obligation (use old_value then).
           example: 600000.0
         budget_line_total_de_obligated_to_date:
           type: number
