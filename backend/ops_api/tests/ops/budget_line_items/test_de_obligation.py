@@ -379,13 +379,16 @@ def test_sub_cent_amount_rejected(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+# 1e26 is past Decimal's 28-digit precision once quantized to cents, so it must hit the range
+# check before the sub-cent check.
+@pytest.mark.parametrize("requested_amount", [500000.01, 1e26])
 def test_amount_exceeding_remaining_rejected(
-    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+    requested_amount, modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="H")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=500000.00)
     try:
-        response = _submit_de_obligation(basic_user_auth_client, bli.id, 500000.01)
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, requested_amount)
         assert response.status_code == 400, response.json
         assert "requested_de_obligation_amount" in response.json["errors"]
     finally:
@@ -703,7 +706,7 @@ def test_approving_a_sub_cent_edit_keeps_the_can_funded_amount_exact(
                 ContractModificationEdit.modification_type == ModificationEditType.DE_OBLIGATION,
             )
         ).one()
-        edit.new_value = 0.005
+        edit.new_value = 12.345
         loaded_db.commit()
 
         response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
@@ -711,8 +714,11 @@ def test_approving_a_sub_cent_edit_keeps_the_can_funded_amount_exact(
 
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert bli.amount + bli.total_de_obligated_amount == Decimal("500000.00")
+        assert bli.amount == Decimal("499987.66")
+        assert bli.total_de_obligated_amount == Decimal("12.34")
         assert bli.can_funding_amount == Decimal("500000.00")
+        # The edit (which history reads) records what was actually applied, not the raw value.
+        assert loaded_db.get(ContractModificationEdit, edit.id).new_value == 12.34
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 

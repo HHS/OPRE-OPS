@@ -304,6 +304,9 @@ class ContractModificationRequestService:
             # One cent-rounded delta for both columns: each rounds to cents on save, so applying a
             # raw sub-cent value to each would change amount + total, which is the CAN's funding.
             delta = Decimal(str(edit.new_value)).quantize(Decimal("0.01"))
+            if Decimal(str(edit.new_value)) != delta:
+                # Keep the edit, and the history built from it, in step with what was applied.
+                edit.new_value = float(delta)
             bli.total_de_obligated_amount = (bli.total_de_obligated_amount or Decimal("0")) + delta
             bli.amount = (bli.amount or Decimal("0")) - delta
             bli.requested_de_obligation_amount = None
