@@ -12,7 +12,8 @@ import { getAwardModificationSections } from "../../../helpers/awardModification
 /**
  * Award & Modification History tab for Contract and AA agreements. Renders one
  * accordion per completed procurement action (initial award + each completed
- * modification), each showing a fixed grid of award/mod fields.
+ * modification), newest first, each showing a fixed grid of award/mod fields.
+ * A lone entry starts expanded; otherwise all start collapsed.
  *
  * @component
  * @param {AgreementAwardModificationsProps} props
@@ -65,7 +66,9 @@ const AgreementAwardModifications = ({ agreement }) => {
         );
     }
 
-    const awardHistory = records ?? [];
+    // API order is oldest-first and StartModification.hooks.js reads the original award as [0] from the same
+    // cached query, so reverse a copy.
+    const awardHistory = [...(records ?? [])].reverse();
 
     return (
         <>
@@ -88,7 +91,7 @@ const AgreementAwardModifications = ({ agreement }) => {
                             key={`${record.fiscal_year_label}-${index}`}
                             heading={record.fiscal_year_label}
                             level={3}
-                            isClosed={true}
+                            isClosed={awardHistory.length > 1}
                             dataCy={`award-mod-accordion-${index}`}
                         >
                             <div

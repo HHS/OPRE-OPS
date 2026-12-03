@@ -1084,6 +1084,13 @@ class BudgetLineItemService:
                     )
                 }
             )
+        # amount and total_de_obligated_amount each round to cents on save, so a sub-cent request
+        # would round differently on each side at approval and shift the CAN's funded total.
+        # After the range check, so quantize never sees a value too large for Decimal's precision.
+        if requested_amount and requested_amount != requested_amount.quantize(Decimal("0.01")):
+            raise ValidationError(
+                {"requested_de_obligation_amount": "The de-obligated amount can't include fractions of a cent."}
+            )
 
         edit_service = ContractModificationEditService(self.db_session)
         # Checked last among validations, like ContractModificationRequestService.submit(): the

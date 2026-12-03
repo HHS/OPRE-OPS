@@ -79,10 +79,12 @@ class ContractModificationEdit(BaseModel):
     services_component_display_name: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
     # A DE_OBLIGATION row's budget line's original_obligated_amount/total_de_obligated_to_date
-    # (OPS-6489), snapshotted when the de-obligation is recorded -- same reasoning as
+    # (OPS-6489), snapshotted when the de-obligation is recorded and re-taken when it's approved,
+    # just before the line is reduced -- same reasoning as
     # services_component_display_name above: these stay viewable on the modification record even
-    # if the budget line is later deleted, instead of going stale on a live re-lookup. Null for
-    # other rows, and for a DE_OBLIGATION row whose line had never been de-obligated before.
+    # if the budget line is later deleted, instead of going stale on a live re-lookup. Both are
+    # null for other rows. On a DE_OBLIGATION row whose line had never been de-obligated before,
+    # the original is null and the total to date is 0.
     budget_line_original_obligated_amount: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
     budget_line_total_de_obligated_to_date: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
 

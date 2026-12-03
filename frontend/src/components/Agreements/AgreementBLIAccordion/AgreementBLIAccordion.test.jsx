@@ -6,6 +6,7 @@ import {
     agreementWithDraftBudgetLines,
     agreementWithPlannedBudgetLineChanges
 } from "../../../tests/data";
+import { CHANGE_REQUEST_SLUG_TYPES } from "../../ChangeRequests/ChangeRequests.constants";
 import AgreementBLIAccordion from "./AgreementBLIAccordion";
 import { cloneDeep } from "lodash";
 
@@ -159,4 +160,43 @@ describe("AgreementBLIAccordion", () => {
         expect(screen.getByText("$1,256,250.00")).toBeInTheDocument();
         expect(screen.queryByText("FY 2025")).not.toBeInTheDocument();
     });
+
+    it.each([
+        ["a budget or status change", undefined],
+        ["a procurement shop change", CHANGE_REQUEST_SLUG_TYPES.PROCUREMENT_SHOP]
+    ])(
+        "on the Approve Agreement page for %s, the Agreement Total nets a pending de-obligation like the FY card",
+        (_label, changeRequestType) => {
+            const deObligatedLine = {
+                id: 1,
+                status: BLI_STATUS.OBLIGATED,
+                amount: 500000,
+                requested_de_obligation_amount: 100000,
+                date_needed: "2045-01-15",
+                fees: 0
+            };
+            render(
+                <AgreementBLIAccordion
+                    {...defaultProps}
+                    agreement={{
+                        ...agreementWithDraftBudgetLines,
+                        procurement_shop: { abbr: "PSC", fee_percentage: 0 },
+                        budget_line_items: [deObligatedLine]
+                    }}
+                    budgetLineItems={[deObligatedLine]}
+                    action=""
+                    isApprovePage={true}
+                    changeRequestType={changeRequestType}
+                    oldAwardingEntity={{ abbr: "PSC", fee_percentage: 0 }}
+                    newAwardingEntity={{ abbr: "PSC", fee_percentage: 0 }}
+                >
+                    <div>Test Children</div>
+                </AgreementBLIAccordion>
+            );
+
+            // The Agreement Total card's subtotal and the FY 2045 bar both show $400,000, not $500,000.
+            expect(screen.getAllByText("$400,000.00")).toHaveLength(2);
+            expect(screen.queryByText("$500,000.00")).not.toBeInTheDocument();
+        }
+    );
 });

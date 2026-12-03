@@ -549,6 +549,24 @@ describe("BLIRow", () => {
             expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$100,000\.00/);
         });
 
+        it("shows the true lifetime original, not the already-reduced amount, on a second pending de-obligation", async () => {
+            renderComponent([], true, {
+                status: "OBLIGATED",
+                amount: 400_000,
+                fees: 0,
+                requested_de_obligation_amount: 50_000,
+                net_amount: 350_000,
+                original_obligated_amount: 500_000,
+                total_de_obligated_to_date: 100_000
+            });
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            const expanded = screen.getByTestId("expanded-data");
+            expect(expanded).toHaveTextContent(/Original Obligated Amount\s*\$500,000\.00/);
+            expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$50,000\.00/);
+        });
+
         // Regression: the API's net_amount goes stale once the editor changes amount locally.
         it("shows a locally edited amount, not the API's stale net_amount", () => {
             renderComponent([], true, { status: "PLANNED", amount: 999_999, fees: 0, net_amount: 1_000_000 });
@@ -569,8 +587,9 @@ describe("BLIRow", () => {
         });
 
         // OPS-6489: the line's details stay viewable after approval, once there's no longer a
-        // pending request to show the first ("DeObligationExpandedData") way.
-        it("shows the original obligated amount and total de-obligated to date once a de-obligation has been approved (OPS-6489)", async () => {
+        // pending request to show the first ("DeObligationExpandedData") way. Same fields as the
+        // pending row (Figma); Modification # and Date stay TBD until a formal mod exists.
+        it("shows the original/de-obligated amounts, with modification # and date TBD, once a de-obligation has been approved (OPS-6489)", async () => {
             renderComponent([], true, {
                 status: "OBLIGATED",
                 amount: 350_000,
@@ -583,19 +602,21 @@ describe("BLIRow", () => {
 
             const expanded = screen.getByTestId("expanded-data");
             expect(expanded).toHaveTextContent(/Original Obligated Amount\s*\$500,000\.00/);
-            expect(expanded).toHaveTextContent(/Total De-obligated to Date\s*\$150,000\.00/);
-            // Not the pending-request details -- there's no pending request here.
-            expect(within(expanded).queryByText("Modification #")).not.toBeInTheDocument();
+            expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$150,000\.00/);
+            expect(expanded).toHaveTextContent(/Modification #\s*TBD/);
+            expect(expanded).toHaveTextContent(/Modification Date\s*TBD/);
         });
 
-        it("omits the original obligated amount and total de-obligated to date when the line has never been de-obligated", async () => {
+        it("omits the original/de-obligated amounts, modification #, and modification date when the line has never been de-obligated", async () => {
             renderComponent([], true, { status: "OBLIGATED", original_obligated_amount: null });
 
             await userEvent.setup().click(screen.getByTestId("expand-row"));
 
             const expanded = screen.getByTestId("expanded-data");
             expect(within(expanded).queryByText("Original Obligated Amount")).not.toBeInTheDocument();
-            expect(within(expanded).queryByText("Total De-obligated to Date")).not.toBeInTheDocument();
+            expect(within(expanded).queryByText("De-obligated Amount")).not.toBeInTheDocument();
+            expect(within(expanded).queryByText("Modification #")).not.toBeInTheDocument();
+            expect(within(expanded).queryByText("Modification Date")).not.toBeInTheDocument();
         });
 
         it("shows the locked icons, not the pencil, while the line is in a modification in review", async () => {
@@ -629,6 +650,33 @@ describe("BLIRow", () => {
             await user.tab();
             expect(screen.getByRole("button", { name: "De-obligate funding" })).toHaveFocus();
             await user.keyboard("{Enter}");
+
+            expect(handleDeObligateBudgetLine).toHaveBeenCalledWith(1);
+        });
+
+        // The controls move to the second details row once a line has an approved de-obligation.
+        it("offers one de-obligate button in the details of a line that was already de-obligated", async () => {
+            const handleDeObligateBudgetLine = vi.fn();
+            renderComponent(
+                [],
+                true,
+                {
+                    status: "OBLIGATED",
+                    amount: 350_000,
+                    original_obligated_amount: 500_000,
+                    total_de_obligated_to_date: 150_000
+                },
+                false,
+                { tracksContractModifications: true, handleDeObligateBudgetLine }
+            );
+            const user = userEvent.setup();
+
+            await user.click(screen.getByTestId("expand-row"));
+            const buttons = within(screen.getByTestId("expanded-data")).getAllByRole("button", {
+                name: "De-obligate funding"
+            });
+            expect(buttons).toHaveLength(1);
+            await user.click(buttons[0]);
 
             expect(handleDeObligateBudgetLine).toHaveBeenCalledWith(1);
         });

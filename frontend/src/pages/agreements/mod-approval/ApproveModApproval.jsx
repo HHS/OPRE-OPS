@@ -31,6 +31,8 @@ export const ApproveModApproval = () => {
         isLoading,
         request,
         hasPermission,
+        awardRecord,
+        awardTotal,
         allBudgetLines,
         servicesComponents,
         groupedBudgetLinesByServicesComponent,
@@ -130,6 +132,9 @@ export const ApproveModApproval = () => {
                 convertCodeForDisplay={convertCodeForDisplay}
                 instructions="Please review the agreement details below."
                 changeRequestType=""
+                isAgreementAwarded={true}
+                awardRecord={awardRecord}
+                awardTotal={awardTotal}
             />
 
             {/* Budget Lines and Executing Total */}
@@ -174,19 +179,21 @@ export const ApproveModApproval = () => {
                 <p>Notes can be shared between the Submitter and Reviewer, if needed.</p>
 
                 {request.requestor_notes && (
-                    <section className="margin-top-5">
-                        <h2 className="font-sans-lg text-semibold">Submitter&apos;s Notes</h2>
+                    <section className="margin-top-4">
+                        <h3 className="font-sans-lg text-bold margin-0">Submitter&apos;s Notes</h3>
                         <p
-                            className="maxw-mobile-lg"
-                            style={{ whiteSpace: "pre-wrap" }}
+                            className="font-12px text-semibold margin-top-4 margin-bottom-0"
+                            // overflowWrap: a pasted URL or other long unbroken string still wraps (WCAG 1.4.10).
+                            style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxWidth: "25rem" }}
                         >
                             {request.requestor_notes}
                         </p>
                     </section>
                 )}
 
-                <section className={request.requestor_notes ? "margin-top-5" : "margin-top-3"}>
-                    <h2 className="font-sans-lg text-semibold margin-bottom-0">Reviewer&apos;s Notes</h2>
+                <section className={request.requestor_notes ? "margin-top-6" : "margin-top-4"}>
+                    {/* margin-bottom-1 + the text area's own 24px top margin = Figma's 32px. */}
+                    <h3 className="font-sans-lg text-bold margin-top-0 margin-bottom-1">Reviewer&apos;s Notes</h3>
                     <TextArea
                         name="reviewer-notes"
                         label="Notes (optional)"
@@ -242,6 +249,7 @@ export const ApproveModApproval = () => {
                     heading={modalProps.heading}
                     setShowModal={setShowModal}
                     actionButtonText={modalProps.actionButtonText}
+                    secondaryButtonText={modalProps.secondaryButtonText}
                     handleConfirm={modalProps.handleConfirm}
                 />
             )}

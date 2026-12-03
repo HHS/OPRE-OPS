@@ -15,8 +15,9 @@ vi.mock("./use-alert.hooks", () => ({
     default: () => ({ setAlert: mockSetAlert })
 }));
 
+let mockAgreementName = "Agreement Name B";
 vi.mock("./lookup.hooks", () => ({
-    useGetAgreementName: () => "Agreement Name B"
+    useGetAgreementName: () => mockAgreementName
 }));
 
 const baseRequest = { id: 9, agreement_id: 42, budget_line_items: [] };
@@ -24,6 +25,23 @@ const baseRequest = { id: 9, agreement_id: 42, budget_line_items: [] };
 describe("useContractModificationReview", () => {
     afterEach(() => {
         vi.clearAllMocks();
+        mockAgreementName = "Agreement Name B";
+    });
+
+    it("escapes the agreement name in the outcome alert, which Alert.jsx renders as HTML", async () => {
+        mockAgreementName = `<img src=x onerror="alert(1)">`;
+        const unwrap = vi.fn().mockResolvedValue({});
+        mockReview.mockReturnValue({ unwrap });
+        useReviewContractModificationMutation.mockReturnValue([mockReview, { isLoading: false }]);
+        const { result } = renderHook(() => useContractModificationReview(baseRequest));
+
+        act(() => result.current.handleReview("DECLINE"));
+        act(() => result.current.modalProps.handleConfirm());
+
+        await waitFor(() => expect(mockSetAlert).toHaveBeenCalled());
+        const { message } = mockSetAlert.mock.calls[0][0];
+        expect(message).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+        expect(message).not.toContain("<img");
     });
 
     it("handleReview opens the modal without calling the mutation until confirmed", () => {
@@ -100,8 +118,8 @@ describe("useContractModificationReview", () => {
         await waitFor(() =>
             expect(mockSetAlert).toHaveBeenCalledWith({
                 type: "error",
-                heading: "Contract Modification Declined",
-                message: "This Contract Modification has been declined and returned to the submitter.",
+                heading: "Agreement Declined for Contract Modification",
+                message: 'Agreement "Agreement Name B" has been declined for Contract Modification.',
                 redirectUrl: "/agreements?filter=change-requests"
             })
         );

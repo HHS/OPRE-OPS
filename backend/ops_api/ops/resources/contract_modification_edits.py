@@ -49,8 +49,8 @@ def _de_obligations_applied(edits: list[dict]) -> list[dict]:
     budget line's true lifetime original (not the edit's own old_value, which for a second or
     later de-obligation of the same line is only the amount left after the prior approval).
 
-    ``edit["budget_line_total_de_obligated_to_date"]`` is a snapshot taken when the de-obligation
-    was recorded (before this approval), so it doesn't yet include the amount this approval is
+    ``edit["budget_line_total_de_obligated_to_date"]`` is a snapshot re-taken at approval, just
+    before the line is reduced, so it doesn't yet include the amount this approval is
     applying -- add ``requested_amount`` to get the true total as of after this decision, which is
     what "remaining obligated" (``original_amount - total_de_obligated_to_date``, in
     ``agreement_history._de_obligations_applied_phrase``) needs."""

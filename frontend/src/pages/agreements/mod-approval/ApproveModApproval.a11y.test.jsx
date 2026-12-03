@@ -23,6 +23,7 @@ vi.mock("../../../api/opsAPI", async (importOriginal) => {
         ...actual,
         useGetAgreementByIdQuery: vi.fn(),
         useGetAgreementContractModificationsByIdQuery: vi.fn(),
+        useGetAgreementAwardHistoryByIdQuery: vi.fn(() => ({ data: [] })),
         useGetServicesComponentsListQuery: vi.fn(() => ({ data: [] })),
         useGetGrantNumbersListQuery: vi.fn(() => ({ data: [] })),
         useReviewContractModificationMutation: vi.fn()
@@ -93,6 +94,19 @@ describe("ApproveModApproval + Alert (real Redux alert, not mocked)", () => {
         useGetAgreementContractModificationsByIdQuery.mockReturnValue({ data: [request], isLoading: false });
     });
 
+    // Without secondaryButtonText the dialog would show two buttons both named "Cancel".
+    it("names the Cancel dialog's stay button distinctly and returns focus to Cancel when kept", async () => {
+        useReviewContractModificationMutation.mockReturnValue([mockReview, { isLoading: false }]);
+        renderPageWithRealAlert();
+        const pageCancel = screen.getByRole("button", { name: "Cancel" });
+
+        await userEvent.click(pageCancel);
+        await userEvent.click(screen.getByRole("button", { name: "Continue reviewing" }));
+
+        expect(screen.queryByRole("button", { name: "Continue reviewing" })).not.toBeInTheDocument();
+        expect(pageCancel).toHaveFocus();
+    });
+
     it('gives the Decline outcome an accessible role="alert" live region', async () => {
         const unwrap = vi.fn().mockResolvedValue({});
         mockReview.mockReturnValue({ unwrap });
@@ -104,7 +118,7 @@ describe("ApproveModApproval + Alert (real Redux alert, not mocked)", () => {
         await userEvent.click(confirmButtons[confirmButtons.length - 1]);
 
         const alert = await screen.findByRole("alert");
-        expect(alert).toHaveTextContent("Contract Modification Declined");
+        expect(alert).toHaveTextContent("Agreement Declined for Contract Modification");
     });
 
     it('gives the Approve outcome an accessible role="status" live region', async () => {

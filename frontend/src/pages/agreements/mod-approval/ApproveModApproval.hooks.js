@@ -1,17 +1,22 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+    useGetAgreementAwardHistoryByIdQuery,
     useGetAgreementByIdQuery,
     useGetAgreementContractModificationsByIdQuery,
     useGetGrantNumbersListQuery,
     useGetServicesComponentsListQuery
 } from "../../../api/opsAPI";
+import { getAgreementTotalCardValues } from "../../../components/Agreements/AgreementBLIAccordion/AgreementBLIAccordion.helpers";
 import { budgetLinesTotal, groupByGrantNumber, groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
 import useGetUserFullNameFromId from "../../../hooks/user.hooks";
 import useContractModificationReview from "../../../hooks/useContractModificationReview.hooks";
 import { AgreementType } from "../agreements.constants";
 
 const MODIFIED_LOE_STATUS_FIELD = "status";
+// With no award record yet the award fields still show, as TBD, so they don't silently go
+// missing (matches StartModification.hooks.js's own EMPTY_AWARD_RECORD).
+const EMPTY_AWARD_RECORD = {};
 
 /**
  * A mod's changed field per budget line id (OPS-6489): "status" for a Planned<->Executing
@@ -57,6 +62,13 @@ export default function useApproveModApproval(agreementId) {
             skip: !agreementId,
             refetchOnMountOrArgChange: true
         });
+    // The original award (the first record; modifications follow) for the agreement details,
+    // same as StartModification.jsx's own "Agreement Details" section (#3269).
+    const { data: awardHistory = [], isLoading: isLoadingAwardHistory } = useGetAgreementAwardHistoryByIdQuery(
+        agreementId,
+        { skip: !agreementId }
+    );
+    const awardRecord = awardHistory[0] ?? EMPTY_AWARD_RECORD;
 
     const request = useMemo(
         () => modificationRequests.find((modRequest) => modRequest.status === "IN_REVIEW"),
@@ -79,6 +91,13 @@ export default function useApproveModApproval(agreementId) {
     // The lines this request would move from Planned to Executing -- not every IN_EXECUTION
     // line on the agreement, which is what the award/pre-award approval pages show instead.
     const executingTotal = useMemo(() => budgetLinesTotal(request?.budget_line_items ?? []), [request]);
+    // Award Total in the agreement details is the Agreement Total card's total, afterApproval
+    // false the same way the CAN Impact section below already treats this page (nothing here is
+    // mid-approval yet) -- matches StartModification.hooks.js's own awardTotal (#3269).
+    const awardTotal = useMemo(
+        () => (agreement ? getAgreementTotalCardValues(agreement, [], false).total : null),
+        [agreement]
+    );
 
     const highlightedFieldByBudgetLineId = useMemo(
         () => buildHighlightedFieldByBudgetLineId(request?.edits),
@@ -90,16 +109,29 @@ export default function useApproveModApproval(agreementId) {
     const requestorName = useGetUserFullNameFromId(request?.created_by);
 
     const [reviewerNotes, setReviewerNotes] = useState("");
-    const { showModal, setShowModal, modalProps, handleReview, isSubmitDisabled, submitError } =
+    const { showModal, setShowModal, modalProps, setModalProps, handleReview, isSubmitDisabled, submitError } =
         useContractModificationReview(request ?? { id: null, agreement_id: agreementId, budget_line_items: [] });
 
-    const handleCancel = () => navigate("/agreements?filter=change-requests");
+    // Reuses the Approve/Decline modal state: only one modal is ever open, and each opener
+    // replaces modalProps whole, so no field carries over between them.
+    const handleCancel = () => {
+        setModalProps({
+            heading:
+                "Are you sure you want to cancel? This will exit the review process and you can come back to it later.",
+            actionButtonText: "Cancel",
+            secondaryButtonText: "Continue reviewing",
+            handleConfirm: () => navigate("/agreements?filter=change-requests")
+        });
+        setShowModal(true);
+    };
 
     return {
         agreement,
-        isLoading: isLoadingAgreement || isLoadingRequests,
+        isLoading: isLoadingAgreement || isLoadingRequests || isLoadingAwardHistory,
         request,
         hasPermission: Boolean(request?.can_review),
+        awardRecord,
+        awardTotal,
         allBudgetLines,
         servicesComponents,
         groupedBudgetLinesByServicesComponent,
