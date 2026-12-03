@@ -1,6 +1,7 @@
 import { useGetAgreementAwardHistoryByIdQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ContractModificationEdits from "../../../components/Agreements/ContractModificationEdits";
 import Accordion from "../../../components/UI/Accordion/Accordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TermTag from "../../../components/UI/Term/TermTag";
 import { getAwardModificationSections } from "../../../helpers/awardModificationHistory.helpers";
 
@@ -42,6 +43,19 @@ const AgreementAwardModifications = ({ agreement }) => {
 
     const heading = (
         <>
+            {showContractModifications && (
+                // Flex wrapper stops the alert's bottom margin collapsing into the next heading's
+                // top margin, so the gap matches the Procurement Tracker tab's.
+                <div className="display-flex flex-column">
+                    <SimpleAlert
+                        type="warning"
+                        heading="Procurement Tracker Support Is Incomplete"
+                        message="You can start a Modification and send it for Division Director approval, but you can’t complete procurement steps until the Procurement Tracker for Modifications is available."
+                        isClosable={false}
+                        headingLevel={2}
+                    />
+                </div>
+            )}
             {contractModifications}
             <h2 className="font-sans-lg">Award &amp; Modification History</h2>
         </>

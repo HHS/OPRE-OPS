@@ -172,21 +172,21 @@ const AgreementProcurementTracker = ({ agreement }) => {
                     setShowModal={setShowBlockerModal}
                 />
             )}
+            {agreement?.is_awarded && versionData?.enable_modified_loe_edits && (
+                <SimpleAlert
+                    type="warning"
+                    heading="Procurement Tracker For Modifications is coming soon"
+                    message="The Procurement Tracker for Modifications is currently being developed so it is inactive at this time."
+                    isClosable={false}
+                    headingLevel={2}
+                />
+            )}
             <div className="display-flex flex-justify flex-align-center">
                 <h2 className="font-sans-lg">Procurement Tracker</h2>
             </div>
             <p className="font-sans-sm margin-bottom-4">
                 Follow the steps below to complete the procurement process for Budget Lines in Executing Status.
             </p>
-            {agreement?.is_awarded && versionData?.enable_modified_loe_edits && (
-                <SimpleAlert
-                    type="warning"
-                    heading="Procurement Tracker Support Is Incomplete"
-                    message="This agreement is awarded, so a contract modification may be started for it, but the procurement tracker does not yet reflect modification activity."
-                    isClosable={false}
-                    headingLevel={2}
-                />
-            )}
             <StepIndicator
                 steps={WIZARD_STEPS}
                 currentStep={indicatorCurrentStep}

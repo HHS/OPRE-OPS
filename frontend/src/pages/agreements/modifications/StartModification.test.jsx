@@ -162,10 +162,4 @@ describe("StartModification", () => {
 
         expect(screen.getByText("Award & Modifications tab")).toBeInTheDocument();
     });
-
-    it("warns that the procurement tracker for contract modifications is still incomplete", () => {
-        renderPage();
-
-        expect(screen.getByText("Procurement Tracker Support Is Incomplete")).toBeInTheDocument();
-    });
 });

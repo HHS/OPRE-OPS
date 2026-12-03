@@ -473,7 +473,7 @@ describe("AgreementProcurementTracker", () => {
         expect(screen.getByText("Step 4 of 6")).toBeInTheDocument();
     });
 
-    it("warns that the procurement tracker is incomplete when the agreement is awarded", () => {
+    it("shows the procurement tracker is coming soon when the agreement is awarded", () => {
         useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
             data: mockTrackerData,
             isLoading: false,
@@ -482,10 +482,10 @@ describe("AgreementProcurementTracker", () => {
 
         renderWithProviders(<AgreementProcurementTracker agreement={{ ...mockAgreement, is_awarded: true }} />);
 
-        expect(screen.getByText("Procurement Tracker Support Is Incomplete")).toBeInTheDocument();
+        expect(screen.getByText("Procurement Tracker For Modifications is coming soon")).toBeInTheDocument();
     });
 
-    it("does not warn about the procurement tracker when the agreement is not awarded", () => {
+    it("does not show the procurement tracker coming-soon message when the agreement is not awarded", () => {
         useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
             data: mockTrackerData,
             isLoading: false,
@@ -494,10 +494,10 @@ describe("AgreementProcurementTracker", () => {
 
         renderWithProviders(<AgreementProcurementTracker agreement={mockAgreement} />);
 
-        expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
+        expect(screen.queryByText("Procurement Tracker For Modifications is coming soon")).not.toBeInTheDocument();
     });
 
-    it("does not warn about the procurement tracker when the modified-LOE flag is off", () => {
+    it("does not show the procurement tracker coming-soon message when the modified-LOE flag is off", () => {
         useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
             data: mockTrackerData,
             isLoading: false,
@@ -509,7 +509,7 @@ describe("AgreementProcurementTracker", () => {
 
         renderWithProviders(<AgreementProcurementTracker agreement={{ ...mockAgreement, is_awarded: true }} />);
 
-        expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
+        expect(screen.queryByText("Procurement Tracker For Modifications is coming soon")).not.toBeInTheDocument();
     });
 
     it("defaults to step 1 when active_step_number is not provided", () => {
