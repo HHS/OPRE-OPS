@@ -178,20 +178,22 @@ export const ApproveModApproval = () => {
             >
                 <p>Notes can be shared between the Submitter and Reviewer, if needed.</p>
 
+                {/* Figma: H3 text style (22px bold), 12px semibold note text, 32px/32px/48px gaps. */}
                 {request.requestor_notes && (
-                    <section className="margin-top-5">
-                        <h3 className="font-sans-lg text-semibold">Submitter&apos;s Notes</h3>
+                    <section className="margin-top-4">
+                        <h3 className="font-sans-lg text-bold margin-0">Submitter&apos;s Notes</h3>
                         <p
-                            className="maxw-mobile-lg"
-                            style={{ whiteSpace: "pre-wrap" }}
+                            className="font-12px text-semibold margin-top-4 margin-bottom-0"
+                            style={{ whiteSpace: "pre-wrap", maxWidth: "25rem" }}
                         >
                             {request.requestor_notes}
                         </p>
                     </section>
                 )}
 
-                <section className={request.requestor_notes ? "margin-top-5" : "margin-top-3"}>
-                    <h3 className="font-sans-lg text-semibold margin-bottom-0">Reviewer&apos;s Notes</h3>
+                <section className={request.requestor_notes ? "margin-top-6" : "margin-top-4"}>
+                    {/* margin-bottom-1 + the text area's own 24px top margin = Figma's 32px. */}
+                    <h3 className="font-sans-lg text-bold margin-top-0 margin-bottom-1">Reviewer&apos;s Notes</h3>
                     <TextArea
                         name="reviewer-notes"
                         label="Notes (optional)"
