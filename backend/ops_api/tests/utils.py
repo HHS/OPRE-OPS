@@ -65,6 +65,7 @@ def make_awarded_tracker(
     tracker_status=ProcurementTrackerStatus.COMPLETED,
     award_step_status=ProcurementTrackerStepStatus.COMPLETED,
     award_approval_status="APPROVED",
+    award_approval_responded_date=None,
     award_modification_number=None,
     award_purchase_order_number=None,
     award_task_order_number=None,
@@ -76,6 +77,11 @@ def make_awarded_tracker(
     ``award_step_status`` / ``award_approval_status`` to exercise the gating (e.g. an
     in-progress tracker whose award is already approved, or a tracker whose award has
     not yet been approved).
+
+    ``award_approval_responded_date`` is server-set in production (never client-supplied
+    -- see ``procurement_tracker_steps.py``) to the real date the Budget Team approved;
+    pass it explicitly to test a tracker approved on a different date than its
+    ``award_date``/``date_awarded_obligated`` (OPS-6489 follow-up).
 
     The ``award_modification_number`` / ``award_purchase_order_number`` /
     ``award_task_order_number`` kwargs are the step-6 fields (OPS-5892); they default to
@@ -104,6 +110,7 @@ def make_awarded_tracker(
         step_type=ProcurementTrackerStepType.AWARD,
         status=award_step_status,
         award_approval_status=award_approval_status,
+        award_approval_responded_date=award_approval_responded_date,
         award_vendor_id=vendor.id if vendor else None,
         award_amount=award_amount,
         award_date=award_date,

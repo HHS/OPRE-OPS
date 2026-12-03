@@ -258,16 +258,33 @@ class AgreementAwardHistoryService:
         "now": picking the overall-latest tracker at render time let an unrelated, LATER
         modification silently change an already-decided Pending record's requisition info
         after the fact (OPS-6489 follow-up review finding) -- the same drift already fixed
-        for this record's money fields via snapshot columns. Undated actions are ranked
-        lowest (never preferred over a dated one) rather than excluded, same convention as
-        the main record sort.
+        for this record's money fields via snapshot columns.
+
+        A candidate must ALSO have been actually approved by ``as_of`` -- checked via
+        ``award_approval_responded_date``, which the service sets to the real response
+        date server-side and never accepts from the client
+        (``procurement_tracker_steps.py``). Filtering on ``date_awarded_obligated`` alone
+        is not enough: that field is deliberately NOT assumed to be the current date
+        (``AwardApprovalObligatedDateRequiredRule``'s own docstring) because it is
+        "generally first documented in another system", so a tracker approved AFTER the
+        de-obligation but carrying an earlier (and possibly backdated) obligation date
+        would otherwise wrongly pass (OPS-6489 follow-up review finding). Undated actions
+        are ranked lowest (never preferred over a dated one) rather than excluded, same
+        convention as the main record sort.
         """
-        candidates = {
-            action_id: action
-            for action_id, action in actions_by_id.items()
-            if action_id in approved_trackers_by_action
-            and (as_of is None or action.date_awarded_obligated is None or action.date_awarded_obligated <= as_of)
-        }
+        candidates: dict[int, ProcurementAction] = {}
+        for action_id, action in actions_by_id.items():
+            tracker = approved_trackers_by_action.get(action_id)
+            if tracker is None:
+                continue
+            if as_of is not None:
+                if action.date_awarded_obligated is not None and action.date_awarded_obligated > as_of:
+                    continue
+                award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+                responded_date = getattr(award_step, "award_approval_responded_date", None)
+                if responded_date is not None and responded_date > as_of:
+                    continue
+            candidates[action_id] = action
         if not candidates:
             return None
         latest_action_id = max(
