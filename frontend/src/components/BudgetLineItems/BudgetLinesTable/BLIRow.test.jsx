@@ -549,9 +549,6 @@ describe("BLIRow", () => {
             expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$100,000\.00/);
         });
 
-        // Regression (shared review on #6597): on a second pending de-obligation, amount is
-        // already the reduced amount from the first approval -- Original Obligated Amount must
-        // still show the line's true lifetime original, not that already-reduced figure.
         it("shows the true lifetime original, not the already-reduced amount, on a second pending de-obligation", async () => {
             renderComponent([], true, {
                 status: "OBLIGATED",
@@ -653,6 +650,33 @@ describe("BLIRow", () => {
             await user.tab();
             expect(screen.getByRole("button", { name: "De-obligate funding" })).toHaveFocus();
             await user.keyboard("{Enter}");
+
+            expect(handleDeObligateBudgetLine).toHaveBeenCalledWith(1);
+        });
+
+        // The controls move to the second details row once a line has an approved de-obligation.
+        it("offers one de-obligate button in the details of a line that was already de-obligated", async () => {
+            const handleDeObligateBudgetLine = vi.fn();
+            renderComponent(
+                [],
+                true,
+                {
+                    status: "OBLIGATED",
+                    amount: 350_000,
+                    original_obligated_amount: 500_000,
+                    total_de_obligated_to_date: 150_000
+                },
+                false,
+                { tracksContractModifications: true, handleDeObligateBudgetLine }
+            );
+            const user = userEvent.setup();
+
+            await user.click(screen.getByTestId("expand-row"));
+            const buttons = within(screen.getByTestId("expanded-data")).getAllByRole("button", {
+                name: "De-obligate funding"
+            });
+            expect(buttons).toHaveLength(1);
+            await user.click(buttons[0]);
 
             expect(handleDeObligateBudgetLine).toHaveBeenCalledWith(1);
         });

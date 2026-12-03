@@ -64,7 +64,10 @@ export default function useApproveModApproval(agreementId) {
         });
     // The original award (the first record; modifications follow) for the agreement details,
     // same as StartModification.jsx's own "Agreement Details" section (#3269).
-    const { data: awardHistory = [] } = useGetAgreementAwardHistoryByIdQuery(agreementId, { skip: !agreementId });
+    const { data: awardHistory = [], isLoading: isLoadingAwardHistory } = useGetAgreementAwardHistoryByIdQuery(
+        agreementId,
+        { skip: !agreementId }
+    );
     const awardRecord = awardHistory[0] ?? EMPTY_AWARD_RECORD;
 
     const request = useMemo(
@@ -109,9 +112,8 @@ export default function useApproveModApproval(agreementId) {
     const { showModal, setShowModal, modalProps, setModalProps, handleReview, isSubmitDisabled, submitError } =
         useContractModificationReview(request ?? { id: null, agreement_id: agreementId, budget_line_items: [] });
 
-    // Matches ApproveAwardApproval.hooks.js's own Cancel confirmation (Figma: same heading and
-    // button text) -- reuses the shared Approve/Decline modal state above rather than a second
-    // one, since only one modal is ever shown at a time.
+    // Reuses the Approve/Decline modal state: only one modal is ever open, and each opener
+    // replaces modalProps whole, so no field carries over between them.
     const handleCancel = () => {
         setModalProps({
             heading:
@@ -125,7 +127,7 @@ export default function useApproveModApproval(agreementId) {
 
     return {
         agreement,
-        isLoading: isLoadingAgreement || isLoadingRequests,
+        isLoading: isLoadingAgreement || isLoadingRequests || isLoadingAwardHistory,
         request,
         hasPermission: Boolean(request?.can_review),
         awardRecord,

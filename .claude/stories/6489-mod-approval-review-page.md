@@ -37,9 +37,9 @@ balance and the line's original amount intact.
 
 **Developer-set scope (overrides the issue where they conflict):** build one dedicated review
 page, used for every Contract Modification Request type (Modified LOE, Admin/COR, As-Is,
-De-obligation) — right now they all render the same generic layout. This story is on the hook for
-a de-obligation-specific submitter outcome notification only; other types keep the existing
-generic/placeholder message. Figma: file `dsQFe6G2KjcTWNq7NNZujm`, node `19052:48981` ("Mod
+De-obligation) — right now they all render the same generic layout. The submitter outcome
+notification uses the same generic approve/decline message for every type, de-obligation included
+(Figma), with reviewer notes shown in the alert's own "Notes:" block. Figma: file `dsQFe6G2KjcTWNq7NNZujm`, node `19052:48981` ("Mod
 Approval" — ignore the sibling "Mod Approval (less effort option)", `19104:36662`). This page is
 effectively most of issue #3331's long-planned full review design; #3331 stays open as UX's
 design record and its AC isn't touched, but expect this PR to close most of that gap.
@@ -93,11 +93,12 @@ design record and its AC isn't touched, but expect this PR to close most of that
   *message text* needs a de-obligation-aware branch (the `REVIEW_CONTRACT_MODIFICATION` composer in
   `backend/models/agreement_history.py` is generic today), phrased like the existing submit-time
   `_de_obligation_history_event`.
-- **Submitter notification gap**: `_notify_submitter()` sends a fixed string today and never
-  interpolates `reviewer_notes` for any mod type (a pre-existing gap, not this story's to fix
-  generally) — but AC9 explicitly requires notes to reach the submitter, so the new
-  de-obligation-specific branch in `_notify_submitter()` must include them, along with per-line
-  before/after amounts. Other types keep the existing generic message as-is.
+- **Submitter notification (as shipped, per Figma)**: `_notify_submitter()` sends the same
+  generic approve/decline title and message for every mod type, and never embeds reviewer notes
+  or per-line amounts in the message text. AC9's notes reach the submitter through
+  `ContractModificationApprovalAlert.jsx`, which renders `reviewer_notes` in its own "Notes:"
+  block for both outcomes. Per-line amounts live on the line's details and in the agreement
+  history instead.
 - **OQ1 (fees)**: unresolved per the issue, needs Procurement/fiscal SME confirmation. Default
   behavior needs no extra code — `BudgetLineItem.fees` is a hybrid property derived live from
   `amount`, so it recomputes (shrinks) automatically once `amount` is reduced. Flag this default
@@ -157,8 +158,8 @@ design record and its AC isn't touched, but expect this PR to close most of that
   that's now. Swap the check/x icons for a "Review agreement" link + eye icon to the new route,
   copying the `AwardReviewCard.jsx` pattern (matches the Figma "Agreement List — For Review" card,
   node `19052:48961`, which already shows the link form).
-- `ContractModificationApprovalAlert.jsx` needs no change — it renders whatever `title`/`message`
-  the backend notification carries, so the de-obligation-specific text lands there for free.
+- `ContractModificationApprovalAlert.jsx` renders the backend notification's `title`/`message`,
+  plus the request's `reviewer_notes` in a separate "Notes:" block for approvals and declines.
 
 ### Key Files
 

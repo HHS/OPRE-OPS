@@ -247,10 +247,7 @@ const BLIRow = ({
                 </dl>
                 <dl className="grid-col-3 margin-top-0 font-12px">
                     <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                    {/* On a second (or later) pending de-obligation, budgetLine.amount is already
-                        the reduced amount from the first approval -- fall back to it only when
-                        this line has never been de-obligated before, matching
-                        PendingDeObligationIcon.jsx and BLIReviewRow.jsx (shared review on #6597). */}
+                    {/* `amount` is already reduced after an earlier approved de-obligation. */}
                     <dd className="margin-0">
                         {formatCurrency(budgetLine?.original_obligated_amount ?? budgetLine?.amount)}
                     </dd>

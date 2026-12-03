@@ -792,9 +792,9 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
     app_ctx,
 ):
     """Regression guard (OPS-6489): a second de-obligation's old_value is only the amount left
-    after the first approval, not the line's true original -- the pending-review listing, the
-    submitter notification, and the agreement history must all still show the correct lifetime
-    original and the correct cumulative total de-obligated to date for this second round."""
+    after the first approval, not the line's true original -- the pending-review listing and
+    the agreement history must still show the correct lifetime original and the correct
+    cumulative total de-obligated to date for this second round."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="SECOND")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -820,9 +820,7 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         assert de_obligation_edit["budget_line_original_obligated_amount"] == 500000.0  # the true original
         assert de_obligation_edit["budget_line_total_de_obligated_to_date"] == 100000.0  # before this approval
 
-        # Regression guard: the "De-obligation Requested" history entry for THIS (second) submit
-        # must also show the line's true lifetime original (500,000), not the already-reduced
-        # amount (400,000) left over from the first approval (shared review on #6597).
+        # This submit's history entry names the true original (500,000), not the reduced 400,000.
         submit_history = loaded_db.scalars(
             select(AgreementHistory)
             .where(
