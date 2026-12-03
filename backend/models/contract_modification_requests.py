@@ -1,11 +1,11 @@
 """A user's request to start a Contract Modification on an Awarded agreement (#3268)."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, auto
 from typing import Optional
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric, String, Table, text
+from sqlalchemy import Column, Date, DateTime, ForeignKey, Index, Numeric, String, Table, text
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -97,6 +97,18 @@ class ContractModificationRequest(BaseModel):
     # changes every time a later request is approved, contradicting its own (snapshot-based)
     # original/total-de-obligated amounts.
     agreement_total_at_approval: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
+
+    # Set on approval, alongside agreement_total_at_approval above: the agreement's current
+    # Requisition # / Requisition Approval Date (OPS-6489 follow-up review finding). A
+    # de-obligation request doesn't go through the Procurement Tracker itself, so its
+    # synthesized "Pending" record borrows the agreement's existing requisition info -- but
+    # recomputing "the agreement's latest approved tracker" at render time, rather than
+    # snapshotting it here, let an unrelated later tracker approval silently change an
+    # already-decided record's requisition info. The read-time fallback (for a request approved
+    # before this column existed) is get_latest_approved_tracker() in
+    # ops_api/ops/services/agreement_award_history.py.
+    requisition_number_at_approval: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    requisition_approval_date_at_approval: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
     edits = relationship("ContractModificationEdit", secondary=contract_modification_request_edits)
     budget_line_items = relationship("BudgetLineItem", secondary=contract_modification_request_budget_line_items)

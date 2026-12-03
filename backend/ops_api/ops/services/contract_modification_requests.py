@@ -28,8 +28,10 @@ from models import (
     ModificationEditType,
     ModType,
     NotificationType,
+    ProcurementTrackerStepType,
 )
 from models.utils.fiscal_year import get_current_fiscal_year
+from ops_api.ops.services.agreement_award_history import get_latest_approved_tracker
 from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
 from ops_api.ops.services.notifications import NotificationService
 from ops_api.ops.services.ops_service import AuthorizationError, ResourceNotFoundError, ValidationError
@@ -268,6 +270,14 @@ class ContractModificationRequestService:
         # Snapshot now, with this request's own change already applied above -- see the
         # column's own docstring (models/contract_modification_requests.py).
         request.agreement_total_at_approval = request.agreement.applied_agreement_total
+        # Same reasoning, for the agreement's current Requisition #/Approval Date -- see the
+        # columns' own docstring (models/contract_modification_requests.py).
+        latest_tracker = get_latest_approved_tracker(self.db_session, request.agreement_id)
+        pre_award_step = latest_tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if latest_tracker else None
+        request.requisition_number_at_approval = pre_award_step.pre_award_requisition_number if pre_award_step else None
+        request.requisition_approval_date_at_approval = (
+            pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
+        )
 
     def _budget_lines_for_edits(self, edits: list) -> dict[int, BudgetLineItem]:
         """One query for every edit's budget line, keyed by id -- avoids a round trip per edit

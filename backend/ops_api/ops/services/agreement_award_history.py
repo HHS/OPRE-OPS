@@ -177,7 +177,6 @@ class AgreementAwardHistoryService:
         # has approved (if any).
         approved_trackers_by_action = self._approved_trackers_by_action(agreement_id)
 
-        actions_by_id: dict[int, ProcurementAction] = {}
         entries: list[_AwardHistoryEntry] = []
         if approved_trackers_by_action:
             actions = self.db_session.scalars(
@@ -188,7 +187,6 @@ class AgreementAwardHistoryService:
                 )
                 .options(selectinload(ProcurementAction.agreement_mod))
             ).all()
-            actions_by_id = {action.id: action for action in actions}
             entries = [
                 self._build_record(
                     action=action,
@@ -200,7 +198,7 @@ class AgreementAwardHistoryService:
                 for action in actions
             ]
 
-        entries.extend(self._pending_de_obligation_records(agreement, approved_trackers_by_action, actions_by_id))
+        entries.extend(self._pending_de_obligation_records(agreement))
 
         # Oldest-first: initial award, then modifications (and pending de-obligation
         # records) in chronological order. Undated cycles sort to the end; the initial
@@ -242,62 +240,7 @@ class AgreementAwardHistoryService:
             by_action.setdefault(tracker.procurement_action, tracker)
         return by_action
 
-    def _tracker_as_of(
-        self,
-        approved_trackers_by_action: dict[int, ProcurementTracker],
-        actions_by_id: dict[int, ProcurementAction],
-        as_of: Optional[date],
-    ) -> Optional[ProcurementTracker]:
-        """The agreement's most recently award-dated approved tracker that existed on or
-        before ``as_of``, for a Pending de-obligation record's Requisition # /
-        Requisition Approval Date -- a de-obligation modification doesn't create its own
-        tracker, but the agreement still has one from its original award or last real
-        modification as of when the de-obligation was decided.
-
-        ``as_of`` must be the de-obligation request's own ``reviewed_on`` date, not
-        "now": picking the overall-latest tracker at render time let an unrelated, LATER
-        modification silently change an already-decided Pending record's requisition info
-        after the fact (OPS-6489 follow-up review finding) -- the same drift already fixed
-        for this record's money fields via snapshot columns.
-
-        A candidate must ALSO have been actually approved by ``as_of`` -- checked via
-        ``award_approval_responded_date``, which the service sets to the real response
-        date server-side and never accepts from the client
-        (``procurement_tracker_steps.py``). Filtering on ``date_awarded_obligated`` alone
-        is not enough: that field is deliberately NOT assumed to be the current date
-        (``AwardApprovalObligatedDateRequiredRule``'s own docstring) because it is
-        "generally first documented in another system", so a tracker approved AFTER the
-        de-obligation but carrying an earlier (and possibly backdated) obligation date
-        would otherwise wrongly pass (OPS-6489 follow-up review finding). Undated actions
-        are ranked lowest (never preferred over a dated one) rather than excluded, same
-        convention as the main record sort.
-        """
-        candidates: dict[int, ProcurementAction] = {}
-        for action_id, action in actions_by_id.items():
-            tracker = approved_trackers_by_action.get(action_id)
-            if tracker is None:
-                continue
-            if as_of is not None:
-                if action.date_awarded_obligated is not None and action.date_awarded_obligated > as_of:
-                    continue
-                award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
-                responded_date = getattr(award_step, "award_approval_responded_date", None)
-                if responded_date is not None and responded_date > as_of:
-                    continue
-            candidates[action_id] = action
-        if not candidates:
-            return None
-        latest_action_id = max(
-            candidates, key=lambda action_id: candidates[action_id].date_awarded_obligated or date.min
-        )
-        return approved_trackers_by_action[latest_action_id]
-
-    def _pending_de_obligation_records(
-        self,
-        agreement: Agreement,
-        approved_trackers_by_action: dict[int, ProcurementTracker],
-        actions_by_id: dict[int, ProcurementAction],
-    ) -> list[_AwardHistoryEntry]:
+    def _pending_de_obligation_records(self, agreement: Agreement) -> list[_AwardHistoryEntry]:
         """Build a "Pending" record for each approved de-obligation-only
         ``ContractModificationRequest`` whose ``AgreementMod`` hasn't (yet) been picked
         up by a real ``ProcurementAction`` -- see the module docstring."""
@@ -348,26 +291,13 @@ class AgreementAwardHistoryService:
         if not unnumbered_requests:
             return []
 
-        return [
-            self._build_pending_de_obligation_record(
-                request,
-                agreement,
-                self._tracker_as_of(
-                    approved_trackers_by_action,
-                    actions_by_id,
-                    request.reviewed_on.date() if request.reviewed_on else None,
-                ),
-            )
-            for request in unnumbered_requests
-        ]
+        return [self._build_pending_de_obligation_record(request, agreement) for request in unnumbered_requests]
 
     def _build_pending_de_obligation_record(
         self,
         request: ContractModificationRequest,
         agreement: Agreement,
-        tracker: Optional[ProcurementTracker],
     ) -> _AwardHistoryEntry:
-        pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if tracker else None
         de_obligation_edits = [
             edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
         ]
@@ -398,6 +328,27 @@ class AgreementAwardHistoryService:
         # TBD here rather than showing this approval-time stand-in as if it were that.
         sort_date = request.reviewed_on.date() if request.reviewed_on else None
 
+        if (
+            request.requisition_number_at_approval is not None
+            or request.requisition_approval_date_at_approval is not None
+        ):
+            # Snapshot taken at approval time (ContractModificationRequestService._approve()),
+            # not recomputed here: award_approval_responded_date is a bare date with no
+            # time-of-day, so two trackers approved on the same calendar day can never be told
+            # apart by any later "as of" comparison -- the only reliable fix is to pin this once,
+            # at the real moment of approval, when nothing later can exist yet (OPS-6489
+            # follow-up review finding).
+            requisition_number = request.requisition_number_at_approval
+            requisition_approval_date = request.requisition_approval_date_at_approval
+        else:
+            # Pre-migration fallback only, for a request approved before this snapshot column
+            # existed -- recomputes live (same drift risk the snapshot exists to avoid, but only
+            # for old data nothing new is still appending to).
+            tracker = get_latest_approved_tracker(self.db_session, agreement.id)
+            pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if tracker else None
+            requisition_number = pre_award_step.pre_award_requisition_number if pre_award_step else None
+            requisition_approval_date = pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
+
         record = {
             "fiscal_year_label": PENDING_MODIFICATION_LABEL,
             "is_modification": True,
@@ -422,10 +373,8 @@ class AgreementAwardHistoryService:
             # accordion title), but this field genuinely has no value yet, same as any other
             # not-yet-known field -- the frontend's existing NO_DATA ("TBD") fallback applies.
             "modification_number": None,
-            "requisition_approval_date": (
-                pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
-            ),
-            "requisition_number": pre_award_step.pre_award_requisition_number if pre_award_step else None,
+            "requisition_approval_date": requisition_approval_date,
+            "requisition_number": requisition_number,
             "vendor_name": None,
             "vendor_unique_entity_id": None,
             "vendor_type": None,
@@ -496,3 +445,26 @@ class AgreementAwardHistoryService:
             "_is_modification": is_modification,
         }
         return _AwardHistoryEntry(sort_date=action_date, is_modification=is_modification, record=record)
+
+
+def get_latest_approved_tracker(db_session, agreement_id: int) -> Optional[ProcurementTracker]:
+    """The agreement's current most recently award-dated approved tracker.
+
+    Used by ``ContractModificationRequestService._approve()`` to snapshot a de-obligation's
+    Requisition # / Requisition Approval Date onto the request itself at the exact moment of
+    approval, rather than recomputing it later against an "as of" cutoff: two trackers approved
+    on the same calendar day can't be told apart by comparing ``award_approval_responded_date``
+    alone (it's a bare date, with no time-of-day), so no later read-time filter can reliably
+    exclude "the one approved after this de-obligation, earlier today" (OPS-6489 follow-up
+    review finding). Snapshotting once, right now, sidesteps the ambiguity entirely -- nothing
+    approved after this instant exists yet. Also used as this record's live fallback for a
+    request approved before the snapshot columns existed.
+    """
+    approved_trackers_by_action = AgreementAwardHistoryService(db_session)._approved_trackers_by_action(agreement_id)
+    if not approved_trackers_by_action:
+        return None
+    actions = db_session.scalars(
+        select(ProcurementAction).where(ProcurementAction.id.in_(approved_trackers_by_action.keys()))
+    ).all()
+    latest_action = max(actions, key=lambda action: action.date_awarded_obligated or date.min)
+    return approved_trackers_by_action[latest_action.id]

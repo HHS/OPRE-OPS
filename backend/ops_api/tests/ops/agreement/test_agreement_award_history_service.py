@@ -839,8 +839,8 @@ class TestPendingDeObligationRecords:
         app_ctx,
     ):
         """Regression (OPS-6489 follow-up review): the Pending record's Requisition # /
-        Requisition Approval Date must reflect the tracker in effect when the de-obligation
-        was decided, not whichever tracker happens to be overall-latest at render time --
+        Requisition Approval Date is snapshotted onto the request at approval time
+        (ContractModificationRequestService._approve()), not recomputed at render time --
         otherwise an unrelated, LATER real modification (dated after this de-obligation was
         already approved) would silently flip an already-decided record's requisition info."""
         agreement = make_contract_agreement(loaded_db, test_project, awarded=False, name_suffix="PD10")
@@ -912,7 +912,7 @@ class TestPendingDeObligationRecords:
             loaded_db.commit()
             cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
 
-    def test_pending_record_requisition_ignores_a_later_approved_but_backdated_tracker(
+    def test_pending_record_requisition_snapshot_unaffected_by_a_same_day_later_tracker(
         self,
         modified_loe_enabled,
         basic_user_auth_client,
@@ -922,12 +922,14 @@ class TestPendingDeObligationRecords:
         test_project,
         app_ctx,
     ):
-        """Regression (OPS-6489 follow-up review): filtering candidate trackers only by
-        ``date_awarded_obligated`` isn't enough -- that field is deliberately NOT assumed to
-        be "now" (it's "generally first documented in another system"), so a tracker the
-        Budget Team approves AFTER a de-obligation was already decided, but backdates to an
-        obligation date BEFORE that decision, must still be excluded via
-        ``award_approval_responded_date`` (the real, server-set approval date)."""
+        """Regression (OPS-6489 follow-up review): a read-time filter comparing
+        ``award_approval_responded_date`` (a bare date, no time-of-day) against the
+        de-obligation's own decision date can't tell apart two trackers approved on the SAME
+        calendar day -- a tracker the Budget Team approves later that same day could still
+        wrongly look "already approved as of" the de-obligation's decision. Snapshotting the
+        requisition fields onto the request at the exact moment of approval
+        (ContractModificationRequestService._approve()) sidesteps this entirely: nothing
+        approved after that instant exists yet, same-day or not."""
         agreement = make_contract_agreement(loaded_db, test_project, awarded=False, name_suffix="PD11")
         initial_action = ProcurementAction(
             agreement_id=agreement.id,
@@ -944,7 +946,6 @@ class TestPendingDeObligationRecords:
             initial_action.id,
             requisition_number="REQ-001",
             requisition_approved_date=date(2020, 1, 1),
-            award_approval_responded_date=date(2020, 1, 1),
         )
         loaded_db.commit()
 
@@ -957,16 +958,15 @@ class TestPendingDeObligationRecords:
                 == 200
             )
 
-            # Pin the de-obligation's own decision date so the scenario doesn't depend on
-            # when this test happens to run.
+            # Snapshotted immediately above; confirm it on the request itself, not just via the
+            # service, before anything else touches the agreement.
             request = loaded_db.get(ContractModificationRequest, mod_request_id)
-            request.reviewed_on = datetime(2026, 6, 1)
-            loaded_db.commit()
+            assert request.requisition_number_at_approval == "REQ-001"
+            assert request.requisition_approval_date_at_approval == date(2020, 1, 1)
 
-            # A tracker the Budget Team approves AFTER the de-obligation's own decision date
-            # (2026-06-01), but backdated to an obligation date BEFORE it -- exactly the
-            # "December 2 de-obligation / December 3 approval with a December 1 obligation
-            # date" scenario from the review.
+            # Later the SAME day, the Budget Team approves an unrelated real modification with
+            # its own (different) requisition -- both approved "today", indistinguishable by
+            # date alone.
             later_action = ProcurementAction(
                 agreement_id=agreement.id,
                 award_type=AwardType.NEW_AWARD,
@@ -982,7 +982,7 @@ class TestPendingDeObligationRecords:
                 later_action.id,
                 requisition_number="REQ-002",
                 requisition_approved_date=date(2026, 6, 15),
-                award_approval_responded_date=date(2026, 6, 15),
+                award_approval_responded_date=date.today(),
             )
             loaded_db.commit()
 
