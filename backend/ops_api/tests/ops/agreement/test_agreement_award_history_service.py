@@ -881,3 +881,61 @@ class TestPendingDeObligationRecords:
                 loaded_db.delete(tracker)
             loaded_db.commit()
             cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_two_pending_records_approved_the_same_day_sort_by_reviewed_on_not_db_order(
+        self,
+        modified_loe_enabled,
+        basic_user_auth_client,
+        division_director_auth_client,
+        loaded_db,
+        test_can,
+        test_project,
+        app_ctx,
+    ):
+        """Regression (PR 6617 review): two Pending records approved the same calendar day
+        tie on the final sort's truncated date, so their relative order depends entirely on
+        the order the query itself returns them in -- which, with no ORDER BY, Postgres does
+        not guarantee. Pins both requests' reviewed_on to the SAME day but with the one
+        inserted SECOND given the EARLIER clock time, so only an explicit ORDER BY (not
+        insertion order, which would get this backwards) produces the correct result."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=True, name_suffix="PD10")
+        bli_one, sc = make_contract_bli(
+            loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=500000.00
+        )
+        bli_two, _ = make_contract_bli(
+            loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=300000.00, sc_number=2
+        )
+        try:
+            assert submit_de_obligation(basic_user_auth_client, bli_one.id, 100000.00).status_code == 200
+            first_mod_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            assert (
+                review_contract_modification(division_director_auth_client, first_mod_id, "APPROVE").status_code == 200
+            )
+
+            assert submit_de_obligation(basic_user_auth_client, bli_two.id, 50000.00).status_code == 200
+            second_mod_id = submit_contract_modification(basic_user_auth_client, agreement.id).json["id"]
+            assert (
+                review_contract_modification(division_director_auth_client, second_mod_id, "APPROVE").status_code == 200
+            )
+
+            # Same calendar day for both, but the request approved SECOND (inserted later,
+            # so it would come back first/last from an unordered scan either way by sheer
+            # chance) gets the EARLIER clock time -- it must still sort first.
+            loaded_db.expire_all()
+            first_request = loaded_db.get(ContractModificationRequest, first_mod_id)
+            second_request = loaded_db.get(ContractModificationRequest, second_mod_id)
+            first_request.reviewed_on = datetime(2026, 6, 15, 16, 0, 0)
+            second_request.reviewed_on = datetime(2026, 6, 15, 9, 0, 0)
+            loaded_db.commit()
+
+            service = AgreementAwardHistoryService(loaded_db)
+            records = service.get_award_history(agreement.id)
+            assert len(records) == 2
+            # second_mod_id's record (bli_two, $50,000 de-obligated) sorts before
+            # first_mod_id's (bli_one, $100,000 de-obligated) because 09:00 < 16:00,
+            # regardless of which was approved/inserted first.
+            assert records[0]["award_amount"] is None  # Modification Amount is always TBD
+            assert records[0]["total_de_obligated_to_date"] == Decimal("50000.00")
+            assert records[1]["total_de_obligated_to_date"] == Decimal("100000.00")
+        finally:
+            cleanup_de_obligation_agreement(loaded_db, agreement.id, bli_one.id, sc)

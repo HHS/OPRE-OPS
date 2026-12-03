@@ -283,6 +283,12 @@ class AgreementAwardHistoryService:
                 # a lazy (N+1) query per request (PR 6617 review).
                 selectinload(ContractModificationRequest.budget_line_items),
             )
+            # The final sort below truncates reviewed_on to a bare date, so two requests
+            # approved the same day tie on sort_date; ordering by the full timestamp (and id
+            # as a last-resort tiebreak) here makes Python's stable sort put them in approval
+            # order instead of whatever order Postgres happens to return with no ORDER BY
+            # (PR 6617 review).
+            .order_by(ContractModificationRequest.reviewed_on, ContractModificationRequest.id)
         ).all()
 
         # mod_type() reads request.edits/budget_line_items in Python -- it can't be
