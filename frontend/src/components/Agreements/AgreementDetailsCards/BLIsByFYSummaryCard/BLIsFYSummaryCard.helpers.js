@@ -17,7 +17,9 @@ const calculateBLITotal = (budgetLineItem, currentProcShopFeePercentage) => {
     if (!budgetLineItem.fiscalYear || budgetLineItem.amount == null) return 0;
     const procShopFeePercentage = getProcShopFeePercentage(budgetLineItem, currentProcShopFeePercentage);
     let fee = (budgetLineItem.amount * procShopFeePercentage) / 100;
-    let total = budgetLineItem.amount + fee;
+    // Net of any pending de-obligation, with fees on the obligated amount, like the Agreement
+    // Total card and the budget line rows beside this card (OPS-6488).
+    let total = budgetLineItem.amount + fee - (budgetLineItem.requested_de_obligation_amount ?? 0);
     return total;
 };
 
