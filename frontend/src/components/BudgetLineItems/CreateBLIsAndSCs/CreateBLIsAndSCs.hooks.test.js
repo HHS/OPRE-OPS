@@ -865,6 +865,47 @@ describe("useCreateBLIsAndSCs", () => {
                 expect(setAlertMock).toHaveBeenCalledWith({ type: "error", heading: "Error", message: reason });
             });
 
+            it("escapes backend error text shown in the delete-failure alert", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [{ id: 11, number: 1 }],
+                    deleted_services_components_ids: [21]
+                });
+                const rtkError = { status: 400, data: { errors: { services_component: ["Name <b>x</b> & y"] } } };
+                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                const { result } = renderAwarded();
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(setAlertMock).toHaveBeenCalledWith({
+                    type: "error",
+                    heading: "Error",
+                    message: "Name &lt;b&gt;x&lt;/b&gt; &amp; y"
+                });
+            });
+
+            it("escapes backend error text shown in the save-failure alert", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
+                });
+                const rtkError = { status: 400, data: { errors: { services_component: ["Name <b>x</b> & y"] } } };
+                updateServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                const { result } = renderAwarded();
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(setAlertMock).toHaveBeenLastCalledWith({
+                    type: "error",
+                    heading: "Error",
+                    message: "Name &lt;b&gt;x&lt;/b&gt; &amp; y"
+                });
+            });
+
             it.each([
                 [
                     "shows the backend's reason, with no error-page redirect, when an SC update is rejected",

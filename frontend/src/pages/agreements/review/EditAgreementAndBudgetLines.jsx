@@ -21,7 +21,7 @@ import {
     CONTRACT_MODIFICATION_NOTICE_HEADING
 } from "../../../helpers/agreement.helpers";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
-import { extractBackendErrorMessage } from "../../../helpers/utils";
+import { escapeHtml, extractBackendErrorMessage } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import useNavigationBlocker from "../../../hooks/useNavigationBlocker.hooks";
 import { agreementCrumb } from "../../../helpers/breadcrumb.helpers";
@@ -295,7 +295,7 @@ const EditAgreementAndBudgetLines = () => {
             setAlert({
                 type: "error",
                 heading: "Error saving changes",
-                message: `An error occurred while saving. ${detail}`
+                message: `An error occurred while saving. ${escapeHtml(detail)}`
             });
             // Bundle save is atomic — on failure the server state is unchanged.
             // Reseed services_components / grant_numbers so optimistic edits revert to the

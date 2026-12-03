@@ -583,7 +583,39 @@ describe("useAgreementEditForm - handleDraft creates new agreements", () => {
         });
 
         expect(setAlertMock).toHaveBeenCalledTimes(1);
-        expect(setAlertMock).toHaveBeenCalledWith({ type: "error", heading: "Error", message: reason });
+        expect(setAlertMock).toHaveBeenCalledWith({
+            type: "error",
+            heading: "Error",
+            message:
+                "The COR change is in a contract modification that is in review, so the COR can&#39;t be changed until the modification is approved or declined."
+        });
+    });
+
+    it("escapes backend error text shown in the alert", async () => {
+        useEditAgreementMock.mockReturnValue(
+            makeEditState({
+                id: 123,
+                name: "Existing Agreement",
+                agreement_type: "CONTRACT",
+                team_members: [{ id: 1, full_name: "Test User" }]
+            })
+        );
+        updateAgreementMock.mockReturnValue({
+            unwrap: () =>
+                Promise.reject({ status: 400, data: { errors: { project_officer_id: ["Name <b>x</b> & y"] } } })
+        });
+
+        const { result } = renderUseAgreementEditForm();
+
+        await act(async () => {
+            await result.current.handleDraft();
+        });
+
+        expect(setAlertMock).toHaveBeenCalledWith({
+            type: "error",
+            heading: "Error",
+            message: "Name &lt;b&gt;x&lt;/b&gt; &amp; y"
+        });
     });
 });
 
@@ -1310,7 +1342,12 @@ describe("useAgreementEditForm - COR change on an Awarded agreement (OPS-3153)",
 
         expect(updateAgreementMock).toHaveBeenCalled();
         expect(setAlertMock).toHaveBeenCalledTimes(1);
-        expect(setAlertMock).toHaveBeenCalledWith({ type: "error", heading: "Error", message: reason });
+        expect(setAlertMock).toHaveBeenCalledWith({
+            type: "error",
+            heading: "Error",
+            message:
+                "The COR change is in a contract modification that is in review, so the COR can&#39;t be changed until the modification is approved or declined."
+        });
         expect(setIsEditMode).not.toHaveBeenCalled();
         expect(goToNext).not.toHaveBeenCalled();
     });

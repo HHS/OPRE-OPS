@@ -545,7 +545,7 @@ const useAgreementEditForm = (
                     // on the form so the other edits aren't lost.
                     const corLockedReason = rejected?.data?.errors?.project_officer_id?.[0];
                     if (!suppressErrorAlert && corLockedReason) {
-                        setAlert({ type: "error", heading: "Error", message: corLockedReason });
+                        setAlert({ type: "error", heading: "Error", message: escapeHtml(corLockedReason) });
                     } else if (!suppressErrorAlert) {
                         setAlert({
                             type: "error",
