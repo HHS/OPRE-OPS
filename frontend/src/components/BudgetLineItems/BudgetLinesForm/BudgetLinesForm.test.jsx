@@ -213,7 +213,7 @@ describe("BudgetLinesForm Validation Integration", () => {
             expect(screen.getByTestId("can-combobox")).toHaveAttribute("data-disabled", "true");
             expect(screen.getByTestId("text-area")).toHaveAttribute("data-disabled", "false");
             expect(screen.getByTestId("currency-input")).toHaveTextContent("De-obligated Amount");
-            expect(screen.getByTestId("currency-input")).toHaveTextContent("Above $0 up to $500,000.00");
+            expect(screen.getByTestId("currency-input")).toHaveTextContent("$0 up to $500,000.00");
         });
 
         it("keeps Update Budget Line disabled until an amount is entered", () => {
@@ -230,6 +230,12 @@ describe("BudgetLinesForm Validation Integration", () => {
                     />
                 </Provider>
             );
+            expect(screen.getByRole("button", { name: "Update Budget Line" })).toBeEnabled();
+        });
+
+        it("enables Update Budget Line when the entered amount is 0 (undoing a de-obligation)", () => {
+            renderDeObligating({ enteredAmount: 0 });
+
             expect(screen.getByRole("button", { name: "Update Budget Line" })).toBeEnabled();
         });
     });

@@ -272,7 +272,7 @@ export const BudgetLinesForm = ({
                             <CurrencyInput
                                 name="enteredAmount"
                                 label="De-obligated Amount"
-                                hint={`Above $0 up to ${formatCurrency(deObligationMaxAmount)}`}
+                                hint={`$0 up to ${formatCurrency(deObligationMaxAmount)}`}
                                 messages={deObligationRes.getErrors("requestedAmount")}
                                 value={enteredAmount ?? ""}
                                 setEnteredAmount={setEnteredAmount}
