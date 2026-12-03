@@ -169,7 +169,10 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
                     "budget_line_item_id": id,
                     "agreement_id": bli.agreement_id,
                     "requested_de_obligation_amount": data["requested_amount"],
-                    "original_obligated_amount": float(bli.amount or 0),
+                    # The true lifetime original, not the current (possibly already-reduced)
+                    # amount -- `bli.amount` only when this line has never been de-obligated
+                    # before (shared review on #6597).
+                    "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),
                 }
             )
             return make_response_with_headers(self._response_schema.dump(bli), 200)

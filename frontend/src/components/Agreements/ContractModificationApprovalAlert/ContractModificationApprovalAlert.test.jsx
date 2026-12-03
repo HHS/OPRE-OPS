@@ -49,6 +49,14 @@ describe("ContractModificationApprovalAlert", () => {
         expect(screen.getByRole("heading", { name: "Contract Modification Approved" })).toBeInTheDocument();
     });
 
+    it("shows an approved modification with the Director's notes too, not just a decline (Figma)", () => {
+        mockRequests([{ id: 9, status: "APPROVED" }]);
+        renderAlert([reviewOutcome(78, "APPROVED", "Looks good!")]);
+
+        expect(screen.getByRole("heading", { name: "Contract Modification Approved" })).toBeInTheDocument();
+        expect(screen.getByText("Looks good!")).toBeInTheDocument();
+    });
+
     it("shows a declined modification with the Director's notes, and dismisses it", () => {
         mockRequests([{ id: 9, status: "DECLINED" }]);
         renderAlert([reviewOutcome(77, "DECLINED", "Let's talk Tuesday")]);

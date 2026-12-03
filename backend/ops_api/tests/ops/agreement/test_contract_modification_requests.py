@@ -149,6 +149,11 @@ def test_submit_puts_edits_in_review_and_notifies_the_director(
         "A Contract Modification has been submitted for your review. "
         "You can review and approve or decline it from your For Review list."
     )
+    # The link goes to the dedicated Mod Approval review page, not the Award & Modifications
+    # tab (which only lists edits not yet attached to a modification -- it can't be used to
+    # actually approve/decline this request once it's been submitted).
+    assert f"/agreements/{agreement.id}/review-modification" in notification.message
+    assert "award-modifications" not in notification.message
 
     # AC13: who / when / what / remote IP.
     event = _latest_event(loaded_db, OpsEventType.START_CONTRACT_MODIFICATION)

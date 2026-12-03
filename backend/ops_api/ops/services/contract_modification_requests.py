@@ -336,7 +336,10 @@ class ContractModificationRequestService:
     def _notify_division_directors(self, request: ContractModificationRequest) -> None:
         directors, deputies = get_division_directors_for_agreement(request.agreement)
         fe_url = current_app.config.get("OPS_FRONTEND_URL")
-        link = f"{fe_url}/agreements/{request.agreement_id}/award-modifications"
+        # The dedicated Mod Approval review page (OPS-6489), not the Award & Modifications tab --
+        # that tab only lists edits not yet attached to a modification, so it can't be used to
+        # actually approve/decline this request once it's been submitted.
+        link = f"{fe_url}/agreements/{request.agreement_id}/review-modification"
         for recipient_id in set(directors) | set(deputies):
             self._notification_service.create(
                 {
@@ -369,13 +372,18 @@ class ContractModificationRequestService:
         )
 
     def _notify_submitter(self, request: ContractModificationRequest) -> None:
+        """Every mod type, de-obligation included, gets the same generic outcome message
+        (Figma: the approve/decline alert never names per-line amounts, and reviewer notes are
+        never embedded in the message text -- the frontend's `ContractModificationApprovalAlert`
+        renders `reviewer_notes` in its own separate "Notes:" block for both outcomes). The
+        per-line original/de-obligated/remaining amounts this story's AC9 asks for are shown
+        elsewhere instead: the budget line's own details, and the agreement history."""
         approved = request.status == ContractModificationRequestStatus.APPROVED
         self._notification_service.create(
             {
                 "contract_modification_request_id": request.id,
                 "title": f"Contract Modification {'Approved' if approved else 'Declined'}",
-                "message": self._de_obligation_submitter_message(request, approved)
-                or (
+                "message": (
                     "Your Contract Modification has been successfully approved by your Division Director, "
                     "and the procurement process has started."
                     if approved
@@ -387,30 +395,6 @@ class ContractModificationRequestService:
             },
             commit=False,
         )
-
-    @staticmethod
-    def _de_obligation_submitter_message(request: ContractModificationRequest, approved: bool) -> Optional[str]:
-        """A de-obligation-specific outcome message, naming the per-line de-obligated and
-        remaining amounts and any reviewer notes (AC9). Other mod types keep the generic message
-        in ``_notify_submitter`` unchanged -- a de-obligation-specific notification is this
-        story's job, not a rewrite of every mod type's outcome message (OPS-6489)."""
-        de_obligation_edits = [
-            edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
-        ]
-        if not de_obligation_edits:
-            return None
-        notes_suffix = f" Reviewer notes: {request.reviewer_notes}" if request.reviewer_notes else ""
-        if not approved:
-            return f"Your de-obligation request has been declined by your Division Director.{notes_suffix}"
-        lines = "; ".join(
-            "budget line {bli_id}: de-obligated {deobligated}, {remaining} remaining obligated".format(
-                bli_id=edit.budget_line_item_id,
-                deobligated="${:,.2f}".format(Decimal(str(edit.new_value))),
-                remaining="${:,.2f}".format(Decimal(str(edit.old_value)) - Decimal(str(edit.new_value))),
-            )
-            for edit in de_obligation_edits
-        )
-        return f"Your de-obligation request has been approved by your Division Director. {lines}.{notes_suffix}"
 
     @staticmethod
     def can_review(request: ContractModificationRequest, user) -> bool:

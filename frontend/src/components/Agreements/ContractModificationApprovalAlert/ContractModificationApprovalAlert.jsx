@@ -87,7 +87,7 @@ function ContractModificationApprovalAlert({ agreementId, notifications, isVisib
                 isClosable={true}
                 setIsAlertVisible={() => dismiss(latestOutcome.id)}
             >
-                {!approved && reviewerNotes && (
+                {reviewerNotes && (
                     <div className="margin-top-2">
                         <strong>Notes:</strong> {reviewerNotes}
                     </div>
