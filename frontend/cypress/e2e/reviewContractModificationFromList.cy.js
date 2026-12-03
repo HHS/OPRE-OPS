@@ -215,22 +215,23 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         // follow-up): it shows as its own "Pending" record on Award & Modifications, with the
         // original/cumulative de-obligated amounts AC27 requires stay viewable. A re-run (or a
         // Cypress retry) of this test on this shared agreement can leave an earlier attempt's
-        // own approved-but-unlinked de-obligation around too -- sorted oldest-first, so this
-        // run's own record is always the *last* "Pending" accordion on the page.
+        // own approved-but-unlinked de-obligation around too -- the API returns them
+        // oldest-first, but AgreementAwardModifications.jsx reverses that for display, so this
+        // run's own (newest) record is always the *first* "Pending" accordion on the page.
         // cy.contains(selector, text) narrows to its own best match, not every matching
-        // element, so .last() on it can't reliably pick the newest one -- explicitly collect
+        // element, so .first() on it can't reliably pick the newest one -- explicitly collect
         // every accordion and filter to the ones containing "Pending" first.
-        const lastPendingAccordion = () =>
+        const firstPendingAccordion = () =>
             cy
                 .get('[data-cy^="award-mod-accordion-"]')
                 .filter((_index, el) => el.textContent.includes("Pending"))
-                .last();
+                .first();
 
         cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
-        lastPendingAccordion().find("button.usa-accordion__button").first().click();
+        firstPendingAccordion().find("button.usa-accordion__button").first().click();
         // Re-query fresh rather than reusing a DOM alias: expanding the accordion re-renders
         // its content, and the alias's cached element can be stale by the time this runs.
-        lastPendingAccordion().within(() => {
+        firstPendingAccordion().within(() => {
             cy.contains("Modification Information").should("be.visible");
             // Modification Date/Amount are TBD, not a stand-in value: they describe the
             // formal award via the Procurement Tracker, which de-obligation doesn't go
