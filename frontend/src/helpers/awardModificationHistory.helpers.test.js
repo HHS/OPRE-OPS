@@ -165,7 +165,7 @@ describe("awardModificationHistory helpers", () => {
                 ...awardRecord,
                 is_modification: true,
                 fiscal_year_label: "Pending",
-                modification_number: "Pending",
+                modification_number: null,
                 original_obligated_amount: "500000.00",
                 total_de_obligated_to_date: "100000.00"
             };

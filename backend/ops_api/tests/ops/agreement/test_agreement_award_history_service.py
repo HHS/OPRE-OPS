@@ -524,18 +524,19 @@ class TestPendingDeObligationRecords:
             response = review_contract_modification(division_director_auth_client, mod_request_id, "APPROVE")
             assert response.status_code == 200, response.json
 
-            loaded_db.expire_all()
-            request = loaded_db.get(ContractModificationRequest, mod_request_id)
-
             service = AgreementAwardHistoryService(loaded_db)
             records = service.get_award_history(agreement.id)
             assert len(records) == 1
             record = records[0]
             assert record["fiscal_year_label"] == "Pending"
-            assert record["modification_number"] == "Pending"
+            # The record's own state is "Pending" (the accordion title); "Modification Date" /
+            # "Modification Amount" / "Modification #" describe the formal award via the
+            # Procurement Tracker, which de-obligation doesn't go through yet -- TBD, not a
+            # stand-in from the approval itself.
+            assert record["modification_number"] is None
+            assert record["award_date"] is None
+            assert record["award_amount"] is None
             assert record["is_modification"] is True
-            assert record["award_date"] == request.reviewed_on.date()
-            assert record["award_amount"] == Decimal("100000.00")
             assert record["original_obligated_amount"] == Decimal("500000.00")
             assert record["total_de_obligated_to_date"] == Decimal("100000.00")
             assert record["obligated_to_date"] == Decimal("400000.00")
@@ -576,7 +577,7 @@ class TestPendingDeObligationRecords:
             records = service.get_award_history(agreement.id)
             assert len(records) == 1
             record = records[0]
-            assert record["award_amount"] == Decimal("150000.00")
+            assert record["award_amount"] is None
             assert record["original_obligated_amount"] == Decimal("800000.00")
             assert record["total_de_obligated_to_date"] == Decimal("150000.00")
             assert record["obligated_to_date"] == Decimal("650000.00")
@@ -615,7 +616,7 @@ class TestPendingDeObligationRecords:
             records = service.get_award_history(agreement.id)
             assert len(records) == 1
             record = records[0]
-            assert record["award_amount"] == Decimal("100000.00")
+            assert record["award_amount"] is None
             assert record["original_obligated_amount"] == Decimal("500000.00")
             assert record["total_de_obligated_to_date"] == Decimal("100000.00")
             assert record["obligated_to_date"] == Decimal("400000.00")
@@ -666,13 +667,14 @@ class TestPendingDeObligationRecords:
             first, second = records
             # The first request's own record is unchanged by the second approval -- including
             # its contract_total, which used to come from the live (so now $350,000) total.
-            assert first["award_amount"] == Decimal("100000.00")
+            # award_amount/award_date are always None -- see the service's own docstring.
+            assert first["award_amount"] is None
             assert first["original_obligated_amount"] == Decimal("500000.00")
             assert first["total_de_obligated_to_date"] == Decimal("100000.00")
             assert first["obligated_to_date"] == Decimal("400000.00")
             assert first["contract_total"] == Decimal("400000.00")
             # The second request's record reflects the cumulative total as of its own approval.
-            assert second["award_amount"] == Decimal("50000.00")
+            assert second["award_amount"] is None
             assert second["original_obligated_amount"] == Decimal("500000.00")
             assert second["total_de_obligated_to_date"] == Decimal("150000.00")
             assert second["obligated_to_date"] == Decimal("350000.00")

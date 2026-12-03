@@ -232,11 +232,15 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         // its content, and the alias's cached element can be stale by the time this runs.
         lastPendingAccordion().within(() => {
             cy.contains("Modification Information").should("be.visible");
+            // Modification Date/Amount are TBD, not a stand-in value: they describe the
+            // formal award via the Procurement Tracker, which de-obligation doesn't go
+            // through yet.
+            cy.contains("Modification Date").should("be.visible");
             cy.contains("Modification Amount").should("be.visible");
-            cy.contains("$200.00").should("be.visible");
             cy.contains("Original Obligated Amount").should("be.visible");
             cy.contains("$1,000.00").should("be.visible");
             cy.contains("Total De-obligated to Date").should("be.visible");
+            cy.contains("$200.00").should("be.visible");
             cy.contains("Obligated to Date").should("be.visible");
             cy.contains("$800.00").should("be.visible");
             cy.contains("Vendor Information").should("not.exist");

@@ -33,6 +33,12 @@ This is the de-obligation record's only home: the line's details (``BudgetLineIt
 agreement history already show the original/cumulative amounts, but neither is "the
 modification record" the issue's AC asks for. The equivalent gap for other mod types (Modified
 LOE, Admin, As-Is) is real but out of scope here.
+
+Its "Modification Date" / "Modification Amount" / "Modification #" fields stay null (TBD):
+those describe the formal award, which only exists once a mod goes through the Procurement
+Tracker (still being developed for de-obligation) and gets a real ``ProcurementAction``. Only
+the de-obligation-specific fields AC27 asks for — Original Obligated Amount / Total
+De-obligated to Date / Obligated to Date — are populated, from the edit's own snapshot.
 """
 
 from datetime import date
@@ -76,9 +82,10 @@ def _to_decimal(value: Optional[object]) -> Decimal:
     return Decimal(str(value))
 
 
-# The accordion title and "Modification #" field for a synthesized Pending record (OPS-6489
-# follow-up) -- deliberately not FY-prefixed like a real cycle's label; the user asked for
-# exactly this placeholder, nothing else.
+# The accordion title for a synthesized Pending record (OPS-6489 follow-up) -- deliberately not
+# FY-prefixed like a real cycle's label; the user asked for exactly this placeholder, nothing
+# else. The record's own "Modification #" field is null (TBD), not this label: the record's
+# state is "Pending", but that field itself genuinely has no value yet.
 PENDING_MODIFICATION_LABEL = "Pending"
 
 
@@ -314,11 +321,9 @@ class AgreementAwardHistoryService:
             edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
         ]
 
-        modification_amount = Decimal("0")
         original_obligated_amount = Decimal("0")
         total_de_obligated_to_date = Decimal("0")
         for edit in de_obligation_edits:
-            modification_amount += _to_decimal(edit.new_value)
             # Always the submit-time snapshot on the edit itself, never the budget line's
             # current (live) hybrid properties: a later approval on this same line changes
             # those going forward, which would retroactively change what THIS already-decided
@@ -335,13 +340,18 @@ class AgreementAwardHistoryService:
                 edit.new_value
             )
         obligated_to_date = original_obligated_amount - total_de_obligated_to_date
-        action_date = request.reviewed_on.date() if request.reviewed_on else None
+        # The request's own approval date/amount, used only to sort this record among the
+        # others (below) -- never displayed as "Modification Date"/"Modification Amount":
+        # those fields describe the formal award via the Procurement Tracker, which a
+        # de-obligation modification doesn't go through (still being developed), so they stay
+        # TBD here rather than showing this approval-time stand-in as if it were that.
+        sort_date = request.reviewed_on.date() if request.reviewed_on else None
 
         record = {
             "fiscal_year_label": PENDING_MODIFICATION_LABEL,
             "is_modification": True,
-            "award_date": action_date,
-            "award_amount": modification_amount,
+            "award_date": None,
+            "award_amount": None,
             "obligated_to_date": obligated_to_date,
             "original_obligated_amount": original_obligated_amount,
             "total_de_obligated_to_date": total_de_obligated_to_date,
@@ -357,7 +367,10 @@ class AgreementAwardHistoryService:
                 else agreement.applied_agreement_total
             ),
             "contract_number": agreement.contract_number,
-            "modification_number": PENDING_MODIFICATION_LABEL,
+            # Null, not PENDING_MODIFICATION_LABEL: the record's own state is "Pending" (the
+            # accordion title), but this field genuinely has no value yet, same as any other
+            # not-yet-known field -- the frontend's existing NO_DATA ("TBD") fallback applies.
+            "modification_number": None,
             "requisition_approval_date": (
                 pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
             ),
@@ -368,7 +381,7 @@ class AgreementAwardHistoryService:
             "purchase_order_number": agreement.po_number,
             "task_order_number": agreement.task_order_number,
         }
-        return _AwardHistoryEntry(sort_date=action_date, is_modification=True, record=record)
+        return _AwardHistoryEntry(sort_date=sort_date, is_modification=True, record=record)
 
     def _build_record(
         self,
