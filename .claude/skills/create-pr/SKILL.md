@@ -32,9 +32,12 @@ git status -sb
 
 # Recent merged PRs for style reference
 gh pr list --state merged --limit 5 --json title,body
+```
 
-# Open PRs in the repo, to check for one that already exists on this branch
-gh pr list --state open --json number,url,headRefName,title
+From `git status -sb`'s first line (after `## `, before any `...`), note the current branch name and write it literally into the next command — `gh pr list` only returns its first 30 results by default, so filter by `--head` rather than scanning the whole open list, which could miss an older duplicate once the repo has more than 30 open PRs:
+
+```bash
+gh pr list --head <branch-name> --state open --json number,url,headRefName,title
 ```
 
 Then read `.github/pull_request_template.md` with the Read tool — it's the body skeleton.
@@ -96,9 +99,9 @@ Never write `Closes`, `Fixes` or `Resolves` before the issue. GitHub would close
 
 Write steps for whoever will actually test the PR — often a UX designer, QA, or PM clicking through the app, not a developer reading code. Avoid dev jargon (component names, hook names, API routes, SQL); describe pages, buttons and labels the way the app shows them.
 
-- **Don't tell them to run the automated suite.** CI already runs unit, integration, and Cypress tests on every push, including this one — steps like `bun run test` or `pipenv run pytest` just ask the tester to redo CI's job. Write steps for what CI *can't* check: does this look and behave right to a person.
+- **Don't tell them to run the automated suite — but only when CI actually covers this PR.** `.github/workflows/ci.yml`'s `pull_request` trigger is scoped to PRs into `main`, which is the normal case: there, CI already runs unit, integration, and Cypress tests on every push, so steps like `bun run test` or `pipenv run pytest` just ask the tester to redo CI's job — write steps for what CI *can't* check instead: does this look and behave right to a person. If this PR's base isn't `main` (a stacked PR onto another feature branch), CI won't run those automatically — include the relevant automated-test commands in that case, since nothing else will.
 - **Assume they'll use the PR's preview environment**, not local Docker. A same-repo PR labelled `preview` gets a deploy at `pr-<N>.ops.opre.acf.gov` (see [preview-environments.md](../../../docs/developers/preview-environments.md)) — log in with FakeAuth and name whichever role the steps need (e.g. "Budget Team Member"). Only write local-Docker steps if the change isn't reachable on a preview — previews don't support HHS AMS login, `/storybook`, `/docs/*`, or document upload.
-- **Assume the already-seeded test data is enough.** Previews, dev, and local Docker all load the same seed data (`import_test_data.sh`) — don't tell the tester to run a load script or create new records. If the diff or its tests point at a specific existing CAN, agreement, or project, name it; otherwise just say "any existing CAN" / "any existing agreement" rather than a path to create one.
+- **Assume the already-seeded test data is enough — unless creating a record is the feature itself.** Previews, dev, and local Docker all load the same seed data (`import_test_data.sh`) — don't tell the tester to run a load script or create a new record just to reach a starting state the seed data already provides. If the diff or its tests point at a specific existing CAN, agreement, or project, name it; otherwise just say "any existing CAN" / "any existing agreement" rather than a path to create one. If the PR's own behavior under test *is* a creation flow (e.g. "Create new project"), the tester has to create one to exercise it — write those steps normally.
 - If the change is backend-only with no UI-visible effect (a migration, an ETL script, an internal refactor with no observable behavior change), it's fine to describe a technical check instead — but keep it as plain as the change allows, and still skip steps CI already covers.
 
 ### A11y impact
