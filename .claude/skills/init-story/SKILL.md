@@ -44,6 +44,8 @@ gh issue view <NUMBER> --json title,body,labels -q '{title: .title, body: .body}
 
 If this command fails for any reason (not authenticated, issue not found, no network), tell the developer what failed and ask them to provide the issue title, acceptance criteria, and any relevant background manually before continuing.
 
+Once you have the issue title, rename this Claude Code session with the `mcp__ccd_session_mgmt__set_session_title` tool (`session_id: "self"`) so it reflects the story instead of the literal command. Use the format `<issue-number> - <short description>`, where the description is a 2-4 word gist of the issue title (not "init story <number>"). For example, issue 6588 titled "Budget line can lose its grant number link after an edit-bundle save" becomes `6588 - Grant BLI bug`. If this rename call fails or is skipped, don't block on it — continue with the rest of this skill.
+
 Extract from the issue body:
 - **User story** (look for "As a..." or "User Story" section)
 - **Acceptance criteria** (look for checkboxes `- [ ]`, numbered lists, or bullet points describing requirements)
