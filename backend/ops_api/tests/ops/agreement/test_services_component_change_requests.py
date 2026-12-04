@@ -35,6 +35,7 @@ from models import (
     User,
 )
 from ops_api.ops.services.change_requests import ChangeRequestService
+from ops_api.ops.services.contract_modification_edits import SC_IN_REVIEW_MODIFICATION_MESSAGE
 
 SYSTEM_OWNER_USER_ID = 503
 BASIC_USER_ID = 521
@@ -959,6 +960,31 @@ def test_period_edit_and_delete_blocked_while_its_edit_is_in_review(
     for client in (basic_user_auth_client, power_user_auth_client):
         response = client.delete(url_for("api.services-component-item", id=sc2_id))
         assert response.status_code == 400, response.json
+
+    loaded_db.expire_all()
+    assert loaded_db.get(ServicesComponent, sc2_id).period_end == datetime.date(2044, 1, 31)
+
+
+def test_sc_stays_locked_while_in_review_after_the_flag_is_turned_off(
+    modified_loe_enabled, app, basic_user_auth_client, power_user_auth_client, loaded_db, awarded_agreement, app_ctx
+):
+    """ENABLE_MODIFIED_LOE_EDITS only stops new requests; turning it off mid-review must not
+    unlock what the Division Director is reviewing (#6585)."""
+    sc2_id = _sc_with_period(loaded_db, awarded_agreement, 2).id
+    assert _patch_sc(basic_user_auth_client, sc2_id, {"period_end": "2044-01-31"}).status_code == 200
+    submit_response = _submit(basic_user_auth_client, awarded_agreement.id)
+    assert submit_response.status_code == 201, submit_response.json
+    app.config["ENABLE_MODIFIED_LOE_EDITS"] = False
+
+    item_url = url_for("api.services-component-item", id=sc2_id)
+    assert basic_user_auth_client.get(item_url).json["in_review_modification"] is True
+    for client in (basic_user_auth_client, power_user_auth_client):
+        response = _patch_sc(client, sc2_id, {"period_end": "2044-06-30"})
+        assert response.status_code == 400, response.json
+        assert response.json["errors"]["services_component"] == [SC_IN_REVIEW_MODIFICATION_MESSAGE]
+        response = client.delete(item_url)
+        assert response.status_code == 400, response.json
+        assert response.json["errors"]["services_component"] == [SC_IN_REVIEW_MODIFICATION_MESSAGE]
 
     loaded_db.expire_all()
     assert loaded_db.get(ServicesComponent, sc2_id).period_end == datetime.date(2044, 1, 31)
