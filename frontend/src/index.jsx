@@ -43,6 +43,7 @@ import {
     ReviewBudgetTeamRequisition
 } from "./pages/agreements/pre-award-approval";
 import { RequestAwardApproval, ApproveAwardApproval, EditAwardApproval } from "./pages/agreements/award-approval";
+import { ApproveModApproval } from "./pages/agreements/mod-approval";
 import UserDetail from "./pages/users/detail/UserDetail";
 import UploadDocument from "./components/Agreements/Documents/UploadDocument.jsx";
 import EditUser from "./pages/users/edit/EditUser";
@@ -171,50 +172,14 @@ const router = createBrowserRouter(
                 <Route
                     path="/users/:id/*"
                     element={<UserDetail />}
-                    handle={{
-                        crumb: () => (
-                            <div>
-                                <Link
-                                    to="/"
-                                    className="text-primary"
-                                >
-                                    Users
-                                </Link>
-                            </div>
-                        )
-                    }}
                 />
                 <Route
                     path="/users/edit/:id"
                     element={<EditUser />}
-                    handle={{
-                        crumb: () => (
-                            <div>
-                                <Link
-                                    to="/"
-                                    className="text-primary"
-                                >
-                                    Edit User
-                                </Link>
-                            </div>
-                        )
-                    }}
                 />
                 <Route
                     path="/users/edit"
                     element={<EditUser />}
-                    handle={{
-                        crumb: () => (
-                            <div>
-                                <Link
-                                    to="/"
-                                    className="text-primary"
-                                >
-                                    Edit User
-                                </Link>
-                            </div>
-                        )
-                    }}
                 />
                 <Route
                     path="/agreements/:id/*"
@@ -334,6 +299,13 @@ const router = createBrowserRouter(
                 <Route
                     path="/agreements/:id/review-award"
                     element={<ApproveAwardApproval />}
+                    handle={{
+                        crumb: () => listCrumb("agreements")
+                    }}
+                />
+                <Route
+                    path="/agreements/:id/review-modification"
+                    element={<ApproveModApproval />}
                     handle={{
                         crumb: () => listCrumb("agreements")
                     }}

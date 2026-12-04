@@ -37,6 +37,7 @@ from models.utils import add_obj_to_db_history
 from ops_api.ops.services.agreement_award_history import _SUPPORTED_AGREEMENT_TYPES
 from ops_api.ops.services.ops_service import ResourceNotFoundError, ValidationError
 from ops_api.ops.utils.budget_line_items_helpers import agreement_tracks_contract_modifications
+from ops_api.ops.utils.contract_modification_edits_helpers import edit_target
 
 SC_ADDITION_IN_MODIFICATION_MESSAGE = (
     "This Services Component's addition is in a contract modification that is in review, "
@@ -215,6 +216,13 @@ class ContractModificationEditService:
             float(requested_amount),
             user_id,
             modification_type=ModificationEditType.DE_OBLIGATION,
+            # Stored on the edit, not looked up from the budget line when read (OPS-6489 review):
+            # the line may be deleted later, same reasoning as services_component_display_name
+            # (see ContractModificationEdit's docstring). Approval re-takes these from the line
+            # just before reducing it (ContractModificationRequestService._apply_de_obligation_edits),
+            # so a correction made in between is reflected.
+            budget_line_original_obligated_amount=budget_line_item.original_obligated_amount,
+            budget_line_total_de_obligated_to_date=budget_line_item.total_de_obligated_to_date,
         )
         budget_line_item.requested_de_obligation_amount = requested_amount
         try:
@@ -418,6 +426,8 @@ class ContractModificationEditService:
         user_id: int,
         modification_type: ModificationEditType = ModificationEditType.MODIFIED_LOE,
         services_component_display_name: Optional[str] = None,
+        budget_line_original_obligated_amount=None,
+        budget_line_total_de_obligated_to_date=None,
     ) -> None:
         self.db_session.add(
             ContractModificationEdit(
@@ -435,6 +445,8 @@ class ContractModificationEditService:
                 # created_by/updated_by hook (handle_create_update_by_attrs) runs at commit.
                 created_by=user_id,
                 updated_by=user_id,
+                budget_line_original_obligated_amount=budget_line_original_obligated_amount,
+                budget_line_total_de_obligated_to_date=budget_line_total_de_obligated_to_date,
             )
         )
 
@@ -517,15 +529,7 @@ class ContractModificationEditService:
         latest = {}
         deleted = set()
         for edit in edits:
-            # Services Component rows have no budget line, so they're keyed by SC instead;
-            # otherwise two SC adds would collapse into one (OPS-6440).
-            if edit.services_component_id is not None:
-                target = ("sc", edit.services_component_id)
-            elif edit.budget_line_item_id is None:
-                # Agreement-level edits, e.g. a COR change (OPS-3153)
-                target = ("agreement", edit.agreement_id)
-            else:
-                target = ("bli", edit.budget_line_item_id)
+            target = edit_target(edit)
             if edit.field == "delete":
                 deleted.add(target)
             key = (target, edit.field)

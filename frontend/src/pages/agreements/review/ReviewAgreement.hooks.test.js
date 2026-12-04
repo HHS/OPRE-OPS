@@ -433,6 +433,67 @@ describe("useReviewAgreement", () => {
         });
     });
 
+    it("escapes reviewer notes but keeps the Notes label", async () => {
+        const { result } = renderHook(() => useReviewAgreement(77));
+
+        act(() => {
+            result.current.handleActionChange(actionOptions.CHANGE_DRAFT_TO_PLANNED);
+            result.current.handleSelectBLI(101);
+            result.current.setNotes("a <i>b</i>\nc");
+        });
+
+        await waitFor(() => {
+            expect(result.current.selectedBudgetLines.map((item) => item.id)).toEqual([101]);
+        });
+
+        act(() => {
+            result.current.handleSendToApproval();
+        });
+
+        await waitFor(() => {
+            expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ heading: "Changes Sent to Approval" }));
+        });
+        expect(setAlertMock.mock.calls.at(-1)[0].message).toContain(
+            "<strong>Notes:</strong> a &lt;i&gt;b&lt;/i&gt;\nc"
+        );
+    });
+
+    it("escapes the agreement name in the updated alert", async () => {
+        useGetAgreementByIdQueryMock.mockReturnValue({
+            isSuccess: true,
+            data: makeAgreement({ name: "Study <b>pilot</b> & Co" }),
+            error: null,
+            isLoading: false
+        });
+        useGetVersionQueryMock.mockReturnValue({
+            data: { version: "1.0.0", skip_cr_for_draft_planned: true },
+            isSuccess: true
+        });
+
+        const { result } = renderHook(() => useReviewAgreement(77));
+
+        act(() => {
+            result.current.handleActionChange(actionOptions.CHANGE_DRAFT_TO_PLANNED);
+            result.current.handleSelectBLI(101);
+        });
+
+        await waitFor(() => {
+            expect(result.current.selectedBudgetLines.map((item) => item.id)).toEqual([101]);
+        });
+
+        act(() => {
+            result.current.handleSendToApproval();
+        });
+
+        await waitFor(() => {
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    message: "The agreement Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co has been successfully updated."
+                })
+            );
+        });
+    });
+
     it("clears notes when the action is switched, so stale notes aren't sent for the new action", async () => {
         const { result } = renderHook(() => useReviewAgreement(77));
 
@@ -699,6 +760,43 @@ describe("useReviewAgreement", () => {
             result.current.handleSendToApproval();
         });
 
+        expect(result.current.showModal).toBe(false);
+        await waitFor(() => {
+            expect(updateBudgetLineItemMock).toHaveBeenCalled();
+        });
+    });
+
+    it("sends Draft→Planned on an Awarded agreement without the modal for a superuser, matching the backend bypass", async () => {
+        useGetAgreementByIdQueryMock.mockReturnValue({
+            isSuccess: true,
+            data: makeAgreement({ is_awarded: true }),
+            error: null,
+            isLoading: false
+        });
+        useGetVersionQueryMock.mockReturnValue({
+            data: { version: "1.0.0", skip_cr_for_draft_planned: true, enable_modified_loe_edits: true },
+            isSuccess: true
+        });
+        useIsUserSuperUserMock.mockReturnValue(true);
+
+        const { result } = renderHook(() => useReviewAgreement(77));
+
+        act(() => {
+            result.current.handleActionChange(actionOptions.CHANGE_DRAFT_TO_PLANNED);
+            result.current.handleSelectBLI(101);
+        });
+
+        await waitFor(() => {
+            expect(result.current.selectedBudgetLines.map((item) => item.id)).toEqual([101]);
+        });
+
+        act(() => {
+            result.current.handleSendToApproval();
+        });
+
+        // A superuser's edit bypasses modification tracking on the backend (existing_bypass in
+        // budget_line_items.py), so the "will require a contract modification" confirmation --
+        // which promises Award & Modifications tracking -- must not be shown to them.
         expect(result.current.showModal).toBe(false);
         await waitFor(() => {
             expect(updateBudgetLineItemMock).toHaveBeenCalled();

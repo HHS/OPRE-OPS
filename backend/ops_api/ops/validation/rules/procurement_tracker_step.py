@@ -117,7 +117,7 @@ class CompletedByUpdateAuthorizationRule(ValidationRule):
 class NoUpdatingCompletedProcurementStepRule(ValidationRule):
     """
     Validates that completed procurement tracker steps cannot be updated,
-    except when the only field being updated is the notes.
+    except when the only field being updated is the notes. Skipped steps can't be updated at all.
     AWARD steps are also exempt when the PATCH only contains approval-response fields, because
     Budget Team approval happens after the COR completes (status=COMPLETED) the step.
     """
@@ -131,6 +131,11 @@ class NoUpdatingCompletedProcurementStepRule(ValidationRule):
         return "No Updating Completed Procurement Step"
 
     def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
+        # A SKIPPED step (e.g. steps 2-4 of an As-Is contract mod, OPS-6513) isn't part of this
+        # procurement cycle, so nothing on it can be filled in.
+        if procurement_tracker_step.status == ProcurementTrackerStepStatus.SKIPPED:
+            raise ValidationError({"status": "Cannot update a procurement tracker step that is skipped."})
+
         if procurement_tracker_step.status != ProcurementTrackerStepStatus.COMPLETED:
             return
 
@@ -659,7 +664,7 @@ class NoBLIsInReviewForApprovalRequestRule(ValidationRule):
 
 class Step4CompletionRequiredForApprovalRequestRule(ValidationRule):
     """
-    Validates that Step 4 (Evaluation) is completed before allowing pre-award approval requests.
+    Validates that Step 4 (Evaluation) is completed (or skipped) before allowing pre-award approval requests.
     Only checks when approval_requested is being set to true for PRE_AWARD steps.
     """
 
@@ -699,8 +704,8 @@ class Step4CompletionRequiredForApprovalRequestRule(ValidationRule):
                 }
             )
 
-        # Step 4 must be completed
-        if step_4.status != ProcurementTrackerStepStatus.COMPLETED:
+        # Step 4 must be completed, or skipped by this cycle (an As-Is contract mod, OPS-6513)
+        if step_4.status not in (ProcurementTrackerStepStatus.COMPLETED, ProcurementTrackerStepStatus.SKIPPED):
             raise ValidationError(
                 {
                     "approval_requested": f"Cannot request pre-award approval: Step 4 (Evaluation) must be completed first. Current status: {step_4.status}"
@@ -858,6 +863,74 @@ class AwardApprovalResponseValidationRule(ValidationRule):
         current_status = procurement_tracker_step.award_approval_status
         if current_status == "APPROVED":
             raise ValidationError({"approval_status": "This award approval request has already been approved."})
+
+
+class ContractModAwardNotBaseRule(ValidationRule):
+    """
+    Rejects "Base" as the Modification # of a contract mod's AWARD step (OPS-6513). "Base" is the
+    initial award; a contract mod comes after it, so its number is a P number. Awarding the mod copies
+    this number to ``AgreementMod.number``.
+    """
+
+    @property
+    def name(self) -> str:
+        return "Contract Mod AWARD Modification # Not Base"
+
+    def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
+        from models.procurement_action import AwardType, ProcurementAction
+        from models.procurement_tracker import DEFAULT_AWARD_MODIFICATION_NUMBER
+
+        if context.updated_fields.get("modification_number") != DEFAULT_AWARD_MODIFICATION_NUMBER:
+            return
+
+        tracker = procurement_tracker_step.procurement_tracker
+        action_id = getattr(tracker, "procurement_action", None) if tracker else None
+        action = context.db_session.get(ProcurementAction, action_id) if action_id else None
+        if action and action.award_type == AwardType.MODIFICATION and action.agreement_mod_id is not None:
+            raise ValidationError({"modification_number": "A contract modification's Modification # can't be Base."})
+
+
+class ModificationNumberNotUsedRule(ValidationRule):
+    """
+    Rejects a P number (Modification #) that another tracker on the same agreement already uses on
+    its AWARD step (OPS-6513): each contract mod gets its own number. "Base" isn't checked here.
+    """
+
+    @property
+    def name(self) -> str:
+        return "AWARD Modification # Not Already Used"
+
+    def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
+        from sqlalchemy import select
+
+        from models.procurement_tracker import (
+            DEFAULT_AWARD_MODIFICATION_NUMBER,
+            DefaultProcurementTrackerStep,
+            ProcurementTracker,
+        )
+
+        number = context.updated_fields.get("modification_number")
+        if not number or number == DEFAULT_AWARD_MODIFICATION_NUMBER:
+            return
+
+        tracker = procurement_tracker_step.procurement_tracker
+        if tracker is None:
+            return
+        used_elsewhere = context.db_session.execute(
+            select(DefaultProcurementTrackerStep.id)
+            .join(ProcurementTracker, DefaultProcurementTrackerStep.procurement_tracker_id == ProcurementTracker.id)
+            .where(
+                ProcurementTracker.agreement_id == tracker.agreement_id,
+                ProcurementTracker.id != tracker.id,
+                DefaultProcurementTrackerStep.step_type == ProcurementTrackerStepType.AWARD,
+                DefaultProcurementTrackerStep.award_modification_number == number,
+            )
+            .limit(1)
+        ).first()
+        if used_elsewhere is not None:
+            raise ValidationError(
+                {"modification_number": f"Modification # {number} is already used on this agreement."}
+            )
 
 
 class AwardApprovalObligatedDateRequiredRule(ValidationRule):

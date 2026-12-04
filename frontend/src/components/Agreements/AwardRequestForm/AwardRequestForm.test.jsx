@@ -289,10 +289,48 @@ describe("AwardRequestForm", () => {
             expect(screen.getByRole("option", { name: "P00020" })).toBeInTheDocument();
         });
 
+        it("offers only the Modification # options it is given, so a contract mod can't pick Base (OPS-6513)", () => {
+            renderForm({
+                modificationNumber: "P00001",
+                modificationNumberOptions: ["P00001", "P00002"]
+            });
+            const select = screen.getByLabelText("Modification #");
+            expect(
+                within(select)
+                    .getAllByRole("option")
+                    .map((option) => option.textContent)
+            ).toEqual(["P00001", "P00002"]);
+            expect(within(select).queryByRole("option", { name: "Base" })).not.toBeInTheDocument();
+        });
+
+        it("lists Modification # numbers other mods used, but they can't be selected (OPS-6513)", () => {
+            renderForm({
+                modificationNumber: "P00003",
+                modificationNumberOptions: ["P00001", "P00002", "P00003"],
+                usedModificationNumbers: ["P00001", "P00002"]
+            });
+            expect(screen.getByRole("option", { name: "P00001" })).toBeDisabled();
+            expect(screen.getByRole("option", { name: "P00002" })).toBeDisabled();
+            expect(screen.getByRole("option", { name: "P00003" })).toBeEnabled();
+        });
+
         it("renders Purchase Order # and Task Order # inputs", () => {
             renderForm();
             expect(screen.getByLabelText("Purchase Order #")).toBeInTheDocument();
             expect(screen.getByLabelText("Task Order #")).toBeInTheDocument();
+        });
+
+        it("shows a Select placeholder only while a contract mod has no Modification # yet (OPS-6513)", () => {
+            renderForm({ modificationNumber: "" });
+            const select = screen.getByLabelText("Modification #");
+            expect(select).toHaveValue("");
+            expect(screen.getByRole("option", { name: "- Select -" })).toBeInTheDocument();
+        });
+
+        it("has no Select placeholder once a Modification # is chosen", () => {
+            renderForm({ modificationNumber: "P00002" });
+            expect(screen.getByLabelText("Modification #")).toHaveValue("P00002");
+            expect(screen.queryByRole("option", { name: "- Select -" })).not.toBeInTheDocument();
         });
 
         it("calls onModificationNumberChange when a modification option is selected", () => {

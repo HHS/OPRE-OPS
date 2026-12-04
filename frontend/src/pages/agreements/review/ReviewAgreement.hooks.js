@@ -10,6 +10,7 @@ import {
 import { AgreementType } from "../agreements.constants";
 import { CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
 import { BLI_STATUS, groupByGrantNumber, groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
+import { escapeHtml } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import useGetUserFullNameFromId, { useIsUserSuperUser } from "../../../hooks/user.hooks";
 import useToggle from "../../../hooks/useToggle";
@@ -109,12 +110,15 @@ const useReviewAgreement = (agreementId) => {
     // Contract-modification tracking only applies with the ENABLE_MODIFIED_LOE_EDITS capability on.
     const tracksContractModifications = enableModifiedLoeEdits && isAgreementAwarded;
     const appliesImmediately = isDraftToPlannedAction && (tracksContractModifications || skipCrForDraftPlanned);
-    // No Division Director approval is involved for a tracked, direct-apply edit -- this only
-    // decides whether to show the informational confirmation before saving.
-    const requiresContractModification = tracksContractModifications && isDraftToPlannedAction;
     // Planned→Executing on an Awarded agreement requires a Contract Modification, so it isn't
     // offered. Superusers bypass this, matching the backend.
     const isSuperUser = useIsUserSuperUser();
+    // No Division Director approval is involved for a tracked, direct-apply edit -- this only
+    // decides whether to show the informational confirmation before saving. Excludes superusers:
+    // their Draft→Planned edit bypasses modification tracking entirely on the backend
+    // (existing_bypass in budget_line_items.py), so the confirmation's "will be tracked on the
+    // Award & Modifications Tab" promise would otherwise be wrong for them.
+    const requiresContractModification = tracksContractModifications && isDraftToPlannedAction && !isSuperUser;
     const blocksPlannedToExecuting = tracksContractModifications && !isSuperUser;
     const isAnythingSelected = getSelectedBudgetLines(budgetLines).length > 0;
     const isDRAFTSubmissionReady =
@@ -358,7 +362,7 @@ const useReviewAgreement = (agreementId) => {
                     setAlert({
                         type: "success",
                         heading: "Agreement Updated",
-                        message: `The agreement ${agreement?.name} has been successfully updated.`,
+                        message: `The agreement ${escapeHtml(agreement?.name)} has been successfully updated.`,
                         redirectUrl: `/agreements/${agreement?.id}/budget-lines`
                     });
                 } else {
@@ -369,7 +373,7 @@ const useReviewAgreement = (agreementId) => {
                             `Your changes have been successfully sent to your Division Director to review. Once approved, they will update on the agreement.\n\n` +
                             `<strong>Pending Changes:</strong>\n` +
                             `${statusChangeMessages}\n\n` +
-                            `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`,
+                            `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`,
 
                         redirectUrl: `/agreements/${agreement?.id}/budget-lines`
                     });

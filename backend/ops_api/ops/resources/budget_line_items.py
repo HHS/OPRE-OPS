@@ -149,7 +149,6 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
         Body: ``{"requested_amount": "100000.00"}``. A `requested_amount` of 0 or omitted
         clears a pending de-obligation instead of submitting one. Never touches `amount` --
         only the pending `requested_de_obligation_amount` the Agreement's totals net against.
-        Approving the resulting modification isn't supported yet (OPS-6489).
 
         Raises:
             ResourceNotFoundError: The budget line doesn't exist (404).
@@ -169,7 +168,9 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
                     "budget_line_item_id": id,
                     "agreement_id": bli.agreement_id,
                     "requested_de_obligation_amount": data["requested_amount"],
-                    "original_obligated_amount": float(bli.amount or 0),
+                    # An earlier approved de-obligation already reduced `amount`, so it's the
+                    # original only when the line has never been de-obligated.
+                    "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),
                 }
             )
             return make_response_with_headers(self._response_schema.dump(bli), 200)

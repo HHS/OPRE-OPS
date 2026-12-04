@@ -15,3 +15,13 @@
     border-bottom: 0.25em solid #b50909 !important;
     color: #b50909;
 }
+
+// A mod's changed field on the Mod Approval review page (OPS-6489). Plain USWDS utility classes
+// (border-bottom-2px, border-primary) lose to .usa-table td's own `border` shorthand above --
+// same specificity problem .table-item-error already works around with !important. Color and
+// width match the Figma reference's own underline exactly (a 3px #0050D8 line, not USWDS's
+// default primary blue #005ea2) -- the "BLI Status Change approval" frame's Status Column
+// (node 9533:231489 / 10866:69401) draws it as a 3px stroke="#0050D8" line.
+.contract-modification-highlight {
+    border-bottom: 3px solid #0050d8 !important;
+}

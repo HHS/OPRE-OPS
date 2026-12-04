@@ -101,6 +101,7 @@ const Alert = ({ children }) => {
                 >
                     <div>
                         {heading && <h1 className="usa-alert__heading">{heading}</h1>}
+                        {/* message is trusted HTML: callers must escapeHtml any user-entered or backend text (see frontend/CLAUDE.md "Alert Messages Render as HTML") */}
                         <p
                             className="usa-alert__text"
                             style={{ whiteSpace: "pre-wrap" }}

@@ -162,4 +162,13 @@ describe("StartModification", () => {
 
         expect(screen.getByText("Award & Modifications tab")).toBeInTheDocument();
     });
+
+    it("warns that procurement steps can't be completed for a modification yet", () => {
+        renderPage();
+
+        expect(screen.getByRole("heading", { name: "Procurement Tracker Support Is Incomplete" })).toBeInTheDocument();
+        expect(
+            screen.getByText(/you can’t complete procurement steps until the Procurement Tracker for Modifications/)
+        ).toBeInTheDocument();
+    });
 });

@@ -7,6 +7,7 @@ import { useGetDivisionsQuery, useGetProcurementShopsQuery } from "../../api/ops
 import { useGetAllProcurementTrackers } from "../../hooks/useGetAllProcurementTrackers";
 import { useGetAllAgreements } from "../../hooks/useGetAllAgreements";
 import { BLI_STATUS } from "../../helpers/budgetLines.helpers";
+import { getCurrentTrackerPerAgreement } from "../../helpers/procurementTracker.helpers";
 import { exportMultiSheetToXlsx } from "../../helpers/tableExport.helpers";
 import { getCurrentFiscalYear } from "../../helpers/utils";
 import { getAgreementDisplayName } from "../../helpers/agreement.helpers";
@@ -56,9 +57,10 @@ const ProcurementDashboard = () => {
     const { procurementTrackers } = useGetAllProcurementTrackers(agreementIds, { skip: agreementIds.length === 0 });
 
     const handleExport = useCallback(() => {
-        // Build a lookup from agreement ID to its active procurement step number
+        // Build a lookup from agreement ID to its current tracker's step number. An agreement with a
+        // contract mod has more than one tracker (OPS-6513); use the one Procurement Details shows.
         const stepByAgreementId = {};
-        for (const tracker of procurementTrackers) {
+        for (const tracker of getCurrentTrackerPerAgreement(procurementTrackers)) {
             stepByAgreementId[tracker.agreement_id] = tracker.active_step_number;
         }
 

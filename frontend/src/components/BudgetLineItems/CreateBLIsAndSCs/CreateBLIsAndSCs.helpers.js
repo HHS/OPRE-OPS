@@ -1,7 +1,7 @@
 import cryptoRandomString from "crypto-random-string";
 import { cleanAgreementForApi, cleanBudgetLineItemsForApi, formatTeamMember } from "../../../helpers/agreement.helpers";
 import { BLI_STATUS, budgetLinesTotal, getNetAmount } from "../../../helpers/budgetLines.helpers";
-import { formatDateForApi, renderField } from "../../../helpers/utils";
+import { escapeHtml, formatDateForApi, renderField } from "../../../helpers/utils";
 
 /**
  * Strip UI-only fields from a services component or grant number before sending it to the API.
@@ -298,9 +298,12 @@ export const buildBudgetChangeMessages = (tempBudgetLines, cans) => {
                         budgetChangeMessages.add(`${bliId} Obligate By Date: ${oldValue} to ${newValue}`);
                         break;
                     case "can_id":
-                        oldValue =
-                            cans?.find((can) => can.id === financialSnapshot.originalCanID)?.display_name || "Unknown";
-                        newValue = cans?.find((can) => can.id === tempChangeRequest.can_id)?.display_name || "Unknown";
+                        oldValue = escapeHtml(
+                            cans?.find((can) => can.id === financialSnapshot.originalCanID)?.display_name || "Unknown"
+                        );
+                        newValue = escapeHtml(
+                            cans?.find((can) => can.id === tempChangeRequest.can_id)?.display_name || "Unknown"
+                        );
                         budgetChangeMessages.add(`${bliId} CAN: ${oldValue} to ${newValue}`);
                         break;
                 }
@@ -380,7 +383,7 @@ export const buildSaveSuccessAlert = ({
     return {
         type: "success",
         heading: "Agreement Updated",
-        message: `The agreement ${selectedAgreement?.display_name} has been successfully updated.`,
+        message: `The agreement ${escapeHtml(selectedAgreement?.display_name)} has been successfully updated.`,
         redirectUrl
     };
 };

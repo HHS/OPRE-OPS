@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useGetUsersQuery } from "../../../api/opsAPI";
 import { BLI_STATUS } from "../../../helpers/budgetLines.helpers";
+import { getCurrentTrackerPerAgreement } from "../../../helpers/procurementTracker.helpers";
 import DetailsBuilderAccordion from "./DetailsBuilderAccordion";
 import ProcurementDetailsStep from "./ProcurementDetailsStep";
 
@@ -36,9 +37,13 @@ const ProcurementDetails = ({
         step_type: stepName
     }));
 
+    // An agreement with a contract mod has a tracker per procurement cycle (OPS-6513); list it
+    // once, at its current tracker's step and with that tracker's target dates.
+    const currentTrackers = useMemo(() => getCurrentTrackerPerAgreement(procurementTrackers), [procurementTrackers]);
+
     const targetDateByStepAndAgreement = useMemo(() => {
         const map = {};
-        for (const tracker of procurementTrackers) {
+        for (const tracker of currentTrackers) {
             for (const step of tracker.steps ?? []) {
                 if (!map[step.step_number]) {
                     map[step.step_number] = {};
@@ -47,7 +52,7 @@ const ProcurementDetails = ({
             }
         }
         return map;
-    }, [procurementTrackers]);
+    }, [currentTrackers]);
 
     const daysInStep = procurementDaysInStep ?? {};
 
@@ -55,7 +60,7 @@ const ProcurementDetails = ({
         const agreementById = Object.fromEntries(agreements.map((agreement) => [agreement.id, agreement]));
         const result = {};
 
-        for (const tracker of procurementTrackers) {
+        for (const tracker of currentTrackers) {
             const agreement = agreementById[tracker.agreement_id];
             if (!agreement) continue;
 
@@ -70,7 +75,7 @@ const ProcurementDetails = ({
         }
 
         return result;
-    }, [agreements, procurementTrackers, fiscalYear]);
+    }, [agreements, currentTrackers, fiscalYear]);
 
     return (
         <>

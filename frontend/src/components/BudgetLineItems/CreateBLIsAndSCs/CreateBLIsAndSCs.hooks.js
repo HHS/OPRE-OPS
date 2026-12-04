@@ -28,7 +28,7 @@ import {
 } from "../../../helpers/budgetLines.helpers";
 import { AGREEMENT_TYPES } from "../../ServicesComponents/ServicesComponents.constants";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
-import { extractBackendErrorMessage, formatDateForScreen } from "../../../helpers/utils";
+import { escapeHtml, extractBackendErrorMessage, formatDateForScreen } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import { useGetAllCans } from "../../../hooks/useGetAllCans";
 import { useGetLoggedInUserFullName, useIsUserBudgetTeam } from "../../../hooks/user.hooks";
@@ -418,7 +418,10 @@ const useCreateBLIsAndSCs = (
             setAlert({
                 type: "error",
                 heading: "Error",
-                message: backendMessage ?? "An error occurred while deleting budget lines. Please try again."
+                message:
+                    backendMessage === undefined
+                        ? "An error occurred while deleting budget lines. Please try again."
+                        : escapeHtml(backendMessage)
             });
             // Rethrow so handleSave doesn't follow up with a success alert. RTK Query errors are frozen,
             // so wrap the error instead of marking it.
@@ -1063,7 +1066,7 @@ const useCreateBLIsAndSCs = (
                 const backendMessage = extractBackendErrorMessage(error);
                 setAlert(
                     backendMessage
-                        ? { type: "error", heading: "Error", message: backendMessage }
+                        ? { type: "error", heading: "Error", message: escapeHtml(backendMessage) }
                         : {
                               type: "error",
                               heading: "Error",

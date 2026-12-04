@@ -11,7 +11,7 @@ import {
 } from "../../../api/opsAPI.js";
 import { NO_DATA } from "../../../constants.js";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper.js";
-import { getCurrentFiscalYear } from "../../../helpers/utils.js";
+import { escapeHtml, getCurrentFiscalYear } from "../../../helpers/utils.js";
 import useAlert from "../../../hooks/use-alert.hooks";
 import useNavigationBlocker from "../../../hooks/useNavigationBlocker.hooks";
 import suite from "./CanFundingSuite.js";
@@ -258,7 +258,7 @@ export default function useCanFunding(
         setAlert({
             type: "success",
             heading: "CAN Updated",
-            message: `The CAN ${canNumber} has been successfully updated.`
+            message: `The CAN ${escapeHtml(canNumber)} has been successfully updated.`
         });
     }, [
         pendingActions,
@@ -340,7 +340,7 @@ export default function useCanFunding(
         setAlert({
             type: "success",
             heading: "FY Budget Updated",
-            message: `The CAN ${canNumber} FY Budget has been successfully updated.`
+            message: `The CAN ${escapeHtml(canNumber)} FY Budget has been successfully updated.`
         });
     };
 
@@ -389,7 +389,7 @@ export default function useCanFunding(
             setAlert({
                 type: "success",
                 heading: "Funding Received Updated",
-                message: `The CAN ${canNumber} funding received has been successfully updated.`
+                message: `The CAN ${escapeHtml(canNumber)} funding received has been successfully updated.`
             });
         } else {
             // Add the new funding received
@@ -405,7 +405,7 @@ export default function useCanFunding(
             setAlert({
                 type: "success",
                 heading: "Funding Received Added",
-                message: `The CAN ${canNumber} funding received has been successfully added.`
+                message: `The CAN ${escapeHtml(canNumber)} funding received has been successfully added.`
             });
         }
 

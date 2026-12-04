@@ -146,6 +146,24 @@ describe("ContractModificationEdits", () => {
         expect(within(getCards()[0]).getByText("In Review")).toBeInTheDocument();
     });
 
+    it("disables Start modification while the agreement's current procurement can't take a new one (OPS-6513)", () => {
+        mockQuery({ data: [AMOUNT_EDIT] });
+        mockRequests([{ id: 9, status: "APPROVED" }]);
+
+        render(
+            <ContractModificationEdits
+                agreementId={42}
+                isAgreementEditable={true}
+                isActiveContractModLocked={true}
+            />
+        );
+
+        expect(isDisabledWithReachableTooltip("Start modification")).toBe(true);
+        expect(
+            screen.getByText(/current Procurement Tracker is complete and its award is approved/, { exact: false })
+        ).toBeInTheDocument();
+    });
+
     it("shows neither the In Review warning nor the review card here -- both live at the agreement level now (#6546)", () => {
         mockQuery({ data: [{ ...AMOUNT_EDIT, in_review: true }] });
         mockRequests([
@@ -186,7 +204,7 @@ describe("ContractModificationEdits", () => {
         ]);
     });
 
-    it("renders a de-obligation as an Amount change from the original to the net amount (OPS-6488)", () => {
+    it("renders a de-obligation as a generic BL ID/Change To/From/To card, from original to net (OPS-6489, per Figma)", () => {
         mockQuery({
             data: [
                 {

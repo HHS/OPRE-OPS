@@ -213,4 +213,36 @@ describe("AgreementAwardModifications", () => {
             expect(screen.queryByTestId("contract-modification-edits")).not.toBeInTheDocument();
         });
     });
+
+    describe("Procurement Tracker Support Is Incomplete warning", () => {
+        beforeEach(() => {
+            useGetAgreementAwardHistoryByIdQuery.mockReturnValue({ data: [], isLoading: false, isError: false });
+        });
+
+        it("shows above the Contract Modifications section for an awarded agreement when modified LOE edits are enabled", () => {
+            useGetVersionQuery.mockReturnValue({ data: { enable_modified_loe_edits: true } });
+
+            render(<AgreementAwardModifications agreement={{ id: 42, is_awarded: true }} />);
+
+            const warning = screen.getByText("Procurement Tracker Support Is Incomplete");
+            const contractModifications = screen.getByTestId("contract-modification-edits");
+            expect(
+                warning.compareDocumentPosition(contractModifications) & Node.DOCUMENT_POSITION_FOLLOWING
+            ).toBeTruthy();
+        });
+
+        it("is hidden when the agreement is not awarded", () => {
+            useGetVersionQuery.mockReturnValue({ data: { enable_modified_loe_edits: true } });
+
+            render(<AgreementAwardModifications agreement={{ id: 42, is_awarded: false }} />);
+
+            expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
+        });
+
+        it("is hidden when modified LOE edits are disabled", () => {
+            render(<AgreementAwardModifications agreement={{ id: 42, is_awarded: true }} />);
+
+            expect(screen.queryByText("Procurement Tracker Support Is Incomplete")).not.toBeInTheDocument();
+        });
+    });
 });
