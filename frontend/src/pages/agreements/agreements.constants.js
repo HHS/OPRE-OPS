@@ -71,6 +71,12 @@ export const AGREEMENT_NICKNAME_LABEL = "Agreement Nickname or Acronym";
 export const PERIOD_OF_PERFORMANCE_TOOLTIP =
     "Agreement Period of Performance (PoP) is calculated from the earliest PoP start date and the latest PoP end date from the agreement's services components";
 
+export const MODIFICATION_TRACKER_INCOMPLETE_ALERT = {
+    heading: "Procurement Tracker Support Is Incomplete",
+    message:
+        "You can start a Modification and send it for Division Director approval, but you can’t complete procurement steps until the Procurement Tracker for Modifications is available."
+};
+
 /**
  * Mapping of award type codes to display labels.
  * @type {Record<string, string>}

@@ -4,6 +4,7 @@ import Accordion from "../../../components/UI/Accordion/Accordion";
 import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TermTag from "../../../components/UI/Term/TermTag";
 import { getAwardModificationSections } from "../../../helpers/awardModificationHistory.helpers";
+import { MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
 
 /**
  * @typedef {Object} AgreementAwardModificationsProps
@@ -49,8 +50,8 @@ const AgreementAwardModifications = ({ agreement }) => {
                 <div className="display-flex flex-column">
                     <SimpleAlert
                         type="warning"
-                        heading="Procurement Tracker Support Is Incomplete"
-                        message="You can start a Modification and send it for Division Director approval, but you can’t complete procurement steps until the Procurement Tracker for Modifications is available."
+                        heading={MODIFICATION_TRACKER_INCOMPLETE_ALERT.heading}
+                        message={MODIFICATION_TRACKER_INCOMPLETE_ALERT.message}
                         isClosable={false}
                         headingLevel={2}
                     />

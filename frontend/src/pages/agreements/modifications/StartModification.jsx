@@ -23,7 +23,7 @@ import {
 } from "../../../helpers/servicesComponent.helpers";
 import { convertCodeForDisplay } from "../../../helpers/utils";
 import { useGetLoggedInUserFullName } from "../../../hooks/user.hooks";
-import { AgreementType } from "../agreements.constants";
+import { AgreementType, MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
 import { actionOptions, selectedAction } from "../review/ReviewAgreement.constants";
 import useStartModification from "./StartModification.hooks";
 
@@ -105,8 +105,8 @@ export const StartModification = () => {
             />
             <SimpleAlert
                 type="warning"
-                heading="Procurement Tracker Support Is Incomplete"
-                message="You can start a Modification and send it for Division Director approval, but you can’t complete procurement steps until the Procurement Tracker for Modifications is available."
+                heading={MODIFICATION_TRACKER_INCOMPLETE_ALERT.heading}
+                message={MODIFICATION_TRACKER_INCOMPLETE_ALERT.message}
                 isClosable={false}
                 headingLevel={2}
             />
