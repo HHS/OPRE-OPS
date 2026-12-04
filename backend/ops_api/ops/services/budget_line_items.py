@@ -1109,9 +1109,8 @@ class BudgetLineItemService:
         return budget_line_item
 
     def _validate_not_in_review_modification(self, budget_line_item: BudgetLineItem) -> None:
-        if tracks_contract_modifications(budget_line_item) and ContractModificationEditService(
-            self.db_session
-        ).budget_line_in_review_modification(budget_line_item.id):
+        # Not gated by ENABLE_MODIFIED_LOE_EDITS: a request already in review stays locked (#6585).
+        if ContractModificationEditService(self.db_session).budget_line_in_review_modification(budget_line_item.id):
             raise ValidationError({"status": [BLI_IN_REVIEW_MODIFICATION_MESSAGE]})
 
     @staticmethod

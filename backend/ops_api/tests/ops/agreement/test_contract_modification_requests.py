@@ -1167,3 +1167,39 @@ def test_superuser_delete_on_a_line_in_an_in_review_modification_is_blocked(
     assert response.json["errors"]["status"] == [BLI_IN_REVIEW_MODIFICATION_MESSAGE]
     loaded_db.expire_all()
     assert loaded_db.get(ContractBudgetLineItem, executable.id) is not None
+
+
+def test_lines_stay_locked_while_in_review_after_the_flag_is_turned_off(
+    awarded_with_edit, basic_user_auth_client, loaded_db, app, app_ctx
+):
+    """ENABLE_MODIFIED_LOE_EDITS only stops new requests (see submit()); turning it off mid-review
+    must not unlock what the Division Director is reviewing (#6585). Covers both a line with a
+    pending edit and a line selected to execute."""
+    agreement, bli, executable = awarded_with_edit
+    assert _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[executable.id]).status_code == 201
+    app.config["ENABLE_MODIFIED_LOE_EDITS"] = False
+
+    patch_response = basic_user_auth_client.patch(
+        url_for("api.budget-line-items-item", id=bli.id), json={"amount": 999999.00}
+    )
+    assert patch_response.status_code == 400, patch_response.json
+    assert patch_response.json["errors"]["status"] == [BLI_IN_REVIEW_MODIFICATION_MESSAGE]
+
+    delete_response = basic_user_auth_client.delete(url_for("api.budget-line-items-item", id=executable.id))
+    assert delete_response.status_code == 400, delete_response.json
+    assert delete_response.json["errors"]["status"] == [BLI_IN_REVIEW_MODIFICATION_MESSAGE]
+
+    single = basic_user_auth_client.get(url_for("api.budget-line-items-item", id=executable.id))
+    agreement_response = basic_user_auth_client.get(url_for("api.agreements-item", id=agreement.id))
+    metas = [single.json["_meta"]] + [
+        row["_meta"] for row in agreement_response.json["budget_line_items"] if row["id"] in (bli.id, executable.id)
+    ]
+    assert len(metas) == 3
+    for meta in metas:
+        assert meta["isEditable"] is False
+        assert meta["isDeletable"] is False
+        assert meta["lockedMessage"] == BLI_IN_REVIEW_MODIFICATION_MESSAGE
+
+    loaded_db.expire_all()
+    assert loaded_db.get(ContractBudgetLineItem, executable.id) is not None
+    assert float(loaded_db.get(ContractBudgetLineItem, bli.id).amount) == 500000.00

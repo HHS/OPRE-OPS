@@ -332,9 +332,9 @@ class ContractModificationEditService:
     def services_component_in_review_modification(self, services_component_id: int) -> bool:
         """Whether any of the SC's edits are in a contract modification request that is in review.
         They are what the Division Director is reviewing, so the SC can't be changed until the
-        request is approved or declined."""
-        if not current_app.config.get("ENABLE_MODIFIED_LOE_EDITS", False):
-            return False
+        request is approved or declined. Not gated by ENABLE_MODIFIED_LOE_EDITS: the flag only stops
+        new requests (see ContractModificationRequestService.submit()), so a request already in
+        review stays locked until it is resolved (#6585)."""
         return (
             self.db_session.scalar(
                 select(ContractModificationRequest.id)
@@ -488,8 +488,9 @@ class ContractModificationEditService:
 
     def budget_line_ids_in_review_modification(self, budget_line_item_ids: list[int]) -> set[int]:
         """The given budget lines that are in a contract modification request in review (see
-        ``budget_line_in_review_modification``), in two queries whatever the number of lines."""
-        if not budget_line_item_ids or not current_app.config.get("ENABLE_MODIFIED_LOE_EDITS", False):
+        ``budget_line_in_review_modification``), in two queries whatever the number of lines. Not gated
+        by ENABLE_MODIFIED_LOE_EDITS, like ``services_component_in_review_modification`` (#6585)."""
+        if not budget_line_item_ids:
             return set()
         selected = self.db_session.scalars(
             select(BudgetLineItem.id)
