@@ -568,6 +568,26 @@ describe("BLIRow", () => {
             expect(expanded.queryByText("De-obligated Amount")).not.toBeInTheDocument();
         });
 
+        // Regression: a staged amount of exactly 0 means the user is undoing a pending
+        // de-obligation (OPS-6488 $0 undo), not requesting a new one at $0.
+        it("hides the icon and expanded details for a staged $0 de-obligation amount", async () => {
+            renderComponent([], true, {
+                status: "OBLIGATED",
+                amount: 500_000,
+                fees: 0,
+                requested_de_obligation_amount: 0,
+                net_amount: 500_000
+            });
+
+            expect(screen.queryByTestId("pending-de-obligation-icon")).not.toBeInTheDocument();
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            const expanded = within(screen.getByTestId("expanded-data"));
+            expect(expanded.queryByText("Modification #")).not.toBeInTheDocument();
+            expect(expanded.queryByText("De-obligated Amount")).not.toBeInTheDocument();
+        });
+
         it("shows the locked icons, not the pencil, while the line is in a modification in review", async () => {
             renderComponent(
                 [],

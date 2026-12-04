@@ -87,7 +87,9 @@ const BLIRow = ({
         budgetLine?.status === "OBLIGATED" &&
         !budgetLine?._meta?.inReviewModification;
     const pendingDeObligationAmount = budgetLine?.requested_de_obligation_amount;
-    const hasPendingDeObligation = pendingDeObligationAmount != null;
+    // A staged (unsaved) amount of exactly 0 means the user is undoing a pending de-obligation
+    // (OPS-6488 $0 undo), not requesting a new one -- show the normal expanded data for it.
+    const hasPendingDeObligation = pendingDeObligationAmount != null && pendingDeObligationAmount !== 0;
 
     const changeIcons = (
         <ChangeIcons
