@@ -43,6 +43,9 @@ let mockLocation = { pathname: "/agreements/1/budget-lines", search: "", state: 
 // Captures the predicate passed to useBlocker so tests can evaluate it directly (OPS-1081),
 // without changing the mock's returned shape — existing tests never read this.
 let lastBlockerPredicate;
+// Lets tests flip the blocker into "blocked" on a rerender (OPS-1081 mutual-exclusion test),
+// without changing the mock's returned shape for every other test.
+let mockBlockerState = "unblocked";
 vi.mock("react-router-dom", async (importOriginal) => {
     const actual = await importOriginal();
     return {
@@ -52,7 +55,7 @@ vi.mock("react-router-dom", async (importOriginal) => {
         useBlocker: (predicate) => {
             lastBlockerPredicate = predicate;
             return {
-                state: "unblocked",
+                state: mockBlockerState,
                 proceed: vi.fn(),
                 reset: vi.fn(),
                 location: { pathname: "/agreements/1" }
@@ -84,7 +87,13 @@ vi.mock("../../../helpers/agreement.helpers", () => ({
     cleanBudgetLineItemsForApi: vi.fn((blis) => blis),
     formatTeamMember: vi.fn((tm) => tm),
     isNotDevelopedYet: vi.fn((agreementType) => ["IAA", "DIRECT_OBLIGATION"].includes(agreementType)),
-    CONTINUE_EDITING_BUTTON_TEXT: "Continue Editing"
+    CONTINUE_EDITING_BUTTON_TEXT: "Continue Editing",
+    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE: "Exit creating agreement save message",
+    LEAVE_WITHOUT_SAVING_BUTTON_TEXT: "Leave Without Saving",
+    SAVE_CHANGES_BEFORE_LEAVING_HEADING: "Save changes before leaving?",
+    SAVE_DRAFT_BEFORE_LEAVING_HEADING: "Save a draft before leaving?",
+    SAVE_DRAFT_BUTTON_TEXT: "Save Draft",
+    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE: "Unsaved changes will be lost"
 }));
 
 vi.mock("../../../helpers/budgetLines.helpers", () => ({
@@ -183,6 +192,7 @@ vi.mock("./suite", () => {
 describe("useCreateBLIsAndSCs", () => {
     beforeEach(() => {
         mockLocation = { pathname: "/agreements/1/budget-lines", search: "", state: null };
+        mockBlockerState = "unblocked";
         vi.clearAllMocks();
         // vi.clearAllMocks() clears call history but not a mockReturnValue set by a prior test —
         // restore the module default here so tests that don't override useEditAgreementMock
@@ -2483,6 +2493,40 @@ describe("useCreateBLIsAndSCs", () => {
             renderBlockerSubject({ currentStep: 3, isEditMode: true, isReviewMode: true });
 
             expect(invokePredicate()).toBe(false);
+        });
+
+        // [S1] fix (OPS-1081): an in-step confirmation (Delete/Cancel/De-obligate) and the
+        // browser-back save modal are independent render conditions in CreateBLIsAndSCs.jsx
+        // (`showModal` vs `blocker.state === "blocked"`), so both could mount at once -- e.g.
+        // open Delete on a budget line, then press the browser Back button before resolving it.
+        // Both real modal components hardcode the same ops-modal/ops-modal-heading/
+        // ops-modal-description ids, so a second simultaneous dialog breaks aria-labelledby/
+        // aria-describedby resolution. Closing the in-step confirmation as soon as the blocker
+        // transitions to "blocked" prevents the double-mount instead of just not clobbering content.
+        it("closes an open in-step confirmation (showModal) once the save-blocker becomes blocked", () => {
+            const { result, rerender } = renderBlockerSubject({ currentStep: 3 });
+
+            act(() => {
+                result.current.setShowModal(true);
+            });
+            expect(result.current.showModal).toBe(true);
+
+            mockBlockerState = "blocked";
+            rerender();
+
+            expect(result.current.showModal).toBe(false);
+        });
+
+        it("leaves showModal untouched when the save-blocker is not blocked", () => {
+            const { result, rerender } = renderBlockerSubject({ currentStep: 3 });
+
+            act(() => {
+                result.current.setShowModal(true);
+            });
+
+            rerender();
+
+            expect(result.current.showModal).toBe(true);
         });
     });
 });

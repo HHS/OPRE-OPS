@@ -326,6 +326,19 @@ const useCreateBLIsAndSCs = (
     );
     const blocker = useBlocker(shouldBlockNavigation);
 
+    // OPS-1081: the save-before-leaving modal (SaveChangesAndExitModal) and an in-step
+    // confirmation (ConfirmationModal, driven by showModal/setModalProps -- Delete/Cancel/
+    // De-obligate/financial-approval) are otherwise fully independent, so both could mount at
+    // once (e.g. open Delete on a budget line, then press the browser Back button before
+    // resolving it). They share hardcoded DOM ids, which breaks aria-labelledby/aria-describedby
+    // resolution, and each registers its own Tab-trap. Closing the in-step confirmation here lets
+    // the save-before-leaving modal take over cleanly instead of layering on top of it.
+    React.useEffect(() => {
+        if (blocker.state === "blocked" && showModal) {
+            setShowModal(false);
+        }
+    }, [blocker.state, showModal]);
+
     // Attach each BLI's current services-component PoP window (sc_period_start/sc_period_end)
     // for the "Obligate By must fall within PoP" validation (row error + tooltip in BLIRow, and
     // the suite rule that gates Save). Derived live from the current servicesComponents rather
