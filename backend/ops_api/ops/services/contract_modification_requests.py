@@ -278,6 +278,9 @@ class ContractModificationRequestService:
         request.requisition_approval_date_at_approval = (
             pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
         )
+        # No tracker existing yet is a real, final result of this snapshot, not a missing one --
+        # see this flag's own docstring (models/contract_modification_requests.py).
+        request.requisition_snapshot_captured = True
 
     def _budget_lines_for_edits(self, edits: list) -> dict[int, BudgetLineItem]:
         """One query for every edit's budget line, keyed by id -- avoids a round trip per edit

@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import Enum, auto
 from typing import Optional
 
-from sqlalchemy import Column, Date, DateTime, ForeignKey, Index, Numeric, String, Table, text
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Index, Numeric, String, Table, text
 from sqlalchemy.dialects.postgresql import ENUM
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -109,6 +109,13 @@ class ContractModificationRequest(BaseModel):
     # ops_api/ops/services/agreement_award_history.py.
     requisition_number_at_approval: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     requisition_approval_date_at_approval: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    # True once _approve() has run the snapshot above, regardless of what it captured --
+    # "no tracker existed at approval time" is a legitimate, real result (both fields null), not
+    # the same thing as "approved before these columns existed" (also both null). Without this
+    # flag the two cases are indistinguishable, so the read-time fallback for the second case
+    # would wrongly recompute (and therefore could drift) for the first (OPS-6489 follow-up
+    # review finding).
+    requisition_snapshot_captured: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True)
 
     edits = relationship("ContractModificationEdit", secondary=contract_modification_request_edits)
     budget_line_items = relationship("BudgetLineItem", secondary=contract_modification_request_budget_line_items)

@@ -328,16 +328,17 @@ class AgreementAwardHistoryService:
         # TBD here rather than showing this approval-time stand-in as if it were that.
         sort_date = request.reviewed_on.date() if request.reviewed_on else None
 
-        if (
-            request.requisition_number_at_approval is not None
-            or request.requisition_approval_date_at_approval is not None
-        ):
+        if request.requisition_snapshot_captured:
             # Snapshot taken at approval time (ContractModificationRequestService._approve()),
             # not recomputed here: award_approval_responded_date is a bare date with no
             # time-of-day, so two trackers approved on the same calendar day can never be told
             # apart by any later "as of" comparison -- the only reliable fix is to pin this once,
             # at the real moment of approval, when nothing later can exist yet (OPS-6489
-            # follow-up review finding).
+            # follow-up review finding). Read straight off the flag, not "is either field
+            # non-null": no tracker existing yet is itself a legitimate, final (both-null)
+            # snapshot, not the same thing as "approved before these columns existed" below --
+            # conflating the two let a later tracker's approval wrongly overwrite an
+            # already-decided record's TBD fields (OPS-6489 follow-up review finding).
             requisition_number = request.requisition_number_at_approval
             requisition_approval_date = request.requisition_approval_date_at_approval
         else:
