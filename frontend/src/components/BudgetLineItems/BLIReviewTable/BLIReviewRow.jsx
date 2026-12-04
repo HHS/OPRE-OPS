@@ -49,6 +49,9 @@ import React, { memo } from "react";
  * @property {boolean} [showCheckbox] - Whether to show the checkbox for selection.
  * @property {string[]} [errorStatuses] - When provided, inline error styling applies to rows whose status is in this list (regardless of row selection). When omitted, the original selection-gated behavior is preserved: errors only show when the row is selected (Review Agreement page behavior).
  * @property {BLIReviewClinConfig} [clin] - CLIN column display configuration. Omit to hide the column.
+ * @property {"status"|"amount"} [highlightedField] - A mod's changed field for this line
+ *   (OPS-6489 Mod Approval page): highlights the Status or Amount cell with a blue bottom border
+ *   and an "Updated" label (not color alone, per AC15).
  */
 
 /**
@@ -64,7 +67,8 @@ const BLIReviewRow = ({
     showCheckbox = true,
     readOnly = false,
     errorStatuses,
-    clin = {}
+    clin = {},
+    highlightedField
 }) => {
     const {
         showColumn: showCLINColumn = false,
@@ -95,6 +99,11 @@ const BLIReviewRow = ({
     const feeTotal = budgetLine?.fees;
     // Net of any pending de-obligation, like BLIRow; fees stay on the obligated amount (OPS-6488).
     const budgetLineTotalPlusFees = (budgetLine?.total ?? 0) - (budgetLine?.requested_de_obligation_amount ?? 0);
+    // A pending de-obligation expands to the same original/requested detail as BLIRow's own
+    // expanded row (OPS-6489), so the Director reviewing it sees the same information the
+    // submitter saw -- just without the edit/delete/de-obligate actions (this table is read-only).
+    const pendingDeObligationAmount = budgetLine?.requested_de_obligation_amount;
+    const hasPendingDeObligation = pendingDeObligationAmount != null;
 
     const toolTipMsg = React.useMemo(() => {
         if (budgetLine?.actionable) return "";
@@ -243,7 +252,9 @@ const BLIReviewRow = ({
         const amountDisplay = amount != null ? formatCurrency(getNetAmount(budgetLine)) : NO_DATA;
         // Use explicit null check — 0 is a valid amount and must not be flagged as missing.
         const amountErrorClasses = rowInReviewMode && amount == null ? "table-item-error" : "";
-        const amountClasses = showCellErrors ? amountErrorClasses : "";
+        const amountHighlightClasses = highlightedField === "amount" ? "contract-modification-highlight" : "";
+        const amountClasses = `${showCellErrors ? amountErrorClasses : ""} ${amountHighlightClasses}`.trim();
+        const statusHighlightClasses = highlightedField === "status" ? "contract-modification-highlight" : "";
 
         const feeValue = feeTotal || 0;
         const totalWithFees = budgetLineTotalPlusFees || 0;
@@ -269,10 +280,13 @@ const BLIReviewRow = ({
                 <td className={amountClasses}>
                     {amountDisplay}
                     <PendingDeObligationIcon budgetLine={budgetLine} />
+                    {highlightedField === "amount" && (
+                        <span className="usa-sr-only"> (Updated by this modification)</span>
+                    )}
                 </td>
                 <td>{formatCurrency(feeValue)}</td>
                 <td>{formatCurrency(totalWithFees)}</td>
-                <td>
+                <td className={statusHighlightClasses || undefined}>
                     {isRowActive && onAddCLINClick && showCLINColumn && !isDraftStatus ? (
                         <button
                             className="usa-button usa-button--unstyled text-primary"
@@ -286,16 +300,84 @@ const BLIReviewRow = ({
                             CLIN
                         </button>
                     ) : (
-                        <TableTag
-                            status={budgetLine?.status}
-                            inReview={budgetLine?.in_review}
-                            lockedMessage={inReviewTooltip}
-                        />
+                        <>
+                            <TableTag
+                                status={budgetLine?.status}
+                                inReview={budgetLine?.in_review}
+                                lockedMessage={inReviewTooltip}
+                            />
+                            {highlightedField === "status" && (
+                                <span className="usa-sr-only"> (Updated by this modification)</span>
+                            )}
+                        </>
                     )}
                 </td>
             </>
         );
     })();
+
+    const createdByDetails = (
+        <>
+            <dt className="margin-0 text-base-dark">Created By</dt>
+            <dd className="margin-0">
+                <div id={`created-by-name-${budgetLine?.id}`}>
+                    {/* NOTE: Show logged in user name when creating BLIs */}
+                    {budgetLine?.created_by ? budgetLineCreatorName : loggedInUserFullName}
+                </div>
+                <div className="margin-top-2 display-flex flex-align-center text-base-dark text-normal">
+                    <FontAwesomeIcon
+                        icon={faClock}
+                        className="height-2 width-2 margin-right-1"
+                        aria-hidden={true}
+                    />
+                    {getBudgetLineCreatedDate(budgetLine)}
+                </div>
+            </dd>
+        </>
+    );
+
+    // Same original/requested detail as BLIRow's own expanded row for a pending de-obligation
+    // (OPS-6489) -- the line's true original once it's ever been de-obligated before, not the
+    // already-reduced current amount, so a second-or-later round still shows the right figure.
+    const DeObligationExpandedData = (
+        <td
+            colSpan={showCLINColumn ? 10 : 9}
+            className="border-top-none"
+            style={expandedRowBGColor}
+        >
+            <div className="grid-row grid-gap-4">
+                <dl className="grid-col-2 margin-top-0 font-12px">{createdByDetails}</dl>
+                <dl className="grid-col-5 margin-top-0 font-12px">
+                    <dt className="margin-0 text-base-dark">Description</dt>
+                    <dd className="margin-0 wrap-text">{budgetLine?.line_description}</dd>
+                </dl>
+                <dl className="grid-col-2 margin-top-0 font-12px">
+                    <dt className="margin-0 text-base-dark">Procurement Shop</dt>
+                    <dd className="margin-0">{getProcurementShopLabel(budgetLine)}</dd>
+                </dl>
+                <dl className="grid-col-3 margin-top-0 font-12px">
+                    <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
+                    <dd className="margin-0">
+                        {formatCurrency(budgetLine?.original_obligated_amount ?? budgetLine?.amount)}
+                    </dd>
+                </dl>
+            </div>
+            <div className="grid-row grid-gap-4 margin-top-1">
+                <dl className="grid-col-2 grid-offset-5 margin-y-0 font-12px">
+                    <dt className="margin-0 text-base-dark">Modification #</dt>
+                    <dd className="margin-0">TBD</dd>
+                </dl>
+                <dl className="grid-col-2 margin-y-0 font-12px">
+                    <dt className="margin-0 text-base-dark">Modification Date</dt>
+                    <dd className="margin-0">TBD</dd>
+                </dl>
+                <dl className="grid-col-2 margin-y-0 font-12px">
+                    <dt className="margin-0 text-base-dark">De-obligated Amount</dt>
+                    <dd className="margin-0">{`-${formatCurrency(pendingDeObligationAmount)}`}</dd>
+                </dl>
+            </div>
+        </td>
+    );
 
     const ExpandedData = (
         <td
@@ -304,23 +386,7 @@ const BLIReviewRow = ({
             style={expandedRowBGColor}
         >
             <div className="grid-row grid-gap-4">
-                <dl className="grid-col-auto margin-top-0 font-12px">
-                    <dt className="margin-0 text-base-dark">Created By</dt>
-                    <dd className="margin-0">
-                        <div id={`created-by-name-${budgetLine?.id}`}>
-                            {/* NOTE: Show logged in user name when creating BLIs */}
-                            {budgetLine?.created_by ? budgetLineCreatorName : loggedInUserFullName}
-                        </div>
-                        <div className="margin-top-2 display-flex flex-align-center text-base-dark text-normal">
-                            <FontAwesomeIcon
-                                icon={faClock}
-                                className="height-2 width-2 margin-right-1"
-                                aria-hidden={true}
-                            />
-                            {getBudgetLineCreatedDate(budgetLine)}
-                        </div>
-                    </dd>
-                </dl>
+                <dl className="grid-col-auto margin-top-0 font-12px">{createdByDetails}</dl>
                 <dl className="grid-col-4 margin-top-0 font-12px">
                     <dt className="margin-0 text-base-dark">Description</dt>
                     <dd className="margin-0 wrap-text">{budgetLine?.line_description}</dd>
@@ -336,7 +402,7 @@ const BLIReviewRow = ({
         <>
             <TableRowExpandable
                 tableRowData={TableRowData}
-                expandedData={ExpandedData}
+                expandedData={hasPendingDeObligation ? DeObligationExpandedData : ExpandedData}
                 isExpanded={isExpanded}
                 setIsExpanded={setIsExpanded}
                 setIsRowActive={setIsRowActive}

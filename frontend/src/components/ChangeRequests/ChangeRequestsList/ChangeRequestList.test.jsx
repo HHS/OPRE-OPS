@@ -255,7 +255,7 @@ describe("ChangeRequestList", () => {
             created_on: "2026-11-01T00:00:00",
             modification_type: "MODIFIED_LOE",
             can_review: true,
-            edits: [],
+            edits: [{ id: 1, modification_type: "MODIFIED_LOE" }],
             budget_line_items: []
         };
 
@@ -280,9 +280,10 @@ describe("ChangeRequestList", () => {
         );
 
         expect(await screen.findByTestId("contract-modification-review-card")).toBeInTheDocument();
-        expect(screen.getByText("Modified LOE")).toBeInTheDocument();
-        // No "Review agreement" link/detail view — the quick icons are the only interaction (#6546).
-        expect(screen.queryByText(/review agreement/i)).not.toBeInTheDocument();
+        expect(screen.getByText("Modified Level of Effort")).toBeInTheDocument();
+        // The Mod Approval review page exists now (OPS-6489): a "Review agreement" link takes
+        // the Director there, replacing the quick icons (#6546).
+        expect(screen.getByRole("button", { name: /review agreement/i })).toBeInTheDocument();
     });
 
     it("clamps currentPage to totalPages when allItems shrinks after a refetch", async () => {

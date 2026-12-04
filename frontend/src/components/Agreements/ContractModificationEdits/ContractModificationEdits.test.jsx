@@ -204,7 +204,7 @@ describe("ContractModificationEdits", () => {
         ]);
     });
 
-    it("renders a de-obligation as an Amount change from the original to the net amount (OPS-6488)", () => {
+    it("renders a de-obligation as a generic BL ID/Change To/From/To card, from original to net (OPS-6489, per Figma)", () => {
         mockQuery({
             data: [
                 {

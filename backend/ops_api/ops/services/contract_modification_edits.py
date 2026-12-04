@@ -216,6 +216,13 @@ class ContractModificationEditService:
             float(requested_amount),
             user_id,
             modification_type=ModificationEditType.DE_OBLIGATION,
+            # Stored on the edit, not looked up from the budget line when read (OPS-6489 review):
+            # the line may be deleted later, same reasoning as services_component_display_name
+            # (see ContractModificationEdit's docstring). Approval re-takes these from the line
+            # just before reducing it (ContractModificationRequestService._apply_de_obligation_edits),
+            # so a correction made in between is reflected.
+            budget_line_original_obligated_amount=budget_line_item.original_obligated_amount,
+            budget_line_total_de_obligated_to_date=budget_line_item.total_de_obligated_to_date,
         )
         budget_line_item.requested_de_obligation_amount = requested_amount
         try:
@@ -419,6 +426,8 @@ class ContractModificationEditService:
         user_id: int,
         modification_type: ModificationEditType = ModificationEditType.MODIFIED_LOE,
         services_component_display_name: Optional[str] = None,
+        budget_line_original_obligated_amount=None,
+        budget_line_total_de_obligated_to_date=None,
     ) -> None:
         self.db_session.add(
             ContractModificationEdit(
@@ -436,6 +445,8 @@ class ContractModificationEditService:
                 # created_by/updated_by hook (handle_create_update_by_attrs) runs at commit.
                 created_by=user_id,
                 updated_by=user_id,
+                budget_line_original_obligated_amount=budget_line_original_obligated_amount,
+                budget_line_total_de_obligated_to_date=budget_line_total_de_obligated_to_date,
             )
         )
 

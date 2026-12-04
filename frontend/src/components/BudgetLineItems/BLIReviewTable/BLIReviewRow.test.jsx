@@ -468,4 +468,83 @@ describe("BLIReviewRow", () => {
             });
         });
     });
+
+    describe("highlightedField (OPS-6489 Mod Approval page)", () => {
+        it("highlights the Amount cell and names it for screen readers when highlightedField is 'amount'", () => {
+            renderComponent({ highlightedField: "amount" });
+
+            const highlightedCell = screen
+                .getAllByRole("cell")
+                .find((cell) => cell.className.includes("contract-modification-highlight"));
+            expect(highlightedCell).toHaveTextContent("$1,000,000.00");
+            expect(screen.getByText("(Updated by this modification)")).toBeInTheDocument();
+        });
+
+        it("highlights the Status cell and names it for screen readers when highlightedField is 'status'", () => {
+            renderComponent({ highlightedField: "status" });
+
+            const highlightedCell = screen
+                .getAllByRole("cell")
+                .find((cell) => cell.className.includes("contract-modification-highlight"));
+            expect(highlightedCell).toHaveTextContent("Draft");
+            expect(screen.getByText("(Updated by this modification)")).toBeInTheDocument();
+        });
+
+        it("highlights nothing when highlightedField is omitted", () => {
+            renderComponent();
+
+            expect(screen.queryByText("(Updated by this modification)")).not.toBeInTheDocument();
+        });
+    });
+
+    describe("pending de-obligation expanded row (OPS-6489 Mod Approval page)", () => {
+        it("shows the original/requested de-obligation detail instead of the generic expanded row", async () => {
+            renderComponent({
+                budgetLine: {
+                    ...defaultBudgetLine,
+                    status: "OBLIGATED",
+                    amount: 400_000,
+                    requested_de_obligation_amount: 50_000,
+                    original_obligated_amount: 500_000
+                }
+            });
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            const expandedRow = screen.getByTestId("expanded-data");
+            expect(within(expandedRow).getByText("Original Obligated Amount")).toBeInTheDocument();
+            expect(within(expandedRow).getByText("$500,000.00")).toBeInTheDocument(); // the true original, not $400,000
+            expect(within(expandedRow).getByText("Modification #")).toBeInTheDocument();
+            expect(within(expandedRow).getByText("Modification Date")).toBeInTheDocument();
+            expect(within(expandedRow).getByText("De-obligated Amount")).toBeInTheDocument();
+            expect(within(expandedRow).getByText("-$50,000.00")).toBeInTheDocument();
+        });
+
+        it("falls back to the current amount as the original on a line's first pending de-obligation", async () => {
+            renderComponent({
+                budgetLine: {
+                    ...defaultBudgetLine,
+                    status: "OBLIGATED",
+                    amount: 500_000,
+                    requested_de_obligation_amount: 100_000,
+                    original_obligated_amount: null
+                }
+            });
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            expect(within(screen.getByTestId("expanded-data")).getByText("$500,000.00")).toBeInTheDocument();
+        });
+
+        it("shows the generic expanded row (not the de-obligation detail) when nothing is pending", async () => {
+            renderComponent({ budgetLine: { ...defaultBudgetLine, status: "OBLIGATED" } });
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            const expandedRow = screen.getByTestId("expanded-data");
+            expect(within(expandedRow).queryByText("Original Obligated Amount")).not.toBeInTheDocument();
+            expect(within(expandedRow).queryByText("De-obligated Amount")).not.toBeInTheDocument();
+            expect(within(expandedRow).getByText("Procurement Shop")).toBeInTheDocument();
+        });
+    });
 });

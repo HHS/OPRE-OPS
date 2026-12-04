@@ -982,11 +982,13 @@ paths:
                           properties:
                             modification_type:
                               type: string
-                              enum: [MODIFIED_LOE, ADMIN, AS_IS]
+                              enum: [MODIFIED_LOE, ADMIN, AS_IS, DE_OBLIGATION]
                               description: |
-                                Derived from the request's edits (no Modified LOE edits and only
-                                Admin Changes -> ADMIN; no edits at all -> AS_IS; otherwise
-                                MODIFIED_LOE). For display only.
+                                Derived from the request's edits, ignoring de-obligation edits
+                                (only Admin Changes -> ADMIN; none -> AS_IS; otherwise
+                                MODIFIED_LOE), except that a request whose only edits are
+                                de-obligations and that executes no budget lines -> DE_OBLIGATION.
+                                For display only.
                               example: MODIFIED_LOE
         "401":
           description: Unauthorized
@@ -997,13 +999,16 @@ paths:
       operationId: reviewContractModificationRequest
       summary: Approve or decline a contract modification
       description: |
-        Division Director review. Approval creates an agreement modification (type
-        MODIFIED_LOE when any Modified LOE edit is included, ADMIN when only Admin Changes
-        such as a COR change are, AS_IS when there are no edits), attaches the request's
-        edits to it, and changes the selected budget lines to Executing. A decline leaves
-        Modified LOE edits pending and undoes a COR change: the COR goes back to the COR on the
-        contract, a cleared Alternate COR is restored, and the COR card is removed. The submitter
-        is notified either way.
+        Division Director review. Approval creates an agreement modification, typed the same
+        way as `modification_type` on the pending-review list: de-obligation edits are ignored
+        (only Admin Changes such as a COR change -> ADMIN; none -> AS_IS; otherwise
+        MODIFIED_LOE), except that a request whose only edits are de-obligations and that
+        executes no budget lines -> DE_OBLIGATION. Approval attaches the request's edits to
+        the modification, changes the selected budget lines to Executing, and applies each
+        approved de-obligation by reducing its budget line's amount (the line stays Obligated).
+        A decline leaves Modified LOE and de-obligation edits pending and undoes a COR change:
+        the COR goes back to the COR on the contract, a cleared Alternate COR is restored, and
+        the COR card is removed. The submitter is notified either way.
       parameters:
         - in: path
           name: id
@@ -5268,8 +5273,7 @@ paths:
         Submit (or clear) a de-obligation request on an Obligated budget line (OPS-6488). A
         `requested_amount` of 0 or omitted clears a pending de-obligation instead of submitting
         one. Never touches `amount` -- only the pending `requested_de_obligation_amount` the
-        Agreement's totals net against. Approving the resulting modification isn't supported yet
-        (OPS-6489).
+        Agreement's totals net against.
       requestBody:
         required: false
         content:
@@ -7648,7 +7652,7 @@ components:
           example: 15
         modification_type:
           type: string
-          enum: [MODIFIED_LOE, ADMIN_CHANGE]
+          enum: [MODIFIED_LOE, ADMIN_CHANGE, DE_OBLIGATION]
           example: MODIFIED_LOE
         budget_line_item_id:
           type: integer
@@ -7725,6 +7729,24 @@ components:
           type: boolean
           description: True when the edit is part of the contract modification that is in review.
           example: false
+        budget_line_original_obligated_amount:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            DE_OBLIGATION edits only: the budget line's true lifetime original obligated amount
+            (OPS-6489) -- unlike old_value, this stays correct across a second or later
+            de-obligation of the same line. Null for other modification types, and on a line's
+            first de-obligation (use old_value then).
+          example: 600000.0
+        budget_line_total_de_obligated_to_date:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            DE_OBLIGATION edits only: the budget line's cumulative total de-obligated across
+            every approved de-obligation to date. Null for other modification types.
+          example: 100000.0
     ContractModificationRequest:
       type: object
       description: A contract modification sent to the Division Director for approval.
@@ -8447,6 +8469,21 @@ components:
           description: >-
             `amount` minus `requested_de_obligation_amount`; equals `amount` when there is no
             pending de-obligation request.
+        original_obligated_amount:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            The line's lifetime obligated amount (OPS-6489): its current amount plus everything
+            de-obligated from it by approved de-obligations. Null until a de-obligation has been
+            approved on this line.
+        total_de_obligated_to_date:
+          type: number
+          format: float
+          description: >-
+            How much has been de-obligated from this line across every approved de-obligation to
+            date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
+            `original_obligated_amount` is null.
         comments:
           type: string
         date_needed:
@@ -8553,6 +8590,21 @@ components:
           description: >-
             `amount` minus `requested_de_obligation_amount`; equals `amount` when there is no
             pending de-obligation request.
+        original_obligated_amount:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            The line's lifetime obligated amount (OPS-6489): its current amount plus everything
+            de-obligated from it by approved de-obligations. Null until a de-obligation has been
+            approved on this line.
+        total_de_obligated_to_date:
+          type: number
+          format: float
+          description: >-
+            How much has been de-obligated from this line across every approved de-obligation to
+            date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
+            `original_obligated_amount` is null.
         comments:
           type: string
         date_needed:
@@ -9497,6 +9549,8 @@ components:
         - AMOUNT_TBD
         - AS_IS
         - REPLACEMENT_AMOUNT_FINAL
+        - MODIFIED_LOE
+        - DE_OBLIGATION
       description: Type of modification for the procurement action
     ProcurementActionStatus:
       type: string

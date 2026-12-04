@@ -30,7 +30,6 @@ from models import (
     OpsEvent,
     OpsEventType,
     ServicesComponent,
-    ServicesComponentChangeRequest,
     User,
 )
 from models.agreement_history import _services_components_added_phrase
@@ -150,6 +149,11 @@ def test_submit_puts_edits_in_review_and_notifies_the_director(
         "A Contract Modification has been submitted for your review. "
         "You can review and approve or decline it from your For Review list."
     )
+    # The link goes to the dedicated Mod Approval review page, not the Award & Modifications
+    # tab (which only lists edits not yet attached to a modification -- it can't be used to
+    # actually approve/decline this request once it's been submitted).
+    assert f"/agreements/{agreement.id}/review-modification" in notification.message
+    assert "award-modifications" not in notification.message
 
     # AC13: who / when / what / remote IP.
     event = _latest_event(loaded_db, OpsEventType.START_CONTRACT_MODIFICATION)
@@ -614,6 +618,44 @@ def test_review_by_another_divisions_director_returns_403(
     assert loaded_db.get(ContractModificationRequest, request_id).status == ContractModificationRequestStatus.IN_REVIEW
 
 
+def test_a_de_obligation_only_request_is_governed_by_the_same_review_guards(
+    modified_loe_enabled,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    division_6_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """`can_review()`/`review()` key off status and reviewer only, never modification_type -- a
+    de-obligation-only request is rejected for a non-reviewer (OPS-6489) exactly like every other
+    type, with no de-obligation-specific authorization code to duplicate-test."""
+    from models import BudgetLineItemStatus
+    from tests.ops.budget_line_items.test_de_obligation import (
+        _cleanup,
+        _make_agreement,
+        _make_bli,
+        _submit_de_obligation,
+    )
+
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="AUTHZ")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        request_id = _submit(basic_user_auth_client, agreement.id).json["id"]
+
+        assert _review_mod(division_6_director_auth_client, request_id).status_code == 403
+        assert (
+            loaded_db.get(ContractModificationRequest, request_id).status == ContractModificationRequestStatus.IN_REVIEW
+        )
+
+        assert _review_mod(division_director_auth_client, request_id).status_code == 200
+        assert _review_mod(division_director_auth_client, request_id, "DECLINE").status_code == 400
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
 def test_review_by_a_second_authorized_reviewer_after_approval_returns_400(
     awarded_with_edit,
     basic_user_auth_client,
@@ -941,47 +983,11 @@ def test_seeded_obligated_lines_on_agreement_523_have_clins(loaded_db, app_ctx):
         assert bli.clin is not None and bli.clin.agreement_id == 523, bli.line_description
 
 
-def test_seeded_contract_modification_edits_cover_every_edit_type_on_agreement_523(loaded_db, app_ctx):
-    """Agreement 523 seeds one pending edit per type for manual testing. The seed hard-codes their
-    budget_line_item_id (it has no FK), so keep the BL edits pointing at 523's Planned BLI with
-    new values that match it, and the delete edit pointing at no budget line."""
-    edits = _edits(loaded_db, 523)
-    assert sorted(edit.field for edit in edits) == [
-        "amount",
-        "can_id",
-        "date_needed",
-        "delete",
-        "services_component_create",
-        "status",
-    ]
-    assert all(edit.agreement_mod_id is None for edit in edits)
-
-    by_field = {edit.field: edit for edit in edits}
-    bli = loaded_db.get(ContractBudgetLineItem, by_field["amount"].budget_line_item_id)
-    assert bli is not None and bli.agreement_id == 523
-    assert bli.status == BudgetLineItemStatus.PLANNED
-    for field in ("status", "date_needed", "can_id"):
-        assert by_field[field].budget_line_item_id == bli.id
-    assert float(bli.amount) == by_field["amount"].new_value
-    assert bli.can_id == by_field["can_id"].new_value
-    assert bli.date_needed.isoformat() == by_field["date_needed"].new_value
-    assert bli.status.name == by_field["status"].new_value
-    assert loaded_db.get(ContractBudgetLineItem, by_field["delete"].budget_line_item_id) is None
-
-
-def test_seeded_sc_addition_edit_points_at_agreement_523s_sc4(loaded_db, app_ctx):
-    """The seed hard-codes the "Add SC" edit's services_component_id (no FK) and SC4's frozen display
-    name; keep both matching SC4, which must stay free of budget lines and not awaiting approval."""
-    (edit,) = [e for e in _edits(loaded_db, 523) if e.services_component_id is not None]
-    sc = loaded_db.get(ServicesComponent, edit.services_component_id)
-    assert sc is not None and sc.agreement_id == 523 and sc.number == 4
-    assert edit.field == ServicesComponentChangeRequest.create_field_name
-    assert edit.new_value == sc.display_name
-    assert edit.agreement_mod_id is None
-    assert sc.awaiting_add_approval is False
-    assert not loaded_db.scalars(
-        select(ContractBudgetLineItem.id).where(ContractBudgetLineItem.services_component_id == sc.id)
-    ).all()
+def test_agreement_523_seeds_no_contract_modification_edits(loaded_db, app_ctx):
+    """523 is the manual-testing contract for de-obligation (OPS-6489). Any pending edit seeded on
+    it would be bundled into every modification sent there, turning a de-obligation into a
+    Modified LOE request."""
+    assert _edits(loaded_db, 523) == []
 
 
 @pytest.mark.parametrize("action", ["APPROVE", "DECLINE"])
