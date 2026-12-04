@@ -28,6 +28,7 @@ from models import (
 from ops_api.ops.services.agreement_award_history import (
     AgreementAwardHistoryService,
     build_fiscal_year_label,
+    get_latest_approved_tracker,
 )
 from ops_api.ops.services.ops_service import ResourceNotFoundError, ValidationError
 from ops_api.tests.utils import (
@@ -1068,6 +1069,56 @@ class TestPendingDeObligationRecords:
                 loaded_db.delete(tracker)
             loaded_db.commit()
             cleanup_de_obligation_agreement(loaded_db, agreement.id, bli.id, sc)
+
+    def test_get_latest_approved_tracker_breaks_ties_on_date_deterministically(self, loaded_db, test_project, app_ctx):
+        """Regression (OPS-6489 follow-up review): two approved trackers can share the same
+        date_awarded_obligated (a bare date) -- without an explicit tie-break, picking the
+        "latest" by that date alone is nondeterministic (whichever row the query happens to
+        return first), which would make a de-obligation's snapshotted requisition info flaky."""
+        agreement = make_contract_agreement(loaded_db, test_project, awarded=False, name_suffix="PD14")
+        same_date = date(2026, 1, 1)
+        action_a = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=same_date,
+            agreement_total=Decimal("100000.00"),
+        )
+        loaded_db.add(action_a)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, action_a.id)
+        loaded_db.commit()
+
+        action_b = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=same_date,
+            agreement_total=Decimal("200000.00"),
+        )
+        loaded_db.add(action_b)
+        loaded_db.flush()
+        assert action_b.id > action_a.id
+        make_awarded_tracker(loaded_db, agreement.id, action_b.id)
+        loaded_db.commit()
+
+        try:
+            tracker = get_latest_approved_tracker(loaded_db, agreement.id)
+            assert tracker.procurement_action == action_b.id
+        finally:
+            loaded_db.rollback()
+            for tracker in loaded_db.scalars(
+                select(ProcurementTracker).where(ProcurementTracker.agreement_id == agreement.id)
+            ).all():
+                loaded_db.delete(tracker)
+            loaded_db.commit()
+            for action in loaded_db.scalars(
+                select(ProcurementAction).where(ProcurementAction.agreement_id == agreement.id)
+            ).all():
+                loaded_db.delete(action)
+            loaded_db.commit()
+            loaded_db.delete(agreement)
+            loaded_db.commit()
 
     def test_in_review_request_produces_no_pending_record(
         self, modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx

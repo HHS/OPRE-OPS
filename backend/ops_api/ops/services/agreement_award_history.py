@@ -467,5 +467,8 @@ def get_latest_approved_tracker(db_session, agreement_id: int) -> Optional[Procu
     actions = db_session.scalars(
         select(ProcurementAction).where(ProcurementAction.id.in_(approved_trackers_by_action.keys()))
     ).all()
-    latest_action = max(actions, key=lambda action: action.date_awarded_obligated or date.min)
+    # id as an explicit tie-break: two actions can share the same date_awarded_obligated (it's a
+    # bare date), and the query above has no ORDER BY, so without this max() would pick whichever
+    # one Postgres happens to return first -- nondeterministic, not just theoretically.
+    latest_action = max(actions, key=lambda action: (action.date_awarded_obligated or date.min, action.id))
     return approved_trackers_by_action[latest_action.id]
