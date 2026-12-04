@@ -56,7 +56,7 @@ export const WithHint = {
         name: "amount",
         label: "De-obligated Amount",
         value: "",
-        hint: "Above $0 up to $500,000.00"
+        hint: "$0 up to $500,000.00"
     }
 };
 
