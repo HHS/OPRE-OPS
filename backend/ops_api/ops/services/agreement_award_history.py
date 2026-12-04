@@ -321,19 +321,31 @@ class AgreementAwardHistoryService:
         hybrid properties: a later approval on the same line changes those going forward, which
         would retroactively change what an earlier, already-decided mod's record shows -- same
         reasoning as ``_de_obligations_applied`` (ops/resources/contract_modification_edits.py).
+
+        A mod can batch more than one approved request against the *same* budget line while it
+        stays in procurement (OPS-6513 joins); each approval re-takes its snapshot from the
+        line's live state right before applying its own delta, so a later edit's snapshot
+        already includes every earlier edit on that line. Summing every edit would double-count
+        -- only the latest edit per (mod, budget line) is kept, then summed across distinct
+        lines.
         """
         if not agreement_mod_ids:
             return {}
         edits = self.db_session.scalars(
-            select(ContractModificationEdit).where(
+            select(ContractModificationEdit)
+            .where(
                 ContractModificationEdit.agreement_mod_id.in_(agreement_mod_ids),
                 ContractModificationEdit.modification_type == ModificationEditType.DE_OBLIGATION,
             )
+            .order_by(ContractModificationEdit.requested_on, ContractModificationEdit.id)
         ).all()
+        latest_by_mod_and_line: dict[tuple[int, Optional[int]], ContractModificationEdit] = {}
+        for edit in edits:
+            latest_by_mod_and_line[(edit.agreement_mod_id, edit.budget_line_item_id)] = edit
+
         original_by_mod: dict[int, Decimal] = {}
         de_obligated_by_mod: dict[int, Decimal] = {}
-        for edit in edits:
-            mod_id = edit.agreement_mod_id
+        for (mod_id, _budget_line_item_id), edit in latest_by_mod_and_line.items():
             original_by_mod[mod_id] = original_by_mod.get(mod_id, Decimal("0")) + (
                 edit.budget_line_original_obligated_amount
                 if edit.budget_line_original_obligated_amount is not None

@@ -211,40 +211,44 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
             expect(Number(response.body.amount)).to.eq(800);
         });
 
-        // A de-obligation approved this way never gets a formal Modification # (OPS-6489
-        // follow-up): it shows as its own "Pending" record on Award & Modifications, with the
-        // original/cumulative de-obligated amounts AC27 requires stay viewable. A re-run (or a
-        // Cypress retry) of this test on this shared agreement can leave an earlier attempt's
-        // own approved-but-unlinked de-obligation around too -- the API returns them
-        // oldest-first, but AgreementAwardModifications.jsx reverses that for display, so this
-        // run's own (newest) record is always the *first* "Pending" accordion on the page.
-        // cy.contains(selector, text) narrows to its own best match, not every matching
-        // element, so .first() on it can't reliably pick the newest one -- explicitly collect
-        // every accordion and filter to the ones containing "Pending" first.
-        const firstPendingAccordion = () =>
-            cy
-                .get('[data-cy^="award-mod-accordion-"]')
-                .filter((_index, el) => el.textContent.includes("Pending"))
-                .first();
+        // A de-obligation approved this way joins the agreement's contract mod in procurement
+        // (OPS-6513): it shows on Award & Modifications like any other mod awaiting its own
+        // Award step, with the original/cumulative de-obligated amounts AC27 requires stay
+        // viewable. Its Modification Date/Amount/Obligated to Date are TBD until that Award step
+        // is approved -- a de-obligation never goes through one. Agreement 523 is shared with
+        // other specs/fixtures with their own dated records, so look this run's own record up by
+        // its de-obligation totals (unique to this test) rather than assuming a fixed position --
+        // and since a re-run (or Cypress retry) can leave an earlier attempt's own identical-
+        // looking record behind too, take the last (newest) match, not the first.
+        apiRequest({ url: `/agreements/${AGREEMENT_ID}/award-history/` }).then((response) => {
+            const matches = response.body.data.filter(
+                (record) => record.original_obligated_amount === "1000.00" && record.total_de_obligated_to_date === "200.00"
+            );
+            expect(matches, "this run's own de-obligation record").to.have.length.greaterThan(0);
+            cy.wrap(matches[matches.length - 1].fiscal_year_label).as("modHeading");
+        });
 
         cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
-        firstPendingAccordion().find("button.usa-accordion__button").first().click();
+        const modAccordion = (heading) => cy.contains('[data-cy^="award-mod-accordion-"]', heading);
+        cy.get("@modHeading").then((heading) => {
+            modAccordion(heading).find("button.usa-accordion__button").first().click();
+        });
         // Re-query fresh rather than reusing a DOM alias: expanding the accordion re-renders
         // its content, and the alias's cached element can be stale by the time this runs.
-        firstPendingAccordion().within(() => {
-            cy.contains("Modification Information").should("be.visible");
-            // Modification Date/Amount are TBD, not a stand-in value: they describe the
-            // formal award via the Procurement Tracker, which de-obligation doesn't go
-            // through yet.
-            cy.contains("Modification Date").should("be.visible");
-            cy.contains("Modification Amount").should("be.visible");
-            cy.contains("Original Obligated Amount").should("be.visible");
-            cy.contains("$1,000.00").should("be.visible");
-            cy.contains("Total De-obligated to Date").should("be.visible");
-            cy.contains("$200.00").should("be.visible");
-            cy.contains("Obligated to Date").should("be.visible");
-            cy.contains("$800.00").should("be.visible");
-            cy.contains("Vendor Information").should("not.exist");
+        cy.get("@modHeading").then((heading) => {
+            modAccordion(heading).within(() => {
+                cy.contains("Modification Information").should("be.visible");
+                cy.contains("Modification Date").should("be.visible");
+                cy.contains("Modification Amount").should("be.visible");
+                cy.contains("Original Obligated Amount").should("be.visible");
+                cy.contains("$1,000.00").should("be.visible");
+                cy.contains("Total De-obligated to Date").should("be.visible");
+                cy.contains("$200.00").should("be.visible");
+                // TBD, not a stand-in value: this mod never goes through its own Award step.
+                cy.contains("Obligated to Date").should("be.visible");
+                cy.contains("TBD").should("be.visible");
+                cy.contains("Vendor Information").should("not.exist");
+            });
         });
     });
 });

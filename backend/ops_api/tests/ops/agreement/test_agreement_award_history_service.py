@@ -1,6 +1,6 @@
 """Unit/integration tests for AgreementAwardHistoryService and its label helper."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -965,6 +965,41 @@ class TestDeObligationTotals:
             (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
             assert record["original_obligated_amount"] == Decimal("800000.00")
             assert record["total_de_obligated_to_date"] == Decimal("125000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_repeated_approvals_on_the_same_line_do_not_double_count(self, loaded_db, app_ctx):
+        """Two separate requests both de-obligating the same $500,000 line join the same mod
+        while it stays in procurement (OPS-6513). The second approval re-snapshots the line's
+        live state -- already reflecting the first approval -- so only the latest edit per line
+        should count, not the sum of both (a Copilot-caught regression on OPS-6489)."""
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals Repeat Line Test")
+        first_edit = self._de_obligation_edit(
+            agreement,
+            mod,
+            delta=100000.0,
+            original_snapshot=Decimal("500000.00"),
+            de_obligated_snapshot=Decimal("0.00"),
+            budget_line_item_id=9001,
+        )
+        first_edit.requested_on = datetime(2026, 3, 1)
+        second_edit = self._de_obligation_edit(
+            agreement,
+            mod,
+            delta=50000.0,
+            original_snapshot=Decimal("500000.00"),
+            # Live snapshot at this approval already includes the first approval's $100,000.
+            de_obligated_snapshot=Decimal("100000.00"),
+            budget_line_item_id=9001,
+        )
+        second_edit.requested_on = datetime(2026, 3, 2)
+        loaded_db.add_all([first_edit, second_edit])
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("150000.00")
         finally:
             cleanup_award_history(loaded_db, agreement)
 

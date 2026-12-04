@@ -36,8 +36,7 @@ export const displayVendorType = (value) => (value ? formatVendorType(value) : N
 
 /**
  * Build the ordered label/value field list for one award/modification record. A
- * modification record (`is_modification: true`, including a synthesized "Pending"
- * de-obligation record, OPS-6489 follow-up) uses "Modification"-flavored labels for
+ * modification record (`is_modification: true`) uses "Modification"-flavored labels for
  * the date/amount/contract-total fields and adds an "Obligated to Date" field; the
  * initial award keeps the original "Award"-flavored labels.
  *
@@ -110,7 +109,7 @@ export const getAwardModificationFields = (record) => [
  * every modification-type record, OPS-6489 follow-up) has no Vendor Information and
  * uses a "Modification Information" group instead of "Award Information", with its
  * Original Obligated Amount / Total De-obligated to Date fields included only when
- * populated (the de-obligation "Pending" record). Its Contract Information has no
+ * populated (a mod that de-obligates funds). Its Contract Information has no
  * "Modification #" -- that already shows once, in Modification Information:
  *
  *   Column 1: Modification Information
