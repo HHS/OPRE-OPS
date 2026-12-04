@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "382e2c6f478a36fd6827890fc242fd884da60c50a86cee975917e1c626de6ab7"
+            "sha256": "b6f47364fad2e7e06feb96914f17c50c72dfc75808078a9160da3fa29ff2a388"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -2747,12 +2747,12 @@
         },
         "filelock": {
             "hashes": [
-                "sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b",
-                "sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3"
+                "sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f",
+                "sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==4.3.2"
+            "version": "==4.3.3"
         },
         "flake8": {
             "hashes": [
@@ -3538,11 +3538,11 @@
         },
         "python-discovery": {
             "hashes": [
-                "sha256:6dfa5a9d3bb478eaf4f4e6afe55dc8367ec4bcca61715c7f5542d3c5b2df51e8",
-                "sha256:a69460fe821973cbe7586c6ddb6ccf2261debf2c05691b82c5c31a847615c309"
+                "sha256:048422aae4cada8777488c9925f653e6831130016fa0809d6e07fa2c87df5dd1",
+                "sha256:c58a4bdba347a890db32a2d715025aa7445436dddd117614f1199de00a3d04b9"
             ],
             "markers": "python_version >= '3.9'",
-            "version": "==1.9.9"
+            "version": "==1.9.10"
         },
         "pytokens": {
             "hashes": [
