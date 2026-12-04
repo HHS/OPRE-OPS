@@ -83,12 +83,17 @@ export default function useRequestPreAwardApproval(agreementId) {
     // True when ANY BLI has a pending change request — blocks submission and shows the alert.
     const hasBLIInReview = agreement?.budget_line_items?.some((/** @type {any} */ bli) => bli.in_review) ?? false;
 
-    // Check if Step 4 (Evaluation) is completed
-    const isStep4Completed = step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED;
+    // Check if Step 4 (Evaluation) is done: completed, or skipped because this cycle doesn't need it
+    // (an As-Is contract mod skips steps 2-4, OPS-6513). Mirrors the backend's
+    // Step4CompletionRequiredForApprovalRequestRule.
+    const isStep4Completed =
+        step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
 
     // Only PLANNED and IN_EXECUTION budget lines require pre-award validation.
     // DRAFT lines aren't yet committed for approval; OBLIGATED lines have already
     // completed the full award cycle and don't need pre-award checks.
+    // Every such line on the agreement counts, a contract mod's request included (OPS-6513): the
+    // page shows them all, and the request locks the whole agreement until its tracker completes.
     const validatableBudgetLines = useMemo(
         () => allBudgetLines.filter(/** @param {any} bli */ (bli) => VALIDATABLE_BLI_STATUSES.includes(bli.status)),
         [allBudgetLines]

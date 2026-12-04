@@ -38,6 +38,7 @@ const AgreementAwardModifications = ({ agreement }) => {
         <ContractModificationEdits
             agreementId={agreementId}
             isAgreementEditable={Boolean(agreement?._meta?.isEditable)}
+            isActiveContractModLocked={Boolean(agreement?.is_active_contract_mod_locked)}
         />
     ) : null;
 

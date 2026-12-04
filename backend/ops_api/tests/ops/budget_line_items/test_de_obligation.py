@@ -36,6 +36,7 @@ from models import (
     User,
 )
 from ops_api.ops.utils.cans import calculate_can_funding
+from tests.ops.agreement.test_contract_modification_edits import delete_mods_and_procurement_records
 
 SYSTEM_OWNER_USER_ID = 503
 BASIC_USER_ID = 521
@@ -122,8 +123,7 @@ def _cleanup(loaded_db, agreement_id, bli_id, sc):
     params = {"id": agreement_id}
     loaded_db.execute(text("DELETE FROM contract_modification_request WHERE agreement_id = :id"), params)
     loaded_db.execute(text("DELETE FROM contract_modification_edit WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM agreement_mod WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), params)
+    delete_mods_and_procurement_records(loaded_db, agreement_id)
     loaded_db.commit()
     for bli in loaded_db.query(ContractBudgetLineItem).filter_by(agreement_id=agreement_id).all():
         loaded_db.delete(bli)
@@ -954,10 +954,11 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         ).one()
         # Generic approval text for every mod type (Figma: no per-line amounts in this alert --
         # those live on the line's details and the agreement history, asserted below instead).
+        # The first round's mod is still in procurement, so this one joins it (OPS-6513).
         assert notification.title == "Contract Modification Approved"
         assert notification.message == (
             "Your Contract Modification has been successfully approved by your Division Director, "
-            "and the procurement process has started."
+            "and added to the contract modification already in procurement."
         )
 
         event = loaded_db.scalars(

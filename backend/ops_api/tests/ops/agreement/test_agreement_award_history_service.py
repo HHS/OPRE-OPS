@@ -4,17 +4,23 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 
 from models import (
     AaAgreement,
     AgreementMod,
     AgreementType,
     AwardType,
+    BudgetLineItemStatus,
     ContractAgreement,
+    ContractBudgetLineItem,
+    ContractModificationEdit,
     GrantAgreement,
+    ModificationEditType,
     ModType,
     ProcurementAction,
     ProcurementActionStatus,
+    ProcurementShopFee,
     ProcurementTrackerStatus,
     ProcurementTrackerStepStatus,
     Vendor,
@@ -30,21 +36,21 @@ from ops_api.tests.utils import cleanup_award_history, make_awarded_tracker
 
 class TestBuildFiscalYearLabel:
     def test_initial_award_label(self):
-        assert build_fiscal_year_label(date(2024, 6, 26), False, None) == "FY 2024 Award"
+        assert build_fiscal_year_label(date(2024, 6, 26), False) == "FY 2024 Award"
 
     def test_award_uses_federal_fiscal_year(self):
         # Oct 1 rolls into the next fiscal year.
-        assert build_fiscal_year_label(date(2024, 10, 1), False, None) == "FY 2025 Award"
+        assert build_fiscal_year_label(date(2024, 10, 1), False) == "FY 2025 Award"
 
-    def test_modification_label_uses_mod_number_verbatim(self):
-        assert build_fiscal_year_label(date(2025, 1, 15), True, "Mod 1") == "FY 2025 Mod 1"
+    def test_modification_label_names_the_contract_modification_and_its_date(self):
+        assert build_fiscal_year_label(date(2025, 3, 1), True) == "FY 2025 Contract Modification (03/01/2025)"
 
-    def test_modification_without_number(self):
-        assert build_fiscal_year_label(date(2025, 1, 15), True, None) == "FY 2025 Mod"
+    def test_modification_uses_federal_fiscal_year(self):
+        assert build_fiscal_year_label(date(2024, 10, 2), True) == "FY 2025 Contract Modification (10/02/2024)"
 
     def test_missing_date_drops_fy_prefix(self):
-        assert build_fiscal_year_label(None, False, None) == "Award"
-        assert build_fiscal_year_label(None, True, "Mod 2") == "Mod 2"
+        assert build_fiscal_year_label(None, False) == "Award"
+        assert build_fiscal_year_label(None, True) == "Contract Modification"
 
 
 class TestAgreementAwardHistoryService:
@@ -56,8 +62,9 @@ class TestAgreementAwardHistoryService:
         # Oldest-first: initial award, then modification.
         assert records[0]["fiscal_year_label"] == "FY 2024 Award"
         assert records[0]["modification_number"] == "Base"
-        assert records[1]["fiscal_year_label"] == "FY 2025 Mod 1"
+        assert records[1]["fiscal_year_label"] == "FY 2025 Contract Modification (01/15/2025)"
         assert records[1]["modification_number"] == "Mod 1"
+        assert records[0]["edits"] == []
 
     def test_mod_label_and_award_date_use_the_same_date_when_mod_date_diverges(self, loaded_db, app_ctx):
         """A mod's fiscal-year label and its "Award Date" field must both derive from
@@ -98,7 +105,7 @@ class TestAgreementAwardHistoryService:
             service = AgreementAwardHistoryService(loaded_db)
             record = service.get_award_history(agreement.id)[0]
             assert record["award_date"] == date(2024, 10, 2)
-            assert record["fiscal_year_label"] == "FY 2025 Mod 1"
+            assert record["fiscal_year_label"] == "FY 2025 Contract Modification (10/02/2024)"
         finally:
             cleanup_award_history(loaded_db, agreement)
 
@@ -197,8 +204,7 @@ class TestAgreementAwardHistoryService:
             assert modification["purchase_order_number"] == "PO-MOD"
             assert modification["task_order_number"] == "TO-MOD"
             assert modification["modification_number"] == "P00001"
-            # The header keeps the prose cycle label from AgreementMod.number.
-            assert modification["fiscal_year_label"] == "FY 2025 Mod 1"
+            assert modification["fiscal_year_label"] == "FY 2025 Contract Modification (01/15/2025)"
 
             # contract_number has no step-level counterpart.
             assert award["contract_number"] == "CONTRACT-STEP6"
@@ -283,7 +289,7 @@ class TestAgreementAwardHistoryService:
         try:
             service = AgreementAwardHistoryService(loaded_db)
             records = service.get_award_history(agreement.id)
-            assert [r["fiscal_year_label"] for r in records] == ["FY 2024 Mod 1", "Award"]
+            assert [r["fiscal_year_label"] for r in records] == ["FY 2024 Contract Modification (06/26/2024)", "Award"]
         finally:
             cleanup_award_history(loaded_db, agreement)
 
@@ -327,7 +333,10 @@ class TestAgreementAwardHistoryService:
         try:
             service = AgreementAwardHistoryService(loaded_db)
             records = service.get_award_history(agreement.id)
-            assert [r["fiscal_year_label"] for r in records] == ["FY 2024 Award", "FY 2024 Mod 1"]
+            assert [r["fiscal_year_label"] for r in records] == [
+                "FY 2024 Award",
+                "FY 2024 Contract Modification (06/26/2024)",
+            ]
         finally:
             cleanup_award_history(loaded_db, agreement)
 
@@ -478,6 +487,296 @@ class TestAgreementAwardHistoryService:
             assert len(records) == 1
             assert records[0]["contract_number"] == "CONTRACT-APPROVED"
             assert records[0]["award_amount"] == Decimal("500000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def _contract_mod_in_procurement(self, loaded_db, name, **award_step):
+        """An agreement with a contract mod the Division Director approved on 03/01/2026, whose
+        tracker is still active and whose award hasn't been approved. ``award_step`` overrides
+        make_awarded_tracker's AWARD step fields."""
+        agreement = ContractAgreement(name=name, agreement_type=AgreementType.CONTRACT)
+        loaded_db.add(agreement)
+        loaded_db.flush()
+        mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.MODIFIED_LOE, mod_date=date(2026, 3, 1))
+        loaded_db.add(mod)
+        loaded_db.flush()
+        action = ProcurementAction(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.PLANNED,
+        )
+        loaded_db.add(action)
+        loaded_db.flush()
+        make_awarded_tracker(
+            loaded_db,
+            agreement.id,
+            action.id,
+            tracker_status=ProcurementTrackerStatus.ACTIVE,
+            **{
+                "award_step_status": ProcurementTrackerStepStatus.PENDING,
+                "award_approval_status": None,
+                **award_step,
+            },
+        )
+        return agreement, mod
+
+    @staticmethod
+    def _edit(agreement, mod, field, old_value, new_value, **kwargs):
+        return ContractModificationEdit(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            modification_type=kwargs.pop("modification_type", ModificationEditType.MODIFIED_LOE),
+            field=field,
+            old_value=old_value,
+            new_value=new_value,
+            **kwargs,
+        )
+
+    def test_obligated_to_date_sums_each_award_and_the_ones_before_it(self, loaded_db, app_ctx):
+        """OPS-6513: each entry's Obligated to Date is every line obligated through its award, fees
+        included: the initial award's lines, then each contract mod's, in award order. A mod not yet
+        awarded shows TBD, and its lines don't count for earlier entries."""
+        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
+        agreement = ContractAgreement(
+            name="Award History Obligated To Date Test", agreement_type=AgreementType.CONTRACT
+        )
+        loaded_db.add(agreement)
+        loaded_db.flush()
+
+        award = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+        )
+        mods = []
+        for approved_on, awarded_on in ((date(2025, 1, 1), date(2025, 1, 15)), (date(2025, 3, 1), None)):
+            mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.AS_IS, mod_date=approved_on)
+            loaded_db.add(mod)
+            loaded_db.flush()
+            mods.append(
+                ProcurementAction(
+                    agreement_id=agreement.id,
+                    agreement_mod_id=mod.id,
+                    award_type=AwardType.MODIFICATION,
+                    status=ProcurementActionStatus.AWARDED if awarded_on else ProcurementActionStatus.PLANNED,
+                    date_awarded_obligated=awarded_on,
+                )
+            )
+        loaded_db.add_all([award, *mods])
+        loaded_db.flush()
+        awarded_mod, pending_mod = mods
+        make_awarded_tracker(loaded_db, agreement.id, award.id)
+        make_awarded_tracker(loaded_db, agreement.id, awarded_mod.id)
+        make_awarded_tracker(
+            loaded_db,
+            agreement.id,
+            pending_mod.id,
+            tracker_status=ProcurementTrackerStatus.ACTIVE,
+            award_step_status=ProcurementTrackerStepStatus.PENDING,
+            award_approval_status=None,
+        )
+
+        def line(amount, status=BudgetLineItemStatus.OBLIGATED, **kwargs):
+            return ContractBudgetLineItem(
+                agreement_id=agreement.id,
+                amount=Decimal(amount),
+                status=status,
+                procurement_shop_fee_id=fee.id,
+                **kwargs,
+            )
+
+        lines = [
+            line("1000.00"),  # obligated by the initial award (not linked to it)
+            line("2000.00", procurement_action_id=award.id),  # obligated by the initial award (linked)
+            line("500.00", procurement_action_id=awarded_mod.id),  # obligated by the awarded mod
+            line("300.00", status=BudgetLineItemStatus.IN_EXECUTION, procurement_action_id=pending_mod.id),
+            line("999.00", is_obe=True),  # OBE: never counted
+        ]
+        loaded_db.add_all(lines)
+        loaded_db.commit()
+        rate = Decimal(str(fee.fee)) / Decimal("100")
+
+        def with_fee(amount):
+            return (Decimal(amount) * (1 + rate)).quantize(Decimal("0.01"))
+
+        try:
+            records = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert [record["is_modification"] for record in records] == [False, True, True]
+            initial, mod, pending = records
+            assert initial["obligated_to_date"] == with_fee("3000.00")
+            assert mod["obligated_to_date"] == with_fee("3500.00")
+            assert pending["obligated_to_date"] is None
+        finally:
+            for budget_line in lines:
+                loaded_db.delete(budget_line)
+            loaded_db.commit()
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_obligated_to_date_treats_a_legacy_modification_cycle_as_a_later_award(self, loaded_db, app_ctx):
+        """OPS-6513: the data import can create a MODIFICATION cycle with no AgreementMod. Its lines
+        count only from its own award on, not toward the initial award's Obligated to Date. A line
+        already Obligated on a modification action with no award date (obligated before OPS) still
+        counts from the initial award on."""
+        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
+        agreement = ContractAgreement(name="Award History Legacy Cycle Test", agreement_type=AgreementType.CONTRACT)
+        loaded_db.add(agreement)
+        loaded_db.flush()
+        award = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+        )
+        legacy_cycle = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2025, 2, 1),
+        )
+        undated_legacy_cycle = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.PLANNED,
+        )
+        loaded_db.add_all([award, legacy_cycle, undated_legacy_cycle])
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, award.id)
+        make_awarded_tracker(loaded_db, agreement.id, legacy_cycle.id)
+        lines = [
+            ContractBudgetLineItem(
+                agreement_id=agreement.id,
+                amount=Decimal(amount),
+                status=BudgetLineItemStatus.OBLIGATED,
+                procurement_shop_fee_id=fee.id,
+                procurement_action_id=action_id,
+            )
+            for amount, action_id in (
+                ("1000.00", None),  # the initial award's
+                ("400.00", legacy_cycle.id),  # obligated by the legacy cycle's award
+                ("250.00", undated_legacy_cycle.id),  # obligated before OPS, on an undated cycle
+            )
+        ]
+        loaded_db.add_all(lines)
+        loaded_db.commit()
+        rate = Decimal(str(fee.fee)) / Decimal("100")
+
+        def with_fee(amount):
+            return (Decimal(amount) * (1 + rate)).quantize(Decimal("0.01"))
+
+        try:
+            initial, legacy = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert initial["fiscal_year_label"] == "FY 2024 Award"
+            assert initial["obligated_to_date"] == with_fee("1250.00")
+            assert legacy["obligated_to_date"] == with_fee("1650.00")
+        finally:
+            for budget_line in lines:
+                loaded_db.delete(budget_line)
+            loaded_db.commit()
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_contract_mod_is_listed_from_approval_with_award_fields_empty(self, loaded_db, app_ctx):
+        """OPS-6513: a contract mod shows from the Division Director's approval, labeled with
+        the approval date, before its award is approved."""
+        agreement, _ = self._contract_mod_in_procurement(loaded_db, "Award History Mod In Procurement Test")
+        loaded_db.commit()
+
+        try:
+            records = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert len(records) == 1
+            record = records[0]
+            assert record["fiscal_year_label"] == "FY 2026 Contract Modification (03/01/2026)"
+            assert record["award_date"] is None
+            assert record["award_amount"] is None
+            assert record["edits"] == []
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    @pytest.mark.parametrize("award_approval_status", ["PENDING", "DECLINED"])
+    def test_contract_mod_hides_an_unapproved_award_request(self, award_approval_status, loaded_db, app_ctx):
+        """OPS-6513: until the Budget Team approves a mod's award, the COR's requested award fields
+        (or a declined request's) aren't shown as the mod's."""
+        vendor = Vendor(name="Requested Vendor", duns="555444333", vendor_type=VendorType.SMALL_BUSINESS)
+        loaded_db.add(vendor)
+        loaded_db.flush()
+        agreement, mod = self._contract_mod_in_procurement(
+            loaded_db,
+            f"Award History Mod Award {award_approval_status} Test",
+            award_approval_status=award_approval_status,
+            vendor=vendor,
+            award_amount=Decimal("90000.00"),
+            award_modification_number="P00001",
+            award_purchase_order_number="PO-REQ",
+            award_task_order_number="TO-REQ",
+        )
+        mod.number = None
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["is_modification"] is True
+            assert record["award_date"] is None
+            assert record["award_amount"] is None
+            assert record["vendor_name"] is None
+            assert record["vendor_unique_entity_id"] is None
+            assert record["vendor_type"] is None
+            assert record["modification_number"] is None
+            assert record["purchase_order_number"] is None
+            assert record["task_order_number"] is None
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+            loaded_db.delete(vendor)
+            loaded_db.commit()
+
+    def test_contract_mod_lists_its_edits_netted_across_requests(self, loaded_db, app_ctx):
+        """OPS-6513: edits from every request that joined the mod are shown once per field, from
+        the first From to the latest To; changes that net to nothing are dropped."""
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "Award History Mod Edits Test")
+        loaded_db.add_all(
+            [
+                # Two requests changed BL 9001's amount: 100 -> 150, then 150 -> 200.
+                self._edit(agreement, mod, "amount", 100.0, 150.0, budget_line_item_id=9001),
+                self._edit(agreement, mod, "amount", 150.0, 200.0, budget_line_item_id=9001),
+                # BL 9002's date changed and then changed back.
+                self._edit(agreement, mod, "date_needed", "2026-05-01", "2026-06-01", budget_line_item_id=9002),
+                self._edit(agreement, mod, "date_needed", "2026-06-01", "2026-05-01", budget_line_item_id=9002),
+                # BL 9003 was changed, then deleted: the delete's From is its first amount.
+                self._edit(agreement, mod, "amount", 300.0, 350.0, budget_line_item_id=9003),
+                self._edit(agreement, mod, "delete", 350.0, None, budget_line_item_id=9003),
+            ]
+        )
+        loaded_db.commit()
+
+        try:
+            edits = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)[0]["edits"]
+            by_line = {(edit["budget_line_item_id"], edit["field"]): edit for edit in edits}
+            assert set(by_line) == {(9001, "amount"), (9003, "delete")}
+            assert (by_line[(9001, "amount")]["old_value"], by_line[(9001, "amount")]["new_value"]) == (100.0, 200.0)
+            assert by_line[(9003, "delete")]["old_value"] == 300.0
+            assert by_line[(9003, "delete")]["modification_type"] == "MODIFIED_LOE"
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_contract_mod_cor_change_carries_display_names(self, loaded_db, app_ctx):
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "Award History Mod COR Test")
+        loaded_db.add(
+            self._edit(
+                agreement,
+                mod,
+                "project_officer_id",
+                520,
+                522,
+                modification_type=ModificationEditType.ADMIN_CHANGE,
+            )
+        )
+        loaded_db.commit()
+
+        try:
+            (edit,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)[0]["edits"]
+            assert edit["field"] == "project_officer_id"
+            assert edit["old_display_name"] and edit["new_display_name"]
+            assert edit["old_display_name"] != edit["new_display_name"]
         finally:
             cleanup_award_history(loaded_db, agreement)
 

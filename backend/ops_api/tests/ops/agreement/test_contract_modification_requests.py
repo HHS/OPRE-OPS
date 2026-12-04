@@ -19,6 +19,7 @@ from models import (
     AgreementHistoryType,
     AgreementMod,
     BudgetLineItemStatus,
+    ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationRequest,
     ContractModificationRequestNotification,
@@ -949,6 +950,37 @@ def test_modification_document_types_can_be_uploaded(
     assert document.document_type == DocumentType[document_type]
     loaded_db.delete(document)
     loaded_db.commit()
+
+
+def test_seeded_mod_lines_on_agreement_523_are_inside_its_sc_window(loaded_db, app_ctx):
+    """Agreement 523's Planned lines for starting mods in manual testing (LI 5-7) must sit inside the
+    agreement's services-component window, or every edit to them by a non-super user fails the
+    window check in BudgetLineItemService."""
+    agreement = loaded_db.get(ContractAgreement, 523)
+    lines = {bli.line_description: bli for bli in agreement.budget_line_items}
+    for description in ("LI 5", "LI 6", "LI 7"):
+        assert lines[description].status == BudgetLineItemStatus.PLANNED
+        assert agreement.sc_start_date <= lines[description].date_needed <= agreement.sc_end_date, description
+
+
+def test_seeded_planned_and_executing_lines_on_agreement_523_are_in_the_future(loaded_db, app_ctx):
+    """Request Pre-Award Approval validates every Planned and Executing line on the agreement, so a
+    past Obligate By date on any of 523's would block manual testing of its seeded mod's request."""
+    agreement = loaded_db.get(ContractAgreement, 523)
+    for bli in agreement.budget_line_items:
+        if bli.status in (BudgetLineItemStatus.PLANNED, BudgetLineItemStatus.IN_EXECUTION):
+            assert bli.date_needed > datetime.date.today(), bli.line_description
+
+
+def test_seeded_obligated_lines_on_agreement_523_have_clins(loaded_db, app_ctx):
+    """Agreement 523's Obligated lines carry a CLIN of their own agreement, as awarded contract
+    lines realistically always do, so manual testing of award approval on a contract mod doesn't
+    hit lines with no CLIN."""
+    agreement = loaded_db.get(ContractAgreement, 523)
+    obligated = [bli for bli in agreement.budget_line_items if bli.status == BudgetLineItemStatus.OBLIGATED]
+    assert sorted(bli.line_description for bli in obligated) == ["LI 1", "LI 2", "LI 3"]
+    for bli in obligated:
+        assert bli.clin is not None and bli.clin.agreement_id == 523, bli.line_description
 
 
 def test_agreement_523_seeds_no_contract_modification_edits(loaded_db, app_ctx):

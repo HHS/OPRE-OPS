@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useParams } from "react-router-dom";
 import App from "../../../App";
 import PageHeader from "../../../components/UI/PageHeader";
@@ -64,7 +64,6 @@ export const RequestAwardApproval = () => {
         isStep5Completed,
         projectOfficerName,
         alternateProjectOfficerName,
-        allBudgetLines,
         servicesComponentLookup,
         groupedBudgetLinesByServicesComponent,
         vendors,
@@ -79,6 +78,8 @@ export const RequestAwardApproval = () => {
         agreementTitle,
         setAgreementTitle,
         modificationNumber,
+        modificationNumberOptions,
+        usedModificationNumbers,
         setModificationNumber,
         purchaseOrderNumber,
         setPurchaseOrderNumber,
@@ -89,15 +90,11 @@ export const RequestAwardApproval = () => {
         MemoizedDatePicker,
         clinAssignments,
         setClinAssignments,
+        hasMissingCLINs,
         showModal,
         setShowModal,
         modalProps
     } = useRequestAwardApproval(agreementId);
-
-    // Check if any non-Draft BLIs are missing CLINs
-    const hasMissingCLINs = useMemo(() => {
-        return allBudgetLines.some((bli) => bli.status !== "DRAFT" && !clinAssignments[bli.id] && !bli.clin_id);
-    }, [allBudgetLines, clinAssignments]);
 
     if (isLoading) {
         return <p>Loading...</p>;
@@ -196,6 +193,8 @@ export const RequestAwardApproval = () => {
                 onAgreementTitleChange={setAgreementTitle}
                 modificationNumber={modificationNumber}
                 onModificationNumberChange={setModificationNumber}
+                modificationNumberOptions={modificationNumberOptions}
+                usedModificationNumbers={usedModificationNumbers}
                 purchaseOrderNumber={purchaseOrderNumber}
                 onPurchaseOrderNumberChange={setPurchaseOrderNumber}
                 taskOrderNumber={taskOrderNumber}

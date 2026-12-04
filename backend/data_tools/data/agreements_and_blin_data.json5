@@ -1033,6 +1033,20 @@
       number: 3,
       agreement_id: 1,
     },
+    {
+      // CONTRACT #523's CLINs (OPS-6513): its Obligated lines LI 1-3 carry them, as awarded
+      // contract lines realistically always do.
+      id: 4,
+      name: "CLIN 1",
+      number: 1,
+      agreement_id: 523,
+    },
+    {
+      id: 5,
+      name: "CLIN 2",
+      number: 2,
+      agreement_id: 523,
+    },
   ],
   services_component: [
     {
@@ -1204,7 +1218,9 @@
       number: 1,
       optional: false,
       description: "Research and Analysis",
-      period_start: "2044-06-13T14:00:00",
+      // Starts at FY 2027 so CONTRACT #523's current-FY Planned lines (LI 5-7, dated 2027-03-01)
+      // fall inside the agreement's services-component window and can be edited (OPS-6513).
+      period_start: "2026-10-01T14:00:00",
       period_end: "2045-06-13T14:00:00",
       agreement_id: 523,
     },
@@ -1349,6 +1365,19 @@
       period_start: "2044-06-13T14:00:00",
       period_end: "2045-06-13T14:00:00",
       agreement_id: 524,
+    },
+  ],
+  agreement_mod: [
+    {
+      // An approved As-Is contract mod on CONTRACT #523 (OPS-6513): LI 9 below moved from Planned
+      // to Executing with nothing else changed. Its own procurement action (117) and tracker (the
+      // last default_procurement_tracker row) are in progress, so the Procurement Tracker tab shows
+      // a mod tracker with steps 2-4 skipped. No number yet: it comes from step 6's Modification #
+      // at award approval.
+      id: 1,
+      agreement_id: 523,
+      mod_type: "AS_IS",
+      mod_date: "2026-11-02",
     },
   ],
   procurement_action: [
@@ -1587,6 +1616,17 @@
       date_awarded_obligated: null,
       need_by_date: "2027-06-01",
       action_description: "Initial award for CONTRACT #28: OPS-6195 executing edit test",
+      created_by: 503,
+    },
+    {
+      // Procurement action for CONTRACT #523's As-Is mod (agreement_mod 1, OPS-6513).
+      id: 117,
+      agreement_id: 523,
+      agreement_mod_id: 1,
+      award_type: "MODIFICATION",
+      status: "PLANNED",
+      action_description: "As-Is modification for CONTRACT #523: Modified LOE Test Contract (OPS-6513)",
+      comments: "Seeded for manual testing of a contract mod's Procurement Tracker (OPS-6513).",
       created_by: 503,
     },
   ],
@@ -18604,6 +18644,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 54,
+      clin_id: 4,
       procurement_action_id: 112,
       on_hold: false,
       certified: false,
@@ -18621,6 +18662,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 54,
+      clin_id: 4,
       procurement_action_id: 112,
       on_hold: false,
       certified: false,
@@ -18638,6 +18680,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 55,
+      clin_id: 5,
       procurement_action_id: 112,
       on_hold: false,
       certified: false,
@@ -18812,7 +18855,8 @@
     },
     {
       // Not current FY: shows a disabled row ("Only current FY Budget Lines...") next to LI 7's
-      // enabled one in SC2's group.
+      // enabled one in SC2's group. A future FY inside SC2's window, not a past one: Request
+      // Pre-Award Approval validates every Planned line, so a past date would block 523's mod.
       budget_line_item_type: "CONTRACT",
       line_description: "LI 8",
       comments: "",
@@ -18821,9 +18865,28 @@
       agreement_id: 523,
       amount: 30000.0,
       status: "PLANNED",
-      date_needed: "2025-03-01T14:00:00",
+      date_needed: "2044-09-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 55,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // Executed by CONTRACT #523's approved As-Is mod (OPS-6513); linked to its procurement
+      // action 117. Placed after the other auto-numbered lines so it gets a fresh id.
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 9",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 523,
+      amount: 90000.0,
+      status: "IN_EXECUTION",
+      date_needed: "2027-03-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 54,
+      procurement_action_id: 117,
       on_hold: false,
       certified: false,
       closed: false,
@@ -19653,6 +19716,16 @@
       status: "ACTIVE",
       tracker_type: "DEFAULT",
       active_step_number: 5,
+      created_by: 503,
+    },
+    {
+      // Tracker for CONTRACT #523's As-Is mod (OPS-6513). This is the 18th row in this array, so its
+      // auto-increment id is 18 -- matching procurement_tracker_step.procurement_tracker_id below.
+      agreement_id: 523,
+      procurement_action: 117,
+      status: "ACTIVE",
+      tracker_type: "DEFAULT",
+      active_step_number: 1,
       created_by: 503,
     },
   ],
@@ -20537,6 +20610,50 @@
     },
     {
       procurement_tracker_id: 17,
+      step_number: 6,
+      step_class: "default_step",
+      step_type: "AWARD",
+      status: "PENDING",
+    },
+    {
+      // Steps for tracker 18 (CONTRACT #523 As-Is mod, OPS-6513): an As-Is mod skips steps 2-4.
+      procurement_tracker_id: 18,
+      step_number: 1,
+      step_class: "default_step",
+      step_type: "ACQUISITION_PLANNING",
+      status: "ACTIVE",
+      step_start_date: "2026-11-02",
+    },
+    {
+      procurement_tracker_id: 18,
+      step_number: 2,
+      step_class: "default_step",
+      step_type: "PRE_SOLICITATION",
+      status: "SKIPPED",
+    },
+    {
+      procurement_tracker_id: 18,
+      step_number: 3,
+      step_class: "default_step",
+      step_type: "SOLICITATION",
+      status: "SKIPPED",
+    },
+    {
+      procurement_tracker_id: 18,
+      step_number: 4,
+      step_class: "default_step",
+      step_type: "EVALUATION",
+      status: "SKIPPED",
+    },
+    {
+      procurement_tracker_id: 18,
+      step_number: 5,
+      step_class: "default_step",
+      step_type: "PRE_AWARD",
+      status: "PENDING",
+    },
+    {
+      procurement_tracker_id: 18,
       step_number: 6,
       step_class: "default_step",
       step_type: "AWARD",
