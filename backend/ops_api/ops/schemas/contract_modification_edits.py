@@ -43,6 +43,14 @@ class ContractModificationEditSchema(Schema):
     agreement_mod_id = fields.Integer(allow_none=True)
     # True when the edit is part of the contract modification that is in review.
     in_review = fields.Boolean(dump_default=False)
+    # A de-obligation edit's own old_value is only the line's TRUE original the first time it's
+    # de-obligated -- for a second (or later) one it's the amount left after the prior approval,
+    # not the lifetime original (OPS-6489). These are snapshotted on the row when the
+    # de-obligation is recorded (ContractModificationEditService.record_de_obligation_request),
+    # not re-derived from the budget line here, so they stay correct and viewable even if the
+    # line is later deleted (null/0 for a non-de-obligation edit, or a first-ever de-obligation).
+    budget_line_original_obligated_amount = fields.Float(allow_none=True)
+    budget_line_total_de_obligated_to_date = fields.Float(allow_none=True)
 
     @staticmethod
     def _user_name(edit, user_id):

@@ -476,6 +476,48 @@ describe("useReviewBudgetTeamRequisition", () => {
     });
 
     describe("handleApprove", () => {
+        it("escapes the agreement display name in the success alert", async () => {
+            mockUpdateProcurementTrackerStep.mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
+            usePreAwardApprovalData.mockReturnValue({
+                agreement: { id: 1, name: "Test Agreement", display_name: "Study <b>pilot</b> & Co" },
+                isLoading: false,
+                allBudgetLines: [],
+                executingTotal: 0,
+                projectOfficerName: "",
+                alternateProjectOfficerName: "",
+                servicesComponents: [],
+                groupedBudgetLinesByServicesComponent: [],
+                preAwardMemoDocuments: [],
+                step5: { id: 1, requisition_number: null, requisition_date: null, requisition_approved_by: null },
+                preAwardRequestorName: "",
+                preAwardApprovalRequestedDate: ""
+            });
+
+            const { result } = renderHook(() => useReviewBudgetTeamRequisition(1), { wrapper });
+
+            result.current.setRequisitionNumber("REQ-12345");
+            result.current.setRequisitionDate("05/21/2026");
+            result.current.setAttestationChecked(true);
+            await waitFor(() => {
+                expect(result.current.isFormValid()).toBe(true);
+            });
+            await result.current.handleApprove();
+            await waitFor(() => {
+                expect(result.current.showModal).toBe(true);
+            });
+            await result.current.modalProps.handleConfirm();
+
+            await waitFor(() => {
+                expect(mockSetAlert).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        message: expect.stringContaining(
+                            '"Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co" agreement has been successfully approved for Pre-Award Requisition.'
+                        )
+                    })
+                );
+            });
+        });
+
         it("should convert date to API format (YYYY-MM-DD) when approving", async () => {
             const mockUnwrap = vi.fn().mockResolvedValue({});
             mockUpdateProcurementTrackerStep.mockReturnValue({ unwrap: mockUnwrap });

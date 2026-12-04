@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AgreementAwardModifications from "./AgreementAwardModifications";
 import { useGetAgreementAwardHistoryByIdQuery, useGetVersionQuery } from "../../../api/opsAPI";
@@ -12,16 +13,6 @@ vi.mock("../../../api/opsAPI", () => ({
 // The section has its own tests; here we only check when it is shown.
 vi.mock("../../../components/Agreements/ContractModificationEdits", () => ({
     default: ({ agreementId }) => <div data-testid="contract-modification-edits">{agreementId}</div>
-}));
-
-// Render the real Accordion's heading + children without USWDS DOM plumbing.
-vi.mock("../../../components/UI/Accordion/Accordion", () => ({
-    default: ({ heading, children, dataCy }) => (
-        <div data-cy={dataCy}>
-            <div data-testid="accordion-heading">{heading}</div>
-            {children}
-        </div>
-    )
 }));
 
 const CONTRACT_RECORD = {
@@ -46,6 +37,8 @@ const MOD_RECORD = {
     modification_number: "Mod 1"
 };
 
+const MOD_2_RECORD = { ...CONTRACT_RECORD, fiscal_year_label: "FY 2026 Mod 2", modification_number: "Mod 2" };
+
 describe("AgreementAwardModifications", () => {
     const agreement = { id: 42 };
 
@@ -67,12 +60,9 @@ describe("AgreementAwardModifications", () => {
 
         render(<AgreementAwardModifications agreement={agreement} />);
 
-        const headings = screen.getAllByTestId("accordion-heading");
-        expect(headings).toHaveLength(2);
-        expect(headings[0]).toHaveTextContent("FY 2024 Award");
-        expect(headings[1]).toHaveTextContent("FY 2025 Mod 1");
+        expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(2);
 
-        // Field values render (formatted) — first accordion.
+        // Field values render (formatted) across the accordions.
         expect(screen.getAllByText("June 26, 2024").length).toBeGreaterThan(0);
         expect(screen.getAllByText("$1,000,000.00").length).toBeGreaterThan(0);
         expect(screen.getAllByText("Flexion Inc.").length).toBeGreaterThan(0);
@@ -117,7 +107,58 @@ describe("AgreementAwardModifications", () => {
 
         render(<AgreementAwardModifications agreement={agreement} />);
         expect(screen.getByText(/no award or modification history/i)).toBeInTheDocument();
-        expect(screen.queryByTestId("accordion-heading")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("lists entries newest first (reverse of the API's oldest-first order)", () => {
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
+            data: [CONTRACT_RECORD, MOD_RECORD, MOD_2_RECORD],
+            isLoading: false,
+            isError: false
+        });
+        render(<AgreementAwardModifications agreement={agreement} />);
+        expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+            "FY 2026 Mod 2",
+            "FY 2025 Mod 1",
+            "FY 2024 Award"
+        ]);
+    });
+
+    it("does not mutate the cached query data when reversing", () => {
+        // frozen: an in-place reverse() would throw
+        const data = Object.freeze([CONTRACT_RECORD, MOD_RECORD]);
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({ data, isLoading: false, isError: false });
+        render(<AgreementAwardModifications agreement={agreement} />);
+        expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
+            "FY 2025 Mod 1",
+            "FY 2024 Award"
+        ]);
+    });
+
+    it("expands a lone entry by default, and the user can collapse it", async () => {
+        const user = userEvent.setup();
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
+            data: [CONTRACT_RECORD],
+            isLoading: false,
+            isError: false
+        });
+        render(<AgreementAwardModifications agreement={agreement} />);
+        const button = screen.getByRole("button", { name: "FY 2024 Award" });
+        expect(button).toHaveAttribute("aria-expanded", "true");
+        await user.click(button);
+        expect(button).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("collapses every entry by default when there are two or more", () => {
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
+            data: [CONTRACT_RECORD, MOD_RECORD],
+            isLoading: false,
+            isError: false
+        });
+        render(<AgreementAwardModifications agreement={agreement} />);
+        const buttons = screen.getAllByRole("button");
+        expect(buttons).toHaveLength(2);
+        buttons.forEach((b) => expect(b).toHaveAttribute("aria-expanded", "false"));
     });
 
     it("renders a loading state", () => {

@@ -1,6 +1,11 @@
 import { NO_DATA } from "../../../constants";
 import { getProcurementShopFees } from "../../../helpers/agreement.helpers";
-import { BLI_STATUS, budgetLinesTotal, getNonDRAFTBudgetLines } from "../../../helpers/budgetLines.helpers";
+import {
+    BLI_STATUS,
+    budgetLinesTotal,
+    getNetAmount,
+    getNonDRAFTBudgetLines
+} from "../../../helpers/budgetLines.helpers";
 import { selectedAction } from "../../../pages/agreements/review/ReviewAgreement.constants";
 import { CHANGE_REQUEST_SLUG_TYPES } from "../../ChangeRequests/ChangeRequests.constants";
 import Accordion from "../../UI/Accordion";
@@ -8,6 +13,11 @@ import ToggleButton from "../../UI/ToggleButton";
 import AgreementTotalCard from "../AgreementDetailsCards/AgreementTotalCard";
 import BLIsByFYSummaryCard from "../AgreementDetailsCards/BLIsByFYSummaryCard";
 import { getAgreementTotalCardValues } from "./AgreementBLIAccordion.helpers";
+
+// Net of pending de-obligations, like getAgreementTotalCardValues and the FY card beside it;
+// fees stay on the obligated amount (OPS-6488).
+const netSubtotal = (budgetLines) =>
+    budgetLinesTotal(budgetLines.map((bli) => ({ ...bli, amount: getNetAmount(bli) })));
 
 /**
     @typedef {import('../../../types/BudgetLineTypes').BudgetLine} BudgetLine
@@ -75,7 +85,7 @@ function AgreementBLIAccordion({
         // handle BLI changes with status planned or higher
         budgetLinesForCards = afterApproval ? updatedBudgetLinesWithoutDrafts : notDraftBLIs;
         feesForCards = getProcurementShopFees(agreement, budgetLinesForCards, afterApproval);
-        subTotalForCards = budgetLinesTotal(budgetLinesForCards);
+        subTotalForCards = netSubtotal(budgetLinesForCards);
         totalsForCards = subTotalForCards + feesForCards;
     } else {
         // handle procurement shop change request
@@ -84,7 +94,7 @@ function AgreementBLIAccordion({
             ? (newAwardingEntity?.fee_percentage ?? 0)
             : (oldAwardingEntity?.fee_percentage ?? 0);
         feesForCards = getProcurementShopFees(agreement, budgetLinesForCards, afterApproval, feeRate);
-        subTotalForCards = budgetLinesTotal(budgetLinesForCards);
+        subTotalForCards = netSubtotal(budgetLinesForCards);
         totalsForCards = subTotalForCards + feesForCards;
         procurementShopAbbr = afterApproval
             ? (newAwardingEntity?.abbr ?? NO_DATA)

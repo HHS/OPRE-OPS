@@ -471,6 +471,84 @@ describe("useCanFunding", () => {
         expect(deleteCanFundingReceivedMock).not.toHaveBeenCalled();
     });
 
+    describe("CAN number in alert messages", () => {
+        const canNumberWithMarkup = "CAN <b>1</b> & 2";
+        const escapedCanNumber = "CAN &lt;b&gt;1&lt;/b&gt; &amp; 2";
+
+        it("escapes the can number in the FY budget alert", () => {
+            const { result } = renderUseCanFunding({ canNumber: canNumberWithMarkup });
+
+            act(() => {
+                result.current.handleEnteredBudgetAmount("1200");
+            });
+            act(() => {
+                result.current.handleAddBudget();
+            });
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    heading: "FY Budget Updated",
+                    message: `The CAN ${escapedCanNumber} FY Budget has been successfully updated.`
+                })
+            );
+        });
+
+        it("escapes the can number in the funding received added alert", () => {
+            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: canNumberWithMarkup });
+
+            act(() => {
+                result.current.handleEnteredFundingReceivedAmount("100");
+                result.current.handleEnteredNotes("New money");
+            });
+            act(() => {
+                result.current.handleAddFundingReceived();
+            });
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    heading: "Funding Received Added",
+                    message: `The CAN ${escapedCanNumber} funding received has been successfully added.`
+                })
+            );
+        });
+
+        it("escapes the can number in the funding received updated alert", () => {
+            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: canNumberWithMarkup });
+
+            act(() => {
+                result.current.populateFundingReceivedForm(5);
+            });
+            act(() => {
+                result.current.handleEnteredFundingReceivedAmount("275");
+            });
+            act(() => {
+                result.current.handleAddFundingReceived();
+            });
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    heading: "Funding Received Updated",
+                    message: `The CAN ${escapedCanNumber} funding received has been successfully updated.`
+                })
+            );
+        });
+
+        it("escapes the can number in the CAN updated alert", async () => {
+            const { result } = renderUseCanFunding({ isEditMode: true, canNumber: canNumberWithMarkup });
+
+            await act(async () => {
+                await result.current.handleSubmit({ preventDefault: vi.fn() });
+            });
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    heading: "CAN Updated",
+                    message: `The CAN ${escapedCanNumber} has been successfully updated.`
+                })
+            );
+        });
+    });
+
     describe("validation", () => {
         it("runValidate flags budget below received funding and updates res", () => {
             const { result } = renderUseCanFunding();

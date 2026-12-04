@@ -3,7 +3,7 @@ import { AGREEMENT_TYPES } from "../components/ServicesComponents/ServicesCompon
 import { NO_DATA } from "../constants";
 import { AgreementFields, AgreementType } from "../pages/agreements/agreements.constants";
 import { BLI_STATUS } from "./budgetLines.helpers";
-import { convertCodeForDisplay, formatDate } from "./utils";
+import { convertCodeForDisplay, escapeHtml, formatDate } from "./utils";
 
 export const PARTNER_AGREEMENT_TYPES = [AGREEMENT_TYPES.AA, AGREEMENT_TYPES.IAA];
 export const AGREEMENT_TYPE_ORDER = [
@@ -455,7 +455,7 @@ export const createNewAgreementDraft = async (agreement, addAgreement) => {
     return {
         type: "success",
         heading: "Agreement Draft Saved",
-        message: `The agreement ${agreement.name} has been successfully created.`
+        message: `The agreement ${escapeHtml(agreement.name)} has been successfully created.`
     };
 };
 

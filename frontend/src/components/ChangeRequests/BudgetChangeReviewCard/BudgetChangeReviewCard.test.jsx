@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { BrowserRouter } from "react-router-dom";
 import { vi } from "vitest";
 import {
@@ -145,5 +146,37 @@ describe("BudgetChangeReviewCard", () => {
         expect(screen.getAllByText("Deleted")).toHaveLength(2);
         // "From" shows the current BLI amount formatted as currency.
         expect(screen.getByText("$500,000.00")).toBeInTheDocument();
+    });
+    describe("change message passed to the review handler", () => {
+        afterEach(() => {
+            useGetNameForCanId.mockReset();
+        });
+
+        it("escapes CAN names in the change message while the card still shows them as plain text", async () => {
+            const canNames = { 13: "R&D CAN", 10: "Study <b>pilot</b> & Co" };
+            useGetNameForCanId.mockImplementation((id) => canNames[id]);
+            const handleReviewChangeRequest = vi.fn();
+
+            render(
+                <BrowserRouter>
+                    <BudgetChangeReviewCard
+                        {...initialProps}
+                        changeTo={{ can_id: { old: 13, new: 10 } }}
+                        handleReviewChangeRequest={handleReviewChangeRequest}
+                        forceHover={true}
+                    />
+                </BrowserRouter>
+            );
+
+            expect(screen.getByText("R&D CAN")).toBeInTheDocument();
+            expect(screen.getByText("Study <b>pilot</b> & Co")).toBeInTheDocument();
+
+            await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+
+            expect(handleReviewChangeRequest).toHaveBeenCalledTimes(1);
+            expect(handleReviewChangeRequest.mock.calls[0][3].changeMsg).toBe(
+                "\u2022 BL 1 CAN: R&amp;D CAN to Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co"
+            );
+        });
     });
 });

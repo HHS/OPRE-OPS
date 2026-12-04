@@ -28,6 +28,7 @@ import {
 } from "../../../helpers/agreement.helpers.js";
 import { scrollToCenter } from "../../../helpers/scrollToCenter.helper";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
+import { escapeHtml } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import useHasStateChanged from "../../../hooks/useHasStateChanged.hooks";
 import { useIsUserBudgetTeam } from "../../../hooks/user.hooks";
@@ -543,7 +544,7 @@ const useAgreementEditForm = (
                             setAlert({
                                 type: "success",
                                 heading: "Agreement Updated",
-                                message: `The agreement ${agreement.name} has been successfully updated.`,
+                                message: `The agreement ${escapeHtml(agreement.name)} has been successfully updated.`,
                                 redirectUrl: redirectUrl
                             });
                         }
@@ -556,7 +557,7 @@ const useAgreementEditForm = (
                     // on the form so the other edits aren't lost.
                     const corLockedReason = rejected?.data?.errors?.project_officer_id?.[0];
                     if (!suppressErrorAlert && corLockedReason) {
-                        setAlert({ type: "error", heading: "Error", message: corLockedReason });
+                        setAlert({ type: "error", heading: "Error", message: escapeHtml(corLockedReason) });
                     } else if (!suppressErrorAlert) {
                         setAlert({
                             type: "error",

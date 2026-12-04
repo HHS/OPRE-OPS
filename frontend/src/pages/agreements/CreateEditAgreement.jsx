@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import { useEditAgreement } from "../../components/Agreements/AgreementEditor/AgreementEditorContext.hooks";
 import StepCreateBudgetLinesAndSCs from "../../components/BudgetLineItems/CreateBLIsAndSCs";
 import { EXIT_CREATING_AGREEMENT_HEADING, getAgreementDisplayName } from "../../helpers/agreement.helpers";
+import { escapeHtml } from "../../helpers/utils";
 import useAlert from "../../hooks/use-alert.hooks";
 import CreateAgreementFlow from "./CreateAgreementFlow";
 import StepCreateAgreement from "./StepCreateAgreement";
@@ -121,7 +122,7 @@ export const CreateEditAgreement = ({ budgetLines, setAgreementId = NOOP }) => {
                     setAlert({
                         type: "success",
                         heading: `${isReviewMode ? "Errors Resolved" : "Agreement Created"}`,
-                        message: `${isReviewMode ? "This agreement has been successfully updated and can now be sent to approval." : `The agreement ${getAgreementDisplayName(selectedAgreement)} has been successfully created.`}`,
+                        message: `${isReviewMode ? "This agreement has been successfully updated and can now be sent to approval." : `The agreement ${escapeHtml(getAgreementDisplayName(selectedAgreement))} has been successfully created.`}`,
                         redirectUrl: `${!isReviewMode ? "/agreements" : `/agreements/review/${selectedAgreement?.id}`}`
                     })
                 }

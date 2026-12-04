@@ -63,7 +63,12 @@ describe("agreement details", () => {
         // trackers; assert the golden path when present, otherwise the empty state.
         cy.get("body").then(($body) => {
             if ($body.find('[data-cy="award-mod-accordion-0"]').length) {
-                cy.get('[data-cy="award-mod-accordion-0"]').find("button.usa-accordion__button").first().click();
+                cy.get('[data-cy="award-mod-accordion-0"]')
+                    .find("button.usa-accordion__button")
+                    .first()
+                    .then(($btn) => {
+                        if ($btn.attr("aria-expanded") === "false") cy.wrap($btn).click();
+                    });
                 cy.get('[data-cy="award-mod-accordion-0"]').within(() => {
                     cy.contains("Award Date").should("be.visible");
                     cy.contains("Contract Total").should("be.visible");
