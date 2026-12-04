@@ -482,7 +482,7 @@ describe("AgreementProcurementTracker", () => {
 
         renderWithProviders(<AgreementProcurementTracker agreement={{ ...mockAgreement, is_awarded: true }} />);
 
-        expect(screen.getByText("Procurement Tracker For Modifications is coming soon")).toBeInTheDocument();
+        expect(screen.getByText("Procurement Tracker For Modifications Is Coming Soon")).toBeInTheDocument();
     });
 
     it("does not show the procurement tracker coming-soon message when the agreement is not awarded", () => {
@@ -494,7 +494,7 @@ describe("AgreementProcurementTracker", () => {
 
         renderWithProviders(<AgreementProcurementTracker agreement={mockAgreement} />);
 
-        expect(screen.queryByText("Procurement Tracker For Modifications is coming soon")).not.toBeInTheDocument();
+        expect(screen.queryByText("Procurement Tracker For Modifications Is Coming Soon")).not.toBeInTheDocument();
     });
 
     it("does not show the procurement tracker coming-soon message when the modified-LOE flag is off", () => {
@@ -509,7 +509,7 @@ describe("AgreementProcurementTracker", () => {
 
         renderWithProviders(<AgreementProcurementTracker agreement={{ ...mockAgreement, is_awarded: true }} />);
 
-        expect(screen.queryByText("Procurement Tracker For Modifications is coming soon")).not.toBeInTheDocument();
+        expect(screen.queryByText("Procurement Tracker For Modifications Is Coming Soon")).not.toBeInTheDocument();
     });
 
     it("defaults to step 1 when active_step_number is not provided", () => {

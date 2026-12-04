@@ -175,7 +175,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
             {agreement?.is_awarded && versionData?.enable_modified_loe_edits && (
                 <SimpleAlert
                     type="warning"
-                    heading="Procurement Tracker For Modifications is coming soon"
+                    heading="Procurement Tracker For Modifications Is Coming Soon"
                     message="The Procurement Tracker for Modifications is currently being developed so it is inactive at this time."
                     isClosable={false}
                     headingLevel={2}
