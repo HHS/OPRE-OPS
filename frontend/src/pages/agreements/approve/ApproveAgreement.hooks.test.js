@@ -286,6 +286,80 @@ describe("useApproveAgreement", () => {
             })
         );
     });
+
+    describe("alert message escaping", () => {
+        const confirmReview = async (result, action) => {
+            act(() => {
+                result.current.setNotes("Check R&D <i>first</i>");
+            });
+            act(() => {
+                result.current.handleApproveChangeRequests(action);
+            });
+            await act(async () => {
+                result.current.modalProps.handleConfirm();
+                await Promise.resolve();
+                await Promise.resolve();
+            });
+            return setAlertMock.mock.calls[0][0].message;
+        };
+
+        beforeEach(() => {
+            useGetAgreementByIdQueryMock.mockReturnValue({
+                data: { ...baseAgreement, display_name: "Study <b>pilot</b> & Co" },
+                error: null,
+                isLoading: false,
+                isSuccess: true
+            });
+        });
+
+        it.each([
+            ["budget approve", "type=budget-change", CHANGE_REQUEST_ACTION.APPROVE, "updated", "Approved"],
+            ["budget decline", "type=budget-change", CHANGE_REQUEST_ACTION.REJECT, "declined", "Declined"],
+            ["planned approve", "type=status-change&to=PLANNED", CHANGE_REQUEST_ACTION.APPROVE, "updated", "Approved"],
+            ["planned decline", "type=status-change&to=PLANNED", CHANGE_REQUEST_ACTION.REJECT, "declined", "Declined"],
+            [
+                "executing approve",
+                "type=status-change&to=EXECUTING",
+                CHANGE_REQUEST_ACTION.APPROVE,
+                "updated",
+                "Approved"
+            ],
+            [
+                "executing decline",
+                "type=status-change&to=EXECUTING",
+                CHANGE_REQUEST_ACTION.REJECT,
+                "declined",
+                "Declined"
+            ]
+        ])(
+            "escapes agreement name and reviewer notes and keeps the strong tags: %s",
+            async (_name, query, action, verb, label) => {
+                useSearchParamsMock.mockReturnValue([new URLSearchParams(query)]);
+                const { result } = renderHook(() => useApproveAgreement());
+
+                const message = await confirmReview(result, action);
+
+                expect(message).toContain(
+                    `have been ${verb} on the Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co agreement.`
+                );
+                expect(message).toContain(`<strong>Changes ${label}:</strong>`);
+                expect(message).toContain("<strong>Notes:</strong> Check R&amp;D &lt;i&gt;first&lt;/i&gt;");
+            }
+        );
+
+        it("does not double-escape the pre-built change fragment", async () => {
+            useSearchParamsMock.mockReturnValue([new URLSearchParams("type=budget-change")]);
+            const fragment = " \u2022 BL 10 CAN: A &amp; B to C<br> \u2022 BL 11 CAN: D to E";
+            useChangeRequestsForBudgetLinesMock.mockReturnValue(fragment);
+            const { result } = renderHook(() => useApproveAgreement());
+
+            const message = await confirmReview(result, CHANGE_REQUEST_ACTION.APPROVE);
+
+            expect(message).toContain(`<strong>Changes Approved:</strong>\n${fragment}\n\n`);
+            expect(message).not.toContain("&amp;amp;");
+            expect(message).not.toContain("&lt;br&gt;");
+        });
+    });
 });
 
 describe("useApproveAgreement — navigation blocker", () => {

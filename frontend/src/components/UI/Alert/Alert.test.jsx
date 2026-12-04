@@ -59,6 +59,49 @@ describe("Alert component", () => {
         expect(screen.getByRole("status")).toHaveClass("usa-alert--success");
     });
 
+    it("renders an escaped message as literal text", () => {
+        const escapedStore = mockStore({
+            alert: {
+                heading: "Test Heading",
+                message: "Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co",
+                type: "success",
+                redirectUrl: null
+            }
+        });
+
+        render(
+            <Provider store={escapedStore}>
+                <MemoryRouter>
+                    <Alert />
+                </MemoryRouter>
+            </Provider>
+        );
+
+        expect(screen.getByRole("status")).toHaveTextContent("Study <b>pilot</b> & Co");
+        expect(screen.queryByText("pilot", { selector: "b" })).not.toBeInTheDocument();
+    });
+
+    it("still renders deliberate strong markup", () => {
+        const markupStore = mockStore({
+            alert: {
+                heading: "Test Heading",
+                message: "<strong>Notes:</strong> hi",
+                type: "success",
+                redirectUrl: null
+            }
+        });
+
+        render(
+            <Provider store={markupStore}>
+                <MemoryRouter>
+                    <Alert />
+                </MemoryRouter>
+            </Provider>
+        );
+
+        expect(screen.getByText("Notes:", { selector: "strong" })).toBeInTheDocument();
+    });
+
     describe("redirectUrl and the breadcrumb trail", () => {
         const trail = { targetPath: "/agreements/5", ancestors: [{ label: "Portfolios", to: "/portfolios" }] };
 

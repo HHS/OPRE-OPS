@@ -433,7 +433,23 @@ describe("EditAgreementAndBudgetLines", () => {
         const { store } = renderPage();
         fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
         await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
-        await waitFor(() => expect(store.getState().alert.message).toBe(`An error occurred while saving. ${reason}`));
+        await waitFor(() =>
+            expect(store.getState().alert.message).toBe(
+                `An error occurred while saving. The COR change is in a contract modification that is in review, so the COR can&#39;t be changed until the modification is approved or declined.`
+            )
+        );
+    });
+
+    it("escapes backend error text shown in the alert", async () => {
+        nextBundleResult = { rejectWith: { status: 400, data: { error: "Name <b>x</b> & y" } } };
+        const { store } = renderPage();
+        fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+        await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+        await waitFor(() =>
+            expect(store.getState().alert.message).toBe(
+                "An error occurred while saving. Name &lt;b&gt;x&lt;/b&gt; &amp; y"
+            )
+        );
     });
 
     it("renders an access denied screen when the agreement is not editable", () => {

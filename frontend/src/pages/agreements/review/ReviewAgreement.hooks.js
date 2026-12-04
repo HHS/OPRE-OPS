@@ -10,6 +10,7 @@ import {
 import { AgreementType } from "../agreements.constants";
 import { CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
 import { BLI_STATUS, groupByGrantNumber, groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
+import { escapeHtml } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import useGetUserFullNameFromId, { useIsUserSuperUser } from "../../../hooks/user.hooks";
 import useToggle from "../../../hooks/useToggle";
@@ -358,7 +359,7 @@ const useReviewAgreement = (agreementId) => {
                     setAlert({
                         type: "success",
                         heading: "Agreement Updated",
-                        message: `The agreement ${agreement?.name} has been successfully updated.`,
+                        message: `The agreement ${escapeHtml(agreement?.name)} has been successfully updated.`,
                         redirectUrl: `/agreements/${agreement?.id}/budget-lines`
                     });
                 } else {
@@ -369,7 +370,7 @@ const useReviewAgreement = (agreementId) => {
                             `Your changes have been successfully sent to your Division Director to review. Once approved, they will update on the agreement.\n\n` +
                             `<strong>Pending Changes:</strong>\n` +
                             `${statusChangeMessages}\n\n` +
-                            `${notes ? `<strong>Notes:</strong> ${notes}` : ""}`,
+                            `${notes ? `<strong>Notes:</strong> ${escapeHtml(notes)}` : ""}`,
 
                         redirectUrl: `/agreements/${agreement?.id}/budget-lines`
                     });

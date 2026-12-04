@@ -1,6 +1,6 @@
 import PropTypes from "prop-types";
 import { renderChangeValues } from "../../../helpers/changeRequests.helpers";
-import { convertCodeForDisplay } from "../../../helpers/utils";
+import { convertCodeForDisplay, escapeHtml } from "../../../helpers/utils";
 import { useGetBLIStatus, useGetNameForCanId } from "../../../hooks/lookup.hooks";
 import { CHANGE_REQUEST_TYPES } from "../ChangeRequests.constants";
 import ReviewCard from "../ReviewCard";
@@ -37,7 +37,7 @@ function BudgetChangeReviewCard({
     const newCan = useGetNameForCanId(changeTo.can_id?.new);
     const status = useGetBLIStatus(bliId);
     const { oldValue, newValue } = renderChangeValues(keyName, changeTo, oldCan, newCan);
-    const changeMsg = `\u2022 BL ${bliId} ${convertCodeForDisplay("changeToTypes", keyName)}: ${oldValue} to ${newValue}`;
+    const changeMsg = `\u2022 BL ${bliId} ${convertCodeForDisplay("changeToTypes", keyName)}: ${escapeHtml(oldValue)} to ${escapeHtml(newValue)}`;
 
     return (
         <ReviewCard
