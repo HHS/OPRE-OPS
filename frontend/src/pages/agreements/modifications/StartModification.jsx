@@ -10,6 +10,7 @@ import ModificationDocumentUploads from "../../../components/Agreements/Modifica
 import AgreementBLIReviewTable from "../../../components/BudgetLineItems/BLIReviewTable";
 import ServicesComponentAccordion from "../../../components/ServicesComponents/ServicesComponentAccordion";
 import Accordion from "../../../components/UI/Accordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TextArea from "../../../components/UI/Form/TextArea";
 import ConfirmationModal from "../../../components/UI/Modals/ConfirmationModal";
 import PageHeader from "../../../components/UI/PageHeader";
@@ -22,7 +23,7 @@ import {
 } from "../../../helpers/servicesComponent.helpers";
 import { convertCodeForDisplay } from "../../../helpers/utils";
 import { useGetLoggedInUserFullName } from "../../../hooks/user.hooks";
-import { AgreementType } from "../agreements.constants";
+import { AgreementType, MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
 import { actionOptions, selectedAction } from "../review/ReviewAgreement.constants";
 import useStartModification from "./StartModification.hooks";
 
@@ -101,6 +102,13 @@ export const StartModification = () => {
             <PageHeader
                 title="Start Modification"
                 subTitle={agreement?.name}
+            />
+            <SimpleAlert
+                type="warning"
+                heading={MODIFICATION_TRACKER_INCOMPLETE_ALERT.heading}
+                message={MODIFICATION_TRACKER_INCOMPLETE_ALERT.message}
+                isClosable={false}
+                headingLevel={2}
             />
             <Accordion
                 heading="Review Contract Modifications"

@@ -1,5 +1,5 @@
 import React from "react";
-import { useGetProcurementTrackersByAgreementIdQuery, useGetUsersQuery } from "../../../api/opsAPI";
+import { useGetProcurementTrackersByAgreementIdQuery, useGetUsersQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ProcurementTrackerStepOne from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepOne";
 import ProcurementTrackerStepTwo from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepTwo";
 import ProcurementTrackerStepThree from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepThree";
@@ -7,6 +7,7 @@ import ProcurementTrackerStepFour from "../../../components/Agreements/Procureme
 import ProcurementTrackerStepFive from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepFive";
 import ProcurementTrackerStepSix from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepSix";
 import StepBuilderAccordion from "../../../components/Agreements/ProcurementTracker/StepBuilderAccordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import StepIndicator from "../../../components/UI/StepIndicator";
 import { IS_PROCUREMENT_TRACKER_READY_MAP } from "../../../constants";
 import { useIsUserSuperUser, useIsUserOnlyProcurementTeam, useCanEditByRole } from "../../../hooks/user.hooks";
@@ -88,6 +89,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
 
     // Fetch all users for filtering
     const { data: allUsers } = useGetUsersQuery({ excludeReadOnlyUsers: true, excludeSystemAdmin: true });
+
+    const { data: versionData } = useGetVersionQuery();
 
     // Filter users by authorized_user_ids from the agreement (shared across all steps)
     const authorizedUsers = React.useMemo(() => {
@@ -190,6 +193,15 @@ const AgreementProcurementTracker = ({ agreement }) => {
                     handleSecondary={blockerModalProps.handleSecondary}
                     closeModal={blockerModalProps.closeModal}
                     setShowModal={setShowBlockerModal}
+                />
+            )}
+            {agreement?.is_awarded && versionData?.enable_modified_loe_edits && (
+                <SimpleAlert
+                    type="warning"
+                    heading="Procurement Tracker For Modifications Is Coming Soon"
+                    message="The Procurement Tracker for Modifications is currently being developed so it is inactive at this time."
+                    isClosable={false}
+                    headingLevel={2}
                 />
             )}
             <div className="display-flex flex-justify flex-align-center">

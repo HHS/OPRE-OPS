@@ -1,8 +1,10 @@
 import { useGetAgreementAwardHistoryByIdQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ContractModificationEdits from "../../../components/Agreements/ContractModificationEdits";
 import Accordion from "../../../components/UI/Accordion/Accordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TermTag from "../../../components/UI/Term/TermTag";
 import { getAwardModificationSections } from "../../../helpers/awardModificationHistory.helpers";
+import { MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
 
 /**
  * @typedef {Object} AgreementAwardModificationsProps
@@ -44,6 +46,19 @@ const AgreementAwardModifications = ({ agreement }) => {
 
     const heading = (
         <>
+            {showContractModifications && (
+                // Flex wrapper stops the alert's bottom margin collapsing into the next heading's
+                // top margin, so the gap matches the Procurement Tracker tab's.
+                <div className="display-flex flex-column">
+                    <SimpleAlert
+                        type="warning"
+                        heading={MODIFICATION_TRACKER_INCOMPLETE_ALERT.heading}
+                        message={MODIFICATION_TRACKER_INCOMPLETE_ALERT.message}
+                        isClosable={false}
+                        headingLevel={2}
+                    />
+                </div>
+            )}
             {contractModifications}
             <h2 className="font-sans-lg">Award &amp; Modification History</h2>
         </>
