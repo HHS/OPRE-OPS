@@ -62,13 +62,16 @@ export default function useApproveModApproval(agreementId) {
             skip: !agreementId,
             refetchOnMountOrArgChange: true
         });
-    // The original award (the first record; modifications follow) for the agreement details,
-    // same as StartModification.jsx's own "Agreement Details" section (#3269).
+    // The original award (not a modification) for the agreement details, same as
+    // StartModification.jsx's own "Agreement Details" section (#3269). Not awardHistory[0]: the
+    // API's own oldest-first sort puts an undated record last (OPS-6489's synthesized Pending
+    // de-obligation record always has a real date, so it would otherwise sort before an undated
+    // initial award), so index 0 isn't reliably the award (OPS-6489 follow-up review finding).
     const { data: awardHistory = [], isLoading: isLoadingAwardHistory } = useGetAgreementAwardHistoryByIdQuery(
         agreementId,
         { skip: !agreementId }
     );
-    const awardRecord = awardHistory[0] ?? EMPTY_AWARD_RECORD;
+    const awardRecord = awardHistory.find((record) => !record.is_modification) ?? EMPTY_AWARD_RECORD;
 
     const request = useMemo(
         () => modificationRequests.find((modRequest) => modRequest.status === "IN_REVIEW"),

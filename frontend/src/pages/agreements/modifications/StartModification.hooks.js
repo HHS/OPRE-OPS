@@ -56,13 +56,17 @@ const useStartModification = (agreementId) => {
         });
     const [submitContractModification, { isLoading: isSubmitting }] = useSubmitContractModificationMutation();
 
-    // The original award (the first record; modifications follow) for the agreement details. With
-    // no award record yet the award fields still show, as TBD, so they don't silently go missing.
+    // The original award (not a modification) for the agreement details. With no award record
+    // yet the award fields still show, as TBD, so they don't silently go missing. Not
+    // awardHistory[0]: the API's own oldest-first sort puts an undated record last (OPS-6489's
+    // synthesized Pending de-obligation record always has a real date, so it would otherwise sort
+    // before an undated initial award), so index 0 isn't reliably the award (OPS-6489 follow-up
+    // review finding).
     const { data: awardHistory = [], isLoading: isLoadingAwardHistory } = useGetAgreementAwardHistoryByIdQuery(
         agreementId,
         { skip: !agreementId }
     );
-    const awardRecord = awardHistory[0] ?? EMPTY_AWARD_RECORD;
+    const awardRecord = awardHistory.find((record) => !record.is_modification) ?? EMPTY_AWARD_RECORD;
 
     const projectOfficerName = useGetUserFullNameFromId(agreement?.project_officer_id);
     const alternateProjectOfficerName = useGetUserFullNameFromId(agreement?.alternate_project_officer_id);
