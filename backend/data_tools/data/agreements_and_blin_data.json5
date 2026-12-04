@@ -18732,7 +18732,13 @@
     {
       // CONTRACT #525's one OBLIGATED budget line (OPS-6489 de-obligation test fixture):
       // no other pending edits on this agreement, so a de-obligation request here stays
-      // pure DE_OBLIGATION -- see the agreement's own seed comment.
+      // pure DE_OBLIGATION -- see the agreement's own seed comment. Explicit id (90010, right
+      // after CONTRACT #524's own 90001-90009 below) rather than auto-increment: this entry
+      // sits inside contract_budget_line_item, imported before aa_budget_line_item/
+      // grant_budget_line_item in the shared budget_line_item sequence, so an auto-assigned id
+      // here would shift every BLI id imported after it -- including the AA fixture ids
+      // reviewAgreement.cy.js hardcodes ("16103", "15003") (OPS-6489 follow-up review finding).
+      id: 90010,
       budget_line_item_type: "CONTRACT",
       line_description: "LI 1",
       comments: "",
