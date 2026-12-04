@@ -39,8 +39,8 @@ pytest-docker = {extras = ["docker-compose-v2"], version = "==3.2.6"}
 pytest-flask = "==1.3.0"
 pytest-mock = "==3.17.0"
 pytest-xdist = "==3.8.0"
-filelock = "==4.2.12"
-ipython = "==9.18.1"
+filelock = "==4.3.2"
+ipython = "==9.19.1"
 locust = "==2.47.0"
 
 [requires]
