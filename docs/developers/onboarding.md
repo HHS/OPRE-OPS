@@ -5,8 +5,9 @@ Welcome aboard! We're excited to have you as part of our team. This guide is des
 ## Table of Contents
 
 - [Project Overview](#project-overview)
-- [Software Development Practices](...)
+- [Software Development Practices](#software-development-practices)
 - [Repository Setup](#repository-setup)
+- [Pull Request Review Process](#pull-request-review-process)
 - [FrontEnd Development](#frontend-development)
 - [BackEnd Development](#backend-development)
 - [DevOps Practices](#devops-practices)
@@ -49,6 +50,16 @@ The OPS project is hosted in two separate repositories.  Both repositories are h
 The system is deployed from the `main` branch of the `OPRE-OPS` repository.
 When you are ready to contribute, please create a new branch from `main` and submit a pull request.
 The branch should be named according to the issue you are working on, e.g. `OPS-XXXX-task-1` or `OPS-XXXX/task-1`.
+
+## Pull Request Review Process
+
+Every PR goes through a shared AI review before a human looks at it, held to one written rubric so everyone uses the same bar for "done."
+
+- **Before requesting review:** run the [`/ops-pr-review`](../../.claude/skills/ops-pr-review/SKILL.md) skill on your latest commit. It generates the review itself — multiple AI reviewers check the diff against the rubric, a skeptic pass verifies each finding, and it posts a disposition table plus a `Verdict: BLOCKING (n)` or `Verdict: NOT BLOCKING` line on the PR. Fix every finding labeled S0 or S1 and re-run it until the verdict is `NOT BLOCKING`.
+- **Then add the `ready-for-human-review` label.** This triggers the review-rotation bot, which picks a human reviewer and pings them in Slack — you don't need to request a reviewer yourself.
+- **The rubric** lives in [`docs/REVIEW.md`](../REVIEW.md): severities S0-S3 (only S0 and S1 block a merge), what counts as pre-existing versus introduced by your PR, and the risk tiers that decide how much human review a change needs. The root [`CLAUDE.md`](../../CLAUDE.md#code-review) has a short summary, but `docs/REVIEW.md` is the source of truth if the two ever disagree.
+- **As a reviewer**, your main job is intent, risk and hands-on testing, not re-finding what the shared review already checked. In practice, reviewers on this team also run their own independent AI review as a second check, not instead of the author's — we're still occasionally catching real S0/S1s the author's own run missed. Tag anything you catch that the author's run didn't with the `missed` label.
+- A human approval is required on every PR, no exceptions.
 
 ## FrontEnd Development
 
