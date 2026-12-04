@@ -116,6 +116,39 @@ describe("ProcurementDetails", () => {
         expect(rows).toHaveLength(2);
     });
 
+    it("lists an agreement with a contract mod once, at its mod tracker's step and target date (OPS-6513)", () => {
+        const executingBli = { fiscal_year: 2025, status: "IN_EXECUTION", amount: 100, fees: 0 };
+        const agreements = [
+            makeAgreement({ id: 1, display_name: "Agreement With Mod", budget_line_items: [executingBli] })
+        ];
+
+        // Newest first, as the tracker list returns them: the mod's, then the completed initial award's.
+        const procurementTrackers = [
+            {
+                id: 2,
+                agreement_id: 1,
+                status: "ACTIVE",
+                created_on: "2026-11-02T00:00:00",
+                active_step_number: 1,
+                steps: [{ step_number: 1, target_completion_date: "2027-01-15" }]
+            },
+            {
+                id: 1,
+                agreement_id: 1,
+                status: "COMPLETED",
+                created_on: "2025-01-01T00:00:00",
+                active_step_number: 6,
+                steps: [{ step_number: 1, target_completion_date: "2025-02-01" }]
+            }
+        ];
+
+        renderComponent({ agreements, procurementTrackers });
+
+        expect(screen.getAllByTestId("expandable-row")).toHaveLength(1);
+        expect(screen.getByText("1/15/2027")).toBeInTheDocument();
+        expect(screen.queryByText("2/1/2025")).not.toBeInTheDocument();
+    });
+
     it("excludes agreements without executing BLIs in the fiscal year", () => {
         const draftBli = { fiscal_year: 2025, status: "DRAFT", amount: 100, fees: 0 };
         const agreements = [makeAgreement({ id: 1, display_name: "Draft Only", budget_line_items: [draftBli] })];

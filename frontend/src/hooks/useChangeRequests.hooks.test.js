@@ -152,6 +152,31 @@ describe("useChangeRequestsForAgreement", () => {
         expect(result.current).toEqual([]);
     });
 
+    it("leaves CAN names unescaped because the agreement page renders them as text", () => {
+        useSelectorMock.mockImplementation((selector) => selector({ auth: { activeUser: { id: 8 } } }));
+        useGetAgreementByIdQueryMock.mockReturnValue({
+            data: {
+                budget_line_items: [
+                    {
+                        ...budgetLineWithChanges,
+                        can: { id: 1, display_name: "R&D CAN" },
+                        change_requests_in_review: [{ requested_change_data: { can_id: 2 } }]
+                    }
+                ]
+            },
+            isSuccess: true
+        });
+        useGetAllCansMock.mockReturnValue({
+            cans: [{ id: 2, display_name: "Study <b>pilot</b> & Co" }],
+            isLoading: false,
+            isError: false
+        });
+
+        const { result } = renderHook(() => useChangeRequestsForAgreement(1));
+
+        expect(result.current).toEqual(["BL 10 CAN: R&D CAN to Study <b>pilot</b> & Co"]);
+    });
+
     it("returns formatted messages when agreement and CANs are ready", () => {
         useGetAgreementByIdQueryMock.mockReturnValue({
             data: { budget_line_items: [budgetLineWithChanges] },
@@ -194,6 +219,23 @@ describe("useChangeRequestsForBudgetLines", () => {
 
         expect(result.current).toContain("Amount:");
         expect(result.current).toContain("CAN:");
+    });
+
+    it("escapes CAN names in the budget-change fragment and keeps its bullets", () => {
+        useGetAllCansMock.mockReturnValue({
+            cans: [{ id: 2, display_name: "Study <b>pilot</b> & Co" }],
+            isLoading: false,
+            isError: false
+        });
+        const budgetLine = {
+            ...budgetLineWithChanges,
+            can: { id: 1, display_name: "R&D CAN" },
+            change_requests_in_review: [{ has_budget_change: true, requested_change_data: { can_id: 2 } }]
+        };
+
+        const { result } = renderHook(() => useChangeRequestsForBudgetLines([budgetLine], null, true));
+
+        expect(result.current).toBe(" \u2022 BL 10 CAN: R&amp;D CAN to Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co");
     });
 
     it("returns status-filtered messages", () => {

@@ -5,9 +5,14 @@ Planned budget lines they want to execute, and sends them to the Division Direct
 creates the ``AgreementMod``, attaches the edits to it and executes the budget lines; a decline
 leaves Modified LOE edits pending, and undoes a COR change and removes its card (#3269). Only one
 request per agreement can be in review at a time.
+
+An agreement has one contract mod in procurement at a time (OPS-6513). A request approved while
+one is active joins it: its edits attach to that ``AgreementMod`` and its budget lines to that
+mod's procurement action and tracker. Joins stop once the active mod's Pre-Award approval is
+requested, because that approval covers a fixed scope (see ``contract_mod_is_frozen``).
 """
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -22,6 +27,7 @@ from models import (
     AgreementMod,
     BudgetLineItem,
     BudgetLineItemStatus,
+    ContractModificationEdit,
     ContractModificationRequest,
     ContractModificationRequestNotification,
     ContractModificationRequestStatus,
@@ -29,9 +35,17 @@ from models import (
     ModType,
     NotificationType,
     ProcurementTrackerStepType,
+    User,
+)
+from models.procurement_workflow import (
+    active_contract_mod,
+    contract_mod_award_unapproved,
+    contract_mod_is_frozen,
+    create_procurement_records_for_contract_mod,
+    join_contract_mod,
+    other_procurement_cycle_active,
 )
 from models.utils.fiscal_year import get_current_fiscal_year
-from ops_api.ops.services.agreement_award_history import get_latest_approved_tracker
 from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
 from ops_api.ops.services.notifications import NotificationService
 from ops_api.ops.services.ops_service import AuthorizationError, ResourceNotFoundError, ValidationError
@@ -41,6 +55,18 @@ from ops_api.ops.utils.change_requests_helpers import get_reviewable_agreement_i
 APPROVE = "APPROVE"
 DECLINE = "DECLINE"
 _ALREADY_IN_REVIEW = "A contract modification is already in review for this agreement."
+_ACTIVE_MOD_FROZEN = (
+    "This agreement's current contract modification has been sent for Pre-Award approval, so it can't take new "
+    "changes. You can start a new contract modification once its Procurement Tracker is complete."
+)
+_OTHER_CYCLE_ACTIVE = (
+    "This agreement's current Procurement Tracker isn't complete yet. You can start a contract modification "
+    "once it is."
+)
+_MOD_AWARD_UNAPPROVED = (
+    "This agreement's last contract modification is waiting for award approval. You can start a new contract "
+    "modification once the Budget Team approves its award."
+)
 
 
 class ContractModificationRequestService:
@@ -52,6 +78,9 @@ class ContractModificationRequestService:
         # the declined change ({"old", "new"}) and what the revert did.
         self.declined_project_officer_change: Optional[dict] = None
         self.project_officer_revert: Optional[dict] = None
+        # Set by an approval that joined the agreement's active contract mod instead of starting
+        # one (OPS-6513), for the submitter's notification.
+        self.joined_existing_mod = False
 
     def get_for_agreement(self, agreement_id: int) -> list[ContractModificationRequest]:
         """Return the agreement's contract modification requests, newest first."""
@@ -127,6 +156,13 @@ class ContractModificationRequestService:
         )
         if self.get_in_review(agreement_id) is not None:
             raise ValidationError({"agreement_id": _ALREADY_IN_REVIEW})
+        active = active_contract_mod(agreement)
+        if active is not None and contract_mod_is_frozen(active[1]):
+            raise ValidationError({"agreement_id": _ACTIVE_MOD_FROZEN})
+        if contract_mod_award_unapproved(agreement):
+            raise ValidationError({"agreement_id": _MOD_AWARD_UNAPPROVED})
+        if other_procurement_cycle_active(agreement):
+            raise ValidationError({"agreement_id": _OTHER_CYCLE_ACTIVE})
 
         budget_line_items = self._get_executable_budget_lines(agreement_id, budget_line_item_ids)
         if not pending_edits and not budget_line_items:
@@ -200,7 +236,7 @@ class ContractModificationRequestService:
                 raise ValidationError({"status": "This contract modification has already been reviewed."})
 
             if action == APPROVE:
-                self._approve(request)
+                self._approve(request, user)
             else:
                 self._decline(request)
 
@@ -225,7 +261,7 @@ class ContractModificationRequestService:
                 self.project_officer_revert = self._edit_service.revert_project_officer_change(request.agreement, edit)
         request.status = ContractModificationRequestStatus.DECLINED
 
-    def _approve(self, request: ContractModificationRequest) -> None:
+    def _approve(self, request: ContractModificationRequest, user: User) -> None:
         # Re-run the submit-time checks before writing anything: a budget line may have been
         # executed, edited into review, or moved out of the current FY since the request was sent.
         self._get_executable_budget_lines(
@@ -251,36 +287,72 @@ class ContractModificationRequestService:
         # the request pending exactly like a stale budget line does above.
         self._validate_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
 
-        agreement_mod = AgreementMod(agreement_id=request.agreement_id, mod_type=mod_type(request))
-        self.db_session.add(agreement_mod)
-        self.db_session.flush()
+        edit_ids = [edit.id for edit in request.edits]
+        active = active_contract_mod(request.agreement)
+        if active is not None:
+            # One contract mod in procurement at a time (OPS-6513): this request joins it.
+            action, tracker = active
+            # Lock the tracker and its Pre-Award step so a Pre-Award request can't land between
+            # this check and the join.
+            self.db_session.refresh(tracker, with_for_update=True)
+            pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+            if pre_award is not None:
+                self.db_session.refresh(pre_award, with_for_update=True)
+            if contract_mod_is_frozen(tracker):
+                raise ValidationError({"action": _ACTIVE_MOD_FROZEN})
+            agreement_mod = action.agreement_mod
+            self._edit_service.attach_pending_edits_to_mod(request.agreement_id, agreement_mod.id, edit_ids)
+            self._apply_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
+            self._execute(request)
+            mod_edits = self.db_session.scalars(
+                select(ContractModificationEdit).where(ContractModificationEdit.agreement_mod_id == agreement_mod.id)
+            ).all()
+            join_contract_mod(
+                self.db_session,
+                action,
+                tracker,
+                agreement_mod,
+                list(request.budget_line_items),
+                mod_type_for_edits(mod_edits, bool(request.budget_line_items or action.budget_line_items)),
+            )
+            self.joined_existing_mod = True
+        else:
+            # Starting a new mod while an earlier one's award still waits on the Budget Team, or while
+            # another tracker is still active, would leave that work unreachable (the tracker tab and
+            # the approval pages act on the newest tracker).
+            if contract_mod_award_unapproved(request.agreement):
+                raise ValidationError({"action": _MOD_AWARD_UNAPPROVED})
+            if other_procurement_cycle_active(request.agreement):
+                raise ValidationError({"action": _OTHER_CYCLE_ACTIVE})
+            agreement_mod = AgreementMod(
+                agreement_id=request.agreement_id, mod_type=mod_type(request), mod_date=date.today()
+            )
+            self.db_session.add(agreement_mod)
+            self.db_session.flush()
+            self._edit_service.attach_pending_edits_to_mod(request.agreement_id, agreement_mod.id, edit_ids)
+            self._apply_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
+            self._execute(request)
+            # Approval starts the agreement's contract mod procurement cycle: its Procurement
+            # Tracker (OPS-6513).
+            create_procurement_records_for_contract_mod(
+                self.db_session,
+                request.agreement,
+                agreement_mod,
+                list(request.budget_line_items),
+                created_by=user.id,
+                source="Contract modification approval",
+            )
 
-        self._edit_service.attach_pending_edits_to_mod(
-            request.agreement_id, agreement_mod.id, [edit.id for edit in request.edits]
-        )
-        self._apply_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
+        request.status = ContractModificationRequestStatus.APPROVED
+        request.agreement_mod_id = agreement_mod.id
+
+    @staticmethod
+    def _execute(request: ContractModificationRequest) -> None:
         # Set directly: the BLI update and change request paths reject Executing on an Awarded
         # agreement (validate_no_execution_status_change_on_awarded), because this approval is
         # the only way to get there.
         for budget_line_item in request.budget_line_items:
             budget_line_item.status = BudgetLineItemStatus.IN_EXECUTION
-
-        request.status = ContractModificationRequestStatus.APPROVED
-        request.agreement_mod_id = agreement_mod.id
-        # Snapshot now, with this request's own change already applied above -- see the
-        # column's own docstring (models/contract_modification_requests.py).
-        request.agreement_total_at_approval = request.agreement.applied_agreement_total
-        # Same reasoning, for the agreement's current Requisition #/Approval Date -- see the
-        # columns' own docstring (models/contract_modification_requests.py).
-        latest_tracker = get_latest_approved_tracker(self.db_session, request.agreement_id)
-        pre_award_step = latest_tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if latest_tracker else None
-        request.requisition_number_at_approval = pre_award_step.pre_award_requisition_number if pre_award_step else None
-        request.requisition_approval_date_at_approval = (
-            pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
-        )
-        # No tracker existing yet is a real, final result of this snapshot, not a missing one --
-        # see this flag's own docstring (models/contract_modification_requests.py).
-        request.requisition_snapshot_captured = True
 
     def _budget_lines_for_edits(self, edits: list) -> dict[int, BudgetLineItem]:
         """One query for every edit's budget line, keyed by id -- avoids a round trip per edit
@@ -409,8 +481,13 @@ class ContractModificationRequestService:
                 "contract_modification_request_id": request.id,
                 "title": f"Contract Modification {'Approved' if approved else 'Declined'}",
                 "message": (
-                    "Your Contract Modification has been successfully approved by your Division Director, "
-                    "and the procurement process has started."
+                    (
+                        "Your Contract Modification has been successfully approved by your Division Director, "
+                        "and added to the contract modification already in procurement."
+                        if self.joined_existing_mod
+                        else "Your Contract Modification has been successfully approved by your Division Director, "
+                        "and the procurement process has started."
+                    )
                     if approved
                     else "Your Contract Modification has been declined by your Division Director."
                 ),
@@ -448,22 +525,27 @@ class ContractModificationRequestService:
 
 
 def mod_type(request: ContractModificationRequest) -> ModType:
+    """The type of a mod made from this request alone; see ``mod_type_for_edits``."""
+    return mod_type_for_edits(request.edits, bool(request.budget_line_items))
+
+
+def mod_type_for_edits(edits, has_budget_lines: bool) -> ModType:
     """As-is for pure budget-line execution (#1008) -- including a de-obligation riding along
-    with budget lines to execute and no other edit, same as before de-obligation approval
-    existed -- Admin when only Admin Changes such as a COR change ride along (#3269), Modified
-    LOE when any Modified LOE edit does (#3072), and De-obligation when the request is
-    de-obligation edits only, with nothing else to approve (OPS-6489). A de-obligation riding
-    along with a Modified LOE/Admin edit doesn't change the type either -- that classification
-    takes precedence."""
-    edits = []
+    with budget lines to execute and no other edit -- Admin when only Admin Changes such as a COR
+    change ride along (#3269), Modified LOE when any Modified LOE edit does (#3072), and
+    De-obligation when the mod is de-obligation edits only, with no budget lines (OPS-6489). A
+    de-obligation riding along with a Modified LOE/Admin edit doesn't change the type. A mod that
+    joined later requests (OPS-6513) is typed over all its edits and budget lines."""
+    other_edits = []
     has_de_obligation = False
-    for edit in request.edits:
+    for edit in edits:
         if edit.modification_type == ModificationEditType.DE_OBLIGATION:
             has_de_obligation = True
         else:
-            edits.append(edit)
+            other_edits.append(edit)
+    edits = other_edits
     if not edits:
-        if has_de_obligation and not request.budget_line_items:
+        if has_de_obligation and not has_budget_lines:
             return ModType.DE_OBLIGATION
         return ModType.AS_IS
     if all(edit.modification_type == ModificationEditType.ADMIN_CHANGE for edit in edits):

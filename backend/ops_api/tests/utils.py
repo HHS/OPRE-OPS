@@ -10,6 +10,7 @@ from models import (
     AwardType,
     ContractAgreement,
     ContractBudgetLineItem,
+    ContractModificationEdit,
     ContractType,
     DefaultProcurementTracker,
     DefaultProcurementTrackerStep,
@@ -43,6 +44,13 @@ def cleanup_award_history(loaded_db, agreement, vendor=None):
         select(ProcurementAction).where(ProcurementAction.agreement_id == agreement.id)
     ).all():
         loaded_db.delete(action)
+    loaded_db.flush()
+    # A mod's edits go first: deleting the mod would SET NULL them into the pending-only unique
+    # indexes, which a mod that batched several requests (OPS-6513) can violate.
+    for edit in loaded_db.scalars(
+        select(ContractModificationEdit).where(ContractModificationEdit.agreement_id == agreement.id)
+    ).all():
+        loaded_db.delete(edit)
     loaded_db.flush()
     for mod in loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all():
         loaded_db.delete(mod)
@@ -202,6 +210,27 @@ def make_contract_bli(loaded_db, agreement, test_can, status, amount=500000.00, 
     return bli, sc
 
 
+def delete_mods_and_procurement_records(loaded_db, agreement_id):
+    """Delete an agreement's mods with their procurement actions and trackers (OPS-6513), in FK order."""
+    params = {"id": agreement_id}
+    loaded_db.execute(text("UPDATE budget_line_item SET procurement_action_id = NULL WHERE agreement_id = :id"), params)
+    trackers = "(SELECT id FROM procurement_tracker WHERE agreement_id = :id)"
+    loaded_db.execute(text(f"DELETE FROM procurement_tracker_step WHERE procurement_tracker_id IN {trackers}"), params)
+    loaded_db.execute(text(f"DELETE FROM default_procurement_tracker WHERE id IN {trackers}"), params)
+    loaded_db.execute(text("DELETE FROM procurement_tracker WHERE agreement_id = :id"), params)
+    loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), params)
+    # A mod that other requests joined (OPS-6513) can hold two rows for one budget line field;
+    # deleting it would SET NULL both into the pending-only unique index, so drop them first.
+    loaded_db.execute(
+        text(
+            "DELETE FROM contract_modification_edit WHERE agreement_mod_id IN "
+            "(SELECT id FROM agreement_mod WHERE agreement_id = :id)"
+        ),
+        params,
+    )
+    loaded_db.execute(text("DELETE FROM agreement_mod WHERE agreement_id = :id"), params)
+
+
 def cleanup_de_obligation_agreement(loaded_db, agreement_id, bli_id, sc):
     """Delete a ``make_contract_agreement``/``make_contract_bli`` fixture and everything a
     de-obligation/contract-modification test may have created on top of it."""
@@ -209,8 +238,7 @@ def cleanup_de_obligation_agreement(loaded_db, agreement_id, bli_id, sc):
     params = {"id": agreement_id}
     loaded_db.execute(text("DELETE FROM contract_modification_request WHERE agreement_id = :id"), params)
     loaded_db.execute(text("DELETE FROM contract_modification_edit WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM agreement_mod WHERE agreement_id = :id"), params)
-    loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), params)
+    delete_mods_and_procurement_records(loaded_db, agreement_id)
     loaded_db.commit()
     for bli in loaded_db.query(ContractBudgetLineItem).filter_by(agreement_id=agreement_id).all():
         loaded_db.delete(bli)

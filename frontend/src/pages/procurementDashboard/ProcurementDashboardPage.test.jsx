@@ -269,6 +269,34 @@ describe("ProcurementDashboardPage", () => {
         expect(step1Sheet.rows).toHaveLength(0);
     });
 
+    it("exports an agreement with a contract mod at its current tracker's step (OPS-6513)", async () => {
+        // Newest first, as the tracker list returns them: the mod's, then the completed initial award's.
+        mockUseGetAllProcurementTrackers.mockReturnValue({
+            procurementTrackers: [
+                { id: 2, agreement_id: 10, status: "ACTIVE", created_on: "2026-11-02T00:00:00", active_step_number: 1 },
+                {
+                    id: 1,
+                    agreement_id: 10,
+                    status: "COMPLETED",
+                    created_on: "2025-01-01T00:00:00",
+                    active_step_number: 6
+                }
+            ],
+            isLoading: false,
+            isError: false,
+            error: null
+        });
+        const user = userEvent.setup();
+        renderWithProviders(<ProcurementDashboard />);
+
+        await user.click(screen.getByText("Export"));
+
+        const sheets = mockExportMultiSheetToXlsx.mock.calls[0][0].sheets;
+        expect(sheets[0].rows[0][5]).toBe(1);
+        expect(sheets.find((sheet) => sheet.name === "Step 1").rows).toHaveLength(1);
+        expect(sheets.find((sheet) => sheet.name === "Step 6").rows).toHaveLength(0);
+    });
+
     it("sets currencyColumns to [8, 9, 10] for BLI Amount, Fees, and Total", async () => {
         const user = userEvent.setup();
         renderWithProviders(<ProcurementDashboard />);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
 import { setupStore } from "../../../store";
@@ -304,6 +304,44 @@ describe("useApprovePreAwardApproval", () => {
             expect.arrayContaining([expect.objectContaining({ status: "IN_EXECUTION" })]),
             []
         );
+    });
+
+    describe("alert message escaping", () => {
+        const confirmAction = async (result, action) => {
+            act(() => {
+                result.current.setReviewerNotes("Check R&D <i>first</i>");
+            });
+            act(() => {
+                result.current[action]();
+            });
+            await act(async () => {
+                await result.current.modalProps.handleConfirm();
+            });
+        };
+
+        it.each([
+            ["handleApprove", "has been successfully approved for Pre-Award."],
+            ["handleDecline", "has been declined for Pre Award."]
+        ])("escapes the agreement display name and reviewer notes: %s", async (action, outcome) => {
+            const setAlert = vi.fn();
+            useAlert.mockReturnValue({ setAlert });
+            useGetAgreementByIdQuery.mockReturnValue({
+                data: { ...mockAgreement, display_name: "Study <b>pilot</b> & Co" },
+                isLoading: false
+            });
+            useUpdateProcurementTrackerStepMutation.mockReturnValue([
+                vi.fn(() => ({ unwrap: () => Promise.resolve({}) })),
+                {}
+            ]);
+            const wrapper = createWrapper(createTestStore());
+            const { result } = renderHook(() => useApprovePreAwardApproval(1), { wrapper });
+
+            await confirmAction(result, action);
+
+            const { message } = setAlert.mock.calls[0][0];
+            expect(message).toContain(`The "Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co" agreement ${outcome}`);
+            expect(message).toContain("\n\nNotes: Check R&amp;D &lt;i&gt;first&lt;/i&gt;");
+        });
     });
 });
 

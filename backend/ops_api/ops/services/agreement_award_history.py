@@ -1,48 +1,33 @@
 """Service for the Award & Modification History tab.
 
 Aggregates award/modification data for a single Contract or AA agreement into a
-flat list of records, one per procurement action whose award has been approved by
-the Budget Team (initial award plus each approved modification). A cycle appears as
-soon as the Budget Team approves its award — the COR need not have completed the
-final (AWARD) step, and the tracker need not be COMPLETED. Data is stitched together
-from four models:
+flat list of records, one per procurement action. The initial award appears as soon as
+the Budget Team approves it — the COR need not have completed the final (AWARD) step,
+and the tracker need not be COMPLETED. A contract mod appears from the Division
+Director's approval, with the edits it batched (OPS-6513); its award fields stay empty
+until its award is approved. Data is stitched together from these models:
 
 - ``ProcurementAction`` — one row per award/mod cycle (award/contract totals, award date).
 - ``ProcurementTracker`` / ``DefaultProcurementTrackerStep`` — the AWARD step carries
   vendor + award amount/date, plus the per-cycle Modification # / Purchase Order # /
   Task Order # the COR entered at step 6 (OPS-5892); the PRE_AWARD step carries
   requisition number/approval date.
-- ``AgreementMod`` — modification number (null for the initial award).
+- ``AgreementMod`` — modification number and approval date (null for the initial award).
+- ``ContractModificationEdit`` — the edits attached to a contract mod.
 - ``ContractAgreement`` / ``AaAgreement`` — agreement-level ``po_number`` /
   ``task_order_number`` / ``contract_number`` (single value repeated across every row).
 
 Where the AWARD step and the agreement/mod both carry a value (Modification #, PO #,
 Task Order #), the step wins — see ``_prefer_step_value``.
 
-Pending modification records (OPS-6489 follow-up)
----------------------------------------------------
-A modification approved through ``ContractModificationRequestService._approve()`` only ever
-sets ``ContractModificationRequest.agreement_mod_id`` — it never creates or links a
-``ProcurementAction``, for any mod type. So a modification approved this way has no formal
-Modification # ("P00002") and would otherwise never appear in this list at all.
-
-For a **de-obligation** modification specifically (OPS-6489's own scope), this service adds a
-synthetic "Pending" record once the request is ``APPROVED`` and its ``AgreementMod`` has not
-(yet) been picked up by a real ``ProcurementAction`` — see ``_pending_de_obligation_records``.
-This is the de-obligation record's only home: the line's details (``BudgetLineItem``) and the
-agreement history already show the original/cumulative amounts, but neither is "the
-modification record" the issue's AC asks for. The equivalent gap for other mod types (Modified
-LOE, Admin, As-Is) is real but out of scope here.
-
-Its "Modification Date" / "Modification Amount" / "Modification #" fields stay null (TBD):
-those describe the formal award, which only exists once a mod goes through the Procurement
-Tracker (still being developed for de-obligation) and gets a real ``ProcurementAction``. Only
-the de-obligation-specific fields AC27 asks for — Original Obligated Amount / Total
-De-obligated to Date / Obligated to Date — are populated, from the edit's own snapshot.
+``original_obligated_amount`` / ``total_de_obligated_to_date`` (OPS-6489) are de-obligation-only:
+AC27 requires those two figures stay viewable on "the modification record" for any mod that
+de-obligates funds, summed across that mod's own ``DE_OBLIGATION`` edits -- see
+``_de_obligation_totals_by_mod``. Every other mod leaves them ``null``.
 """
 
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple, Optional
 
 from flask import current_app
@@ -53,17 +38,20 @@ from models import (
     DEFAULT_AWARD_MODIFICATION_NUMBER,
     Agreement,
     AgreementType,
-    ContractModificationRequest,
-    ContractModificationRequestStatus,
+    AwardType,
+    BudgetLineItem,
+    BudgetLineItemStatus,
+    ContractModificationEdit,
     ModificationEditType,
-    ModType,
     ProcurementAction,
     ProcurementTracker,
     ProcurementTrackerStepType,
 )
 from models.procurement_workflow import AWARD_APPROVED_STATUS
 from models.utils.fiscal_year import date_to_fiscal_year
+from ops_api.ops.schemas.contract_modification_edits import ContractModificationEditSchema
 from ops_api.ops.services.ops_service import ResourceNotFoundError, ValidationError
+from ops_api.ops.utils.contract_modification_edits_helpers import net_mod_edits
 
 # Agreement types that expose po_number / task_order_number / contract_number and
 # are in scope for this tab. Reading those attributes on any other subtype raises
@@ -80,13 +68,6 @@ def _to_decimal(value: Optional[object]) -> Decimal:
     if value is None:
         return Decimal("0")
     return Decimal(str(value))
-
-
-# The accordion title for a synthesized Pending record (OPS-6489 follow-up) -- deliberately not
-# FY-prefixed like a real cycle's label; the user asked for exactly this placeholder, nothing
-# else. The record's own "Modification #" field is null (TBD), not this label: the record's
-# state is "Pending", but that field itself genuinely has no value yet.
-PENDING_MODIFICATION_LABEL = "Pending"
 
 
 def _prefer_step_value(step_value: Optional[str], fallback: Optional[str]) -> Optional[str]:
@@ -107,22 +88,19 @@ def _prefer_step_value(step_value: Optional[str], fallback: Optional[str]) -> Op
     return fallback
 
 
-def build_fiscal_year_label(action_date: Optional[date], is_modification: bool, mod_number: Optional[str]) -> str:
+def build_fiscal_year_label(action_date: Optional[date], is_modification: bool) -> str:
     """Build the accordion header label for an award/mod cycle.
 
-    Examples: ``"FY 2024 Award"``, ``"FY 2025 Mod 1"``. ``mod_number`` is the
-    ``AgreementMod.number`` string, which already reads like ``"Mod 1"``. When the
-    cycle has no date the ``"FY {year}"`` prefix is dropped (``"Award"`` /
-    ``"Mod 1"``). When a modification has no number, ``"Mod"`` is used on its own.
+    Examples: ``"FY 2024 Award"``, ``"FY 2025 Contract Modification (03/01/2025)"``. When the
+    cycle has no date the fiscal year and date are dropped (``"Award"`` /
+    ``"Contract Modification"``).
     """
-    if is_modification:
-        base = mod_number if mod_number else "Mod"
-    else:
-        base = "Award"
-
     if action_date is None:
-        return base
-    return f"FY {date_to_fiscal_year(action_date)} {base}"
+        return "Contract Modification" if is_modification else "Award"
+    fiscal_year = f"FY {date_to_fiscal_year(action_date)}"
+    if is_modification:
+        return f"{fiscal_year} Contract Modification ({action_date:%m/%d/%Y})"
+    return f"{fiscal_year} Award"
 
 
 class _AwardHistoryEntry(NamedTuple):
@@ -147,8 +125,7 @@ class AgreementAwardHistoryService:
 
         Returns:
             A list of flat record dicts (see module docstring), ordered oldest-first
-            (initial award, then modifications chronologically, then any pending
-            de-obligation records interleaved by their own approval date).
+            (initial award, then modifications chronologically).
 
         Raises:
             ResourceNotFoundError: The agreement does not exist.
@@ -173,46 +150,51 @@ class AgreementAwardHistoryService:
         task_order_number = agreement.task_order_number
         contract_number = agreement.contract_number
 
-        # Map each procurement action to the tracker whose award the Budget Team
-        # has approved (if any).
-        approved_trackers_by_action = self._approved_trackers_by_action(agreement_id)
+        # Map each procurement action to the tracker its history entry comes from.
+        trackers_by_action = self._history_trackers_by_action(agreement_id)
+        if not trackers_by_action:
+            return []
 
-        entries: list[_AwardHistoryEntry] = []
-        if approved_trackers_by_action:
-            actions = self.db_session.scalars(
-                select(ProcurementAction)
-                .where(
-                    ProcurementAction.agreement_id == agreement_id,
-                    ProcurementAction.id.in_(approved_trackers_by_action.keys()),
-                )
-                .options(selectinload(ProcurementAction.agreement_mod))
-            ).all()
-            entries = [
-                self._build_record(
-                    action=action,
-                    tracker=approved_trackers_by_action[action.id],
-                    po_number=po_number,
-                    task_order_number=task_order_number,
-                    contract_number=contract_number,
-                )
-                for action in actions
-            ]
+        actions = self.db_session.scalars(
+            select(ProcurementAction)
+            .where(
+                ProcurementAction.agreement_id == agreement_id,
+                ProcurementAction.id.in_(trackers_by_action.keys()),
+            )
+            .options(selectinload(ProcurementAction.agreement_mod))
+        ).all()
+        agreement_mod_ids = [action.agreement_mod_id for action in actions if action.agreement_mod_id]
+        edits_by_mod = self._edits_by_mod(agreement_mod_ids)
+        obligated_to_date = self._obligated_to_date_by_action(agreement_id, actions)
+        de_obligation_totals_by_mod = self._de_obligation_totals_by_mod(agreement_mod_ids)
 
-        entries.extend(self._pending_de_obligation_records(agreement))
+        entries = [
+            self._build_record(
+                action=action,
+                tracker=trackers_by_action[action.id],
+                po_number=po_number,
+                task_order_number=task_order_number,
+                contract_number=contract_number,
+                edits=edits_by_mod.get(action.agreement_mod_id, []),
+                obligated_to_date=obligated_to_date.get(action.id),
+                de_obligation_totals=de_obligation_totals_by_mod.get(action.agreement_mod_id),
+            )
+            for action in actions
+        ]
 
-        # Oldest-first: initial award, then modifications (and pending de-obligation
-        # records) in chronological order. Undated cycles sort to the end; the initial
-        # award (not a mod) wins ties.
+        # Oldest-first: initial award, then modifications in chronological order.
+        # Undated cycles sort to the end; the initial award (not a mod) wins ties.
         entries.sort(key=lambda entry: (entry.sort_date or date.max, entry.is_modification))
         return [entry.record for entry in entries]
 
-    def _approved_trackers_by_action(self, agreement_id: int) -> dict[int, ProcurementTracker]:
-        """Return a map of procurement_action_id -> the tracker whose AWARD step the
-        Budget Team has approved, for the agreement.
+    def _history_trackers_by_action(self, agreement_id: int) -> dict[int, ProcurementTracker]:
+        """Return a map of procurement_action_id -> the tracker its history entry comes from.
 
-        A cycle is included as soon as its AWARD step's ``award_approval_status`` is
-        ``"APPROVED"``; the tracker does NOT need to be COMPLETED (i.e. the COR need not
-        have completed the final step). Trackers with no approved AWARD step are skipped.
+        The initial award (and any legacy cycle) is included as soon as its AWARD step's
+        ``award_approval_status`` is ``"APPROVED"``; the tracker does NOT need to be COMPLETED
+        (i.e. the COR need not have completed the final step). A contract mod is included from
+        the Division Director's approval, so its batched edits show while it is in procurement
+        (OPS-6513); its award fields stay empty until the award is approved.
 
         If more than one approved tracker ever points at the same action (no DB
         constraint rules this out), the most recently updated tracker is kept, with
@@ -230,159 +212,139 @@ class AgreementAwardHistoryService:
             .options(ProcurementTracker.steps_with_award_vendor_option())
         ).all()
 
+        contract_mod_action_ids = set(
+            self.db_session.scalars(
+                select(ProcurementAction.id).where(
+                    ProcurementAction.agreement_id == agreement_id,
+                    ProcurementAction.award_type == AwardType.MODIFICATION,
+                    ProcurementAction.agreement_mod_id.isnot(None),
+                )
+            ).all()
+        )
+
         by_action: dict[int, ProcurementTracker] = {}
         for tracker in trackers:
             award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
             # award_approval_status lives on the DefaultProcurementTrackerStep subclass;
             # getattr keeps this safe for any non-default step type.
-            if getattr(award_step, "award_approval_status", None) != AWARD_APPROVED_STATUS:
+            award_approved = getattr(award_step, "award_approval_status", None) == AWARD_APPROVED_STATUS
+            if not award_approved and tracker.procurement_action not in contract_mod_action_ids:
                 continue
             by_action.setdefault(tracker.procurement_action, tracker)
         return by_action
 
-    def _pending_de_obligation_records(self, agreement: Agreement) -> list[_AwardHistoryEntry]:
-        """Build a "Pending" record for each approved de-obligation-only
-        ``ContractModificationRequest`` whose ``AgreementMod`` hasn't (yet) been picked
-        up by a real ``ProcurementAction`` -- see the module docstring."""
-        requests = self.db_session.scalars(
-            select(ContractModificationRequest)
-            .where(
-                ContractModificationRequest.agreement_id == agreement.id,
-                ContractModificationRequest.status == ContractModificationRequestStatus.APPROVED,
-                ContractModificationRequest.agreement_mod_id.isnot(None),
-            )
-            .options(
-                selectinload(ContractModificationRequest.edits),
-                # Eager-load the already-classified mod_type below, or it's a lazy (N+1)
-                # query per request.
-                selectinload(ContractModificationRequest.agreement_mod),
-            )
-            # The final sort below truncates reviewed_on to a bare date, so two requests
-            # approved the same day tie on sort_date; ordering by the full timestamp (and id
-            # as a last-resort tiebreak) here makes Python's stable sort put them in approval
-            # order instead of whatever order Postgres happens to return with no ORDER BY
-            # (PR 6617 review).
-            .order_by(ContractModificationRequest.reviewed_on, ContractModificationRequest.id)
-        ).all()
+    def _obligated_to_date_by_action(self, agreement_id: int, actions) -> dict[int, Decimal]:
+        """Return procurement_action_id -> the total (amount plus fees) obligated on the agreement
+        through that award (OPS-6513), for each action whose award has an obligation date.
 
-        # AgreementMod.mod_type, not a fresh mod_type(request) call: that reads
-        # request.edits/budget_line_items live, so a mixed (de-obligation + execute)
-        # request that already classified as AS_IS at approval time could get silently
-        # reclassified as DE_OBLIGATION later if its executed budget line is deleted
-        # afterward (contract_mod_request_budget_lines cascades on that FK) -- the
-        # persisted classification from _approve() can't drift like that (PR 6617 review).
-        de_obligation_requests = [
-            request for request in requests if request.agreement_mod.mod_type == ModType.DE_OBLIGATION
-        ]
-        if not de_obligation_requests:
-            return []
+        Counts every Obligated budget line on the agreement except those a modification awarded after
+        this one obligated: a contract mod, or a legacy modification cycle from the data import (a
+        MODIFICATION action with no AgreementMod). The initial award's lines aren't always linked to
+        its action, so any other Obligated line counts from the initial award on, including one on a
+        modification action with no award date (its obligation predates OPS). OBE lines are left out.
+        An action not yet awarded has no entry (TBD).
+        """
 
-        candidate_mod_ids = {request.agreement_mod_id for request in de_obligation_requests}
-        numbered_mod_ids = set(
-            self.db_session.scalars(
-                select(ProcurementAction.agreement_mod_id).where(
-                    ProcurementAction.agreement_mod_id.in_(candidate_mod_ids)
+        def award_order(action):
+            # Same order as the history: by award date, the initial award before a modification on the
+            # same day, then by id.
+            return (action.date_awarded_obligated, action.award_type == AwardType.MODIFICATION, action.id)
+
+        # Modifications whose award has a date: their lines count only from that award on.
+        dated_modifications = {
+            action.id: action
+            for action in self.db_session.scalars(
+                select(ProcurementAction).where(
+                    ProcurementAction.agreement_id == agreement_id,
+                    ProcurementAction.award_type == AwardType.MODIFICATION,
+                    ProcurementAction.date_awarded_obligated.isnot(None),
                 )
             ).all()
-        )
-        unnumbered_requests = [
-            request for request in de_obligation_requests if request.agreement_mod_id not in numbered_mod_ids
-        ]
-        if not unnumbered_requests:
-            return []
+        }
+        obligated_lines = self.db_session.scalars(
+            select(BudgetLineItem).where(
+                BudgetLineItem.agreement_id == agreement_id,
+                BudgetLineItem.status == BudgetLineItemStatus.OBLIGATED,
+                BudgetLineItem.is_obe.isnot(True),
+            )
+        ).all()
 
-        return [self._build_pending_de_obligation_record(request, agreement) for request in unnumbered_requests]
+        totals = {}
+        for action in actions:
+            if action.date_awarded_obligated is None:
+                continue
+            total = Decimal("0")
+            for line in obligated_lines:
+                modification = dated_modifications.get(line.procurement_action_id)
+                if modification is not None and award_order(modification) > award_order(action):
+                    continue
+                total += line.total
+            totals[action.id] = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return totals
 
-    def _build_pending_de_obligation_record(
-        self,
-        request: ContractModificationRequest,
-        agreement: Agreement,
-    ) -> _AwardHistoryEntry:
-        de_obligation_edits = [
-            edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
-        ]
+    def _edits_by_mod(self, agreement_mod_ids: list[int]) -> dict[int, list[dict]]:
+        """Return each mod's edits, collapsed to what changed (see ``net_mod_edits``), as the
+        edit cards' JSON: From comes from the first row, everything else from the latest."""
+        if not agreement_mod_ids:
+            return {}
+        edits = self.db_session.scalars(
+            select(ContractModificationEdit)
+            .where(ContractModificationEdit.agreement_mod_id.in_(agreement_mod_ids))
+            .options(selectinload(ContractModificationEdit.requested_by))
+            .order_by(ContractModificationEdit.requested_on, ContractModificationEdit.id)
+        ).all()
+        rows_by_mod: dict[int, list] = {}
+        for edit in edits:
+            rows_by_mod.setdefault(edit.agreement_mod_id, []).append(edit)
 
-        original_obligated_amount = Decimal("0")
-        total_de_obligated_to_date = Decimal("0")
-        for edit in de_obligation_edits:
-            # Always the submit-time snapshot on the edit itself, never the budget line's
-            # current (live) hybrid properties: a later approval on this same line changes
-            # those going forward, which would retroactively change what THIS already-decided
-            # request's own record shows (OPS-6489 follow-up review finding). The snapshot is
-            # the true as-of-this-approval figure regardless of what happens to the line
-            # afterward (deleted, or de-obligated again) -- same reasoning as
-            # _de_obligations_applied (ops/resources/contract_modification_edits.py).
-            original_obligated_amount += (
+        schema = ContractModificationEditSchema()
+        result: dict[int, list[dict]] = {}
+        for agreement_mod_id, rows in rows_by_mod.items():
+            dumped = []
+            for first, latest in net_mod_edits(rows):
+                edit = schema.dump(latest)
+                if first is not latest:
+                    first_dump = schema.dump(first)
+                    edit["old_value"] = first_dump["old_value"]
+                    edit["old_display_name"] = first_dump["old_display_name"]
+                dumped.append(edit)
+            result[agreement_mod_id] = dumped
+        return result
+
+    def _de_obligation_totals_by_mod(self, agreement_mod_ids: list[int]) -> dict[int, tuple[Decimal, Decimal]]:
+        """Return agreement_mod_id -> (original_obligated_amount, total_de_obligated_to_date),
+        summed across that mod's own ``DE_OBLIGATION`` edits -- the two figures AC27 requires
+        stay viewable on "the modification record" (OPS-6489). A mod with no de-obligation
+        edits has no entry here (``null`` on the record).
+
+        Always the edit's own submit-time snapshot, never the budget line's current (live)
+        hybrid properties: a later approval on the same line changes those going forward, which
+        would retroactively change what an earlier, already-decided mod's record shows -- same
+        reasoning as ``_de_obligations_applied`` (ops/resources/contract_modification_edits.py).
+        """
+        if not agreement_mod_ids:
+            return {}
+        edits = self.db_session.scalars(
+            select(ContractModificationEdit).where(
+                ContractModificationEdit.agreement_mod_id.in_(agreement_mod_ids),
+                ContractModificationEdit.modification_type == ModificationEditType.DE_OBLIGATION,
+            )
+        ).all()
+        original_by_mod: dict[int, Decimal] = {}
+        de_obligated_by_mod: dict[int, Decimal] = {}
+        for edit in edits:
+            mod_id = edit.agreement_mod_id
+            original_by_mod[mod_id] = original_by_mod.get(mod_id, Decimal("0")) + (
                 edit.budget_line_original_obligated_amount
                 if edit.budget_line_original_obligated_amount is not None
                 else _to_decimal(edit.old_value)
             )
-            total_de_obligated_to_date += (edit.budget_line_total_de_obligated_to_date or Decimal("0")) + _to_decimal(
-                edit.new_value
+            de_obligated_by_mod[mod_id] = (
+                de_obligated_by_mod.get(mod_id, Decimal("0"))
+                + (edit.budget_line_total_de_obligated_to_date or Decimal("0"))
+                + _to_decimal(edit.new_value)
             )
-        obligated_to_date = original_obligated_amount - total_de_obligated_to_date
-        # The request's own approval date/amount, used only to sort this record among the
-        # others (below) -- never displayed as "Modification Date"/"Modification Amount":
-        # those fields describe the formal award via the Procurement Tracker, which a
-        # de-obligation modification doesn't go through (still being developed), so they stay
-        # TBD here rather than showing this approval-time stand-in as if it were that.
-        sort_date = request.reviewed_on.date() if request.reviewed_on else None
-
-        if request.requisition_snapshot_captured:
-            # Snapshot taken at approval time (ContractModificationRequestService._approve()),
-            # not recomputed here: award_approval_responded_date is a bare date with no
-            # time-of-day, so two trackers approved on the same calendar day can never be told
-            # apart by any later "as of" comparison -- the only reliable fix is to pin this once,
-            # at the real moment of approval, when nothing later can exist yet (OPS-6489
-            # follow-up review finding). Read straight off the flag, not "is either field
-            # non-null": no tracker existing yet is itself a legitimate, final (both-null)
-            # snapshot, not the same thing as "approved before these columns existed" below --
-            # conflating the two let a later tracker's approval wrongly overwrite an
-            # already-decided record's TBD fields (OPS-6489 follow-up review finding).
-            requisition_number = request.requisition_number_at_approval
-            requisition_approval_date = request.requisition_approval_date_at_approval
-        else:
-            # Pre-migration fallback only, for a request approved before this snapshot column
-            # existed -- recomputes live (same drift risk the snapshot exists to avoid, but only
-            # for old data nothing new is still appending to).
-            tracker = get_latest_approved_tracker(self.db_session, agreement.id)
-            pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD) if tracker else None
-            requisition_number = pre_award_step.pre_award_requisition_number if pre_award_step else None
-            requisition_approval_date = pre_award_step.pre_award_requisition_approved_date if pre_award_step else None
-
-        record = {
-            "fiscal_year_label": PENDING_MODIFICATION_LABEL,
-            "is_modification": True,
-            "award_date": None,
-            "award_amount": None,
-            "obligated_to_date": obligated_to_date,
-            "original_obligated_amount": original_obligated_amount,
-            "total_de_obligated_to_date": total_de_obligated_to_date,
-            # request.agreement_total_at_approval is a snapshot taken at approval time
-            # (ContractModificationRequestService._approve()); never the live
-            # agreement.applied_agreement_total, which keeps changing as later requests are
-            # approved, contradicting this record's own (also snapshot-based)
-            # original/total-de-obligated amounts (OPS-6489 follow-up review finding). Falls
-            # back to the live total only for a request approved before this column existed.
-            "contract_total": (
-                request.agreement_total_at_approval
-                if request.agreement_total_at_approval is not None
-                else agreement.applied_agreement_total
-            ),
-            "contract_number": agreement.contract_number,
-            # Null, not PENDING_MODIFICATION_LABEL: the record's own state is "Pending" (the
-            # accordion title), but this field genuinely has no value yet, same as any other
-            # not-yet-known field -- the frontend's existing NO_DATA ("TBD") fallback applies.
-            "modification_number": None,
-            "requisition_approval_date": requisition_approval_date,
-            "requisition_number": requisition_number,
-            "vendor_name": None,
-            "vendor_unique_entity_id": None,
-            "vendor_type": None,
-            "purchase_order_number": agreement.po_number,
-            "task_order_number": agreement.task_order_number,
-        }
-        return _AwardHistoryEntry(sort_date=sort_date, is_modification=True, record=record)
+        return {mod_id: (original_by_mod[mod_id], de_obligated_by_mod[mod_id]) for mod_id in original_by_mod}
 
     def _build_record(
         self,
@@ -391,42 +353,49 @@ class AgreementAwardHistoryService:
         po_number: Optional[str],
         task_order_number: Optional[str],
         contract_number: Optional[str],
+        edits: list[dict],
+        obligated_to_date: Optional[Decimal] = None,
+        de_obligation_totals: Optional[tuple[Decimal, Decimal]] = None,
     ) -> _AwardHistoryEntry:
-        award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
         pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+        # A contract mod's entry shows before its award is approved (OPS-6513). Until then its award
+        # step only holds the COR's request (or a declined one), so none of it is shown as the mod's.
+        award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
+        if getattr(award_step, "award_approval_status", None) != AWARD_APPROVED_STATUS:
+            award_step = None
         vendor = award_step.award_vendor if award_step else None
 
         is_modification = action.agreement_mod_id is not None
         mod = action.agreement_mod
         mod_number = mod.number if mod else None
-        # A single canonical date drives both the label and the displayed "Award Date"
-        # field, so they can't diverge. AgreementMod.mod_date is not used here: it's an
-        # independent, nullable field that isn't guaranteed to match the action's own
-        # award/obligation date.
+        # The award/obligation date drives the displayed "Award Date". A contract mod's
+        # entry shows from the Division Director's approval (OPS-6513), before it has one,
+        # so until then its label and sort order use the approval date (AgreementMod.mod_date).
         action_date = action.date_awarded_obligated
+        label_date = action_date or (mod.mod_date if is_modification and mod else None)
 
         # OPS-5892: step 6 captures Modification # / Purchase Order # / Task Order # per
         # award cycle, so those beat the agreement-level (and AgreementMod) fallbacks —
         # see _prefer_step_value. getattr keeps this safe for a non-default step type,
-        # matching _approved_trackers_by_action, and for award_step being None.
+        # matching _history_trackers_by_action, and for award_step being None.
         step_mod_number = getattr(award_step, "award_modification_number", None)
         step_po_number = getattr(award_step, "award_purchase_order_number", None)
         step_task_order_number = getattr(award_step, "award_task_order_number", None)
 
+        original_obligated_amount, total_de_obligated_to_date = de_obligation_totals or (None, None)
+
         record = {
-            # The header stays on AgreementMod.number: it is the prose cycle label
-            # ("Mod 1"), whereas the step value is the modification number off the signed
-            # award ("P00001"), which does not read as a header. They are allowed to differ.
-            "fiscal_year_label": build_fiscal_year_label(action_date, is_modification, mod_number),
+            "fiscal_year_label": build_fiscal_year_label(label_date, is_modification),
+            # Whether this entry is a contract mod's, not the initial award (OPS-6513).
             "is_modification": is_modification,
             "award_date": action_date,
             "award_amount": award_step.award_amount if award_step else None,
             "contract_total": action.agreement_total,
-            # Non-de-obligation records have no distinct "obligated to date" concept yet;
-            # mirror the running contract total so the field is always populated.
-            "obligated_to_date": action.agreement_total,
-            "original_obligated_amount": None,
-            "total_de_obligated_to_date": None,
+            # Everything obligated on the agreement through this award, fees included (OPS-6513).
+            "obligated_to_date": obligated_to_date,
+            # De-obligation-only (OPS-6489): null for every other mod type / the initial award.
+            "original_obligated_amount": original_obligated_amount,
+            "total_de_obligated_to_date": total_de_obligated_to_date,
             "contract_number": contract_number,
             "modification_number": _prefer_step_value(
                 step_mod_number,
@@ -441,34 +410,10 @@ class AgreementAwardHistoryService:
             "vendor_type": vendor.vendor_type if vendor else None,
             "purchase_order_number": _prefer_step_value(step_po_number, po_number),
             "task_order_number": _prefer_step_value(step_task_order_number, task_order_number),
-            # Internal sort keys, not part of the schema.
-            "_sort_date": action_date,
+            # A contract mod's edits, collapsed to what changed (OPS-6513); empty for the award.
+            "edits": edits,
+            # Internal sort keys, stripped before returning.
+            "_sort_date": label_date,
             "_is_modification": is_modification,
         }
-        return _AwardHistoryEntry(sort_date=action_date, is_modification=is_modification, record=record)
-
-
-def get_latest_approved_tracker(db_session, agreement_id: int) -> Optional[ProcurementTracker]:
-    """The agreement's current most recently award-dated approved tracker.
-
-    Used by ``ContractModificationRequestService._approve()`` to snapshot a de-obligation's
-    Requisition # / Requisition Approval Date onto the request itself at the exact moment of
-    approval, rather than recomputing it later against an "as of" cutoff: two trackers approved
-    on the same calendar day can't be told apart by comparing ``award_approval_responded_date``
-    alone (it's a bare date, with no time-of-day), so no later read-time filter can reliably
-    exclude "the one approved after this de-obligation, earlier today" (OPS-6489 follow-up
-    review finding). Snapshotting once, right now, sidesteps the ambiguity entirely -- nothing
-    approved after this instant exists yet. Also used as this record's live fallback for a
-    request approved before the snapshot columns existed.
-    """
-    approved_trackers_by_action = AgreementAwardHistoryService(db_session)._approved_trackers_by_action(agreement_id)
-    if not approved_trackers_by_action:
-        return None
-    actions = db_session.scalars(
-        select(ProcurementAction).where(ProcurementAction.id.in_(approved_trackers_by_action.keys()))
-    ).all()
-    # id as an explicit tie-break: two actions can share the same date_awarded_obligated (it's a
-    # bare date), and the query above has no ORDER BY, so without this max() would pick whichever
-    # one Postgres happens to return first -- nondeterministic, not just theoretically.
-    latest_action = max(actions, key=lambda action: (action.date_awarded_obligated or date.min, action.id))
-    return approved_trackers_by_action[latest_action.id]
+        return _AwardHistoryEntry(sort_date=label_date, is_modification=is_modification, record=record)
