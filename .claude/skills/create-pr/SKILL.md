@@ -169,10 +169,12 @@ If there's no user to confirm with (e.g. running as a subagent or headless), don
 
 Use a HEREDOC for the body to preserve formatting, with one `--attach` per screenshot (none when there are no screenshots). The body is the filled-in template from above; if you're including the optional decisions section, it goes between `What changed` and `Issue`.
 
-Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main`). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument:
+Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main`). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
+
+Also pass `--assignee @me` so the PR is assigned to whoever is running this skill — `@me` resolves to the account `gh` is authenticated as, so this needs no lookup. Skip it only if `gh pr create` rejects the flag (for example, no write access to assign issues):
 
 ```bash
-gh pr create --title "the pr title" --base main \
+gh pr create --title "the pr title" --base main --assignee @me \
   --attach /absolute/path/from/this/session/screenshot.png \
   --body "$(cat <<'EOF'
 <the filled-in .github/pull_request_template.md, with each screenshot referenced as
