@@ -41,7 +41,7 @@ pytest-mock = "==3.17.0"
 pytest-xdist = "==3.8.0"
 filelock = "==4.3.3"
 ipython = "==9.19.1"
-locust = "==2.47.0"
+locust = "==2.48.0"
 
 [requires]
 python_version = "3.14"
