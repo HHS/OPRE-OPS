@@ -2,7 +2,7 @@
 name: create-pr
 description: Create a GitHub pull request with the project's PR template fully populated. Analyzes the branch diff, fills in "What changed", "Issue", "How to test", "A11y impact", "Definition of Done", and other sections. Use this skill whenever the user wants to create a PR, open a pull request, submit their branch for review, or says things like "make a PR", "open a PR", "submit this for review", or "I'm ready to create a pull request" — even if they don't use the exact phrase "pull request".
 argument-hint: "[base-branch]"
-allowed-tools: Read, Grep, Glob, Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
+allowed-tools: Read, Grep, Glob, Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
 ---
 
 # Create Pull Request
@@ -15,25 +15,47 @@ Before writing the PR body, collect information about what changed on this branc
 
 Base branch argument (blank if none was given): $ARGUMENTS
 
-If that is blank, the base branch is `main`; otherwise it is the value above. Write the base branch literally into each command below (shown as `main`); each Bash call is a fresh shell, so a shell variable set in one won't exist in the next.
+If that is blank, the base branch is `main`; otherwise it is the value above. Write it literally into each command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next.
+
+Diff and log against `origin/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `--base` later, when creating the PR, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the `origin/` prefix.
 
 ```bash
+# Make sure the remote-tracking ref is current before diffing against it (same <base> as below)
+git fetch origin main
+
 # All commits on this branch
-git log main..HEAD --oneline
+git log origin/main..HEAD --oneline
 
 # Files changed with stats (three dots: diff from where the branch forked, like the PR will show)
-git diff main...HEAD --stat
+git diff origin/main...HEAD --stat
 
 # Full diff for reading the actual changes
-git diff main...HEAD
+git diff origin/main...HEAD
+
+# Current branch name, and whether local commits are already pushed (look for ahead/behind)
+git status -sb
 
 # Recent merged PRs for style reference
 gh pr list --state merged --limit 5 --json title,body
 ```
 
+From `git status -sb`'s first line (after `## `, before any `...`), note the current branch name and write it literally into the next command — `gh pr list` only returns its first 30 results by default, so filter by `--head` rather than scanning the whole open list, which could miss an older duplicate once the repo has more than 30 open PRs:
+
+```bash
+gh pr list --head <branch-name> --state open --json number,url,headRefName,title
+```
+
 Then read `.github/pull_request_template.md` with the Read tool — it's the body skeleton.
 
 Read the full diff carefully. You need to understand every change to write an accurate PR description.
+
+Before writing anything, stop and tell the user — without creating a PR — if any of these hold:
+
+- `git log origin/main..HEAD --oneline` is empty: there's nothing to PR against the base branch.
+- The current branch (from `git status -sb`, after `## `) is the same as the base branch: a branch can't PR into itself.
+- The open-PR list already has an entry whose `headRefName` matches the current branch: show its URL and ask whether they want another PR anyway (e.g. against a different base) rather than silently opening a duplicate.
+
+Use the ahead/behind counts from `git status -sb` later, when confirming with the user whether the branch still needs pushing — don't guess.
 
 ## Filling In the Template
 
@@ -43,6 +65,7 @@ Build the body from the template you just read, not from memory — the template
 - Keep every checkbox line as written, checking (`[x]`) only the ones that apply. Don't delete unchecked options — reviewers read them as "considered, not applicable".
 - Drop the "**Web UI contributors:**" blockquote under "What changed"; it's guidance for people editing on github.com, not PR content.
 - If the template has a section this skill doesn't cover below, fill it from the diff anyway — never drop a section.
+- **Never write `#` directly followed by digits, anywhere in the body.** This isn't only about the issue link below — GitHub autolinks any bare `#NNN` to whatever issue or PR has that number, even mid-sentence inside a domain reference like "CONTRACT #525" or "CAN #523". Write domain IDs in words instead: "contract 525", "CAN 523", "agreement ID 14". Once the body is drafted, read back through it once looking only for this pattern before moving on.
 
 ### What changed
 
@@ -73,13 +96,18 @@ Extract the ticket number from the branch name (the project convention is `OPS-N
 [OPS-NNNN](https://github.com/HHS/OPRE-OPS/issues/NNNN)
 ```
 
-If the branch name doesn't contain a ticket number, ask the user.
+If the branch name doesn't contain a ticket number, check the commit subjects from `git log origin/main..HEAD --oneline` for one before asking the user — some commits reference the ticket even when the branch doesn't.
 
-Never write `Closes`, `Fixes` or `Resolves` before the issue. GitHub would close the issue on merge and skip the team's review and QA steps. Anywhere in the body, don't write a bare `#N` either: GitHub turns it into a link to whatever issue has that number. Use the full link, or write it out in words ("agreement ID 14").
+Never write `Closes`, `Fixes` or `Resolves` before the issue. GitHub would close the issue on merge and skip the team's review and QA steps. And as above, don't write it as a bare `#N` — use the full link.
 
 ### How to test
 
-Write concrete, actionable steps a reviewer can follow to verify the change works. Include specific commands (with paths) for running relevant tests. If the change affects the UI, include steps for manual verification too. Think about what a reviewer unfamiliar with this part of the codebase would need.
+Write steps for whoever will actually test the PR — often a UX designer, QA, or PM clicking through the app, not a developer reading code. Avoid dev jargon (component names, hook names, API routes, SQL); describe pages, buttons and labels the way the app shows them.
+
+- **Don't tell them to run the automated suite — but only when CI actually covers this PR.** `.github/workflows/ci.yml`'s `pull_request` trigger is scoped to PRs into `main`, which is the normal case: there, CI already runs unit, integration, and Cypress tests on every push, so steps like `bun run test` or `pipenv run pytest` just ask the tester to redo CI's job — write steps for what CI *can't* check instead: does this look and behave right to a person. If this PR's base isn't `main` (a stacked PR onto another feature branch), CI won't run those automatically — include the relevant automated-test commands in that case, since nothing else will.
+- **Assume they'll use the PR's preview environment**, not local Docker. A same-repo PR labelled `preview` gets a deploy at `pr-<N>.ops.opre.acf.gov` (see [preview-environments.md](../../../docs/developers/preview-environments.md)) — log in with FakeAuth and name whichever role the steps need (e.g. "Budget Team Member"). Only write local-Docker steps if the change isn't reachable on a preview — previews don't support HHS AMS login, `/storybook`, `/docs/*`, or document upload.
+- **Assume the already-seeded test data is enough — unless creating a record is the feature itself.** Previews, dev, and local Docker all load the same seed data (`import_test_data.sh`) — don't tell the tester to run a load script or create a new record just to reach a starting state the seed data already provides. If the diff or its tests point at a specific existing CAN, agreement, or project, name it; otherwise just say "any existing CAN" / "any existing agreement" rather than a path to create one. If the PR's own behavior under test *is* a creation flow (e.g. "Create new project"), the tester has to create one to exercise it — write those steps normally.
+- If the change is backend-only with no UI-visible effect (a migration, an ETL script, an internal refactor with no observable behavior change), it's fine to describe a technical check instead — but keep it as plain as the change allows, and still skip steps CI already covers.
 
 ### A11y impact
 
@@ -92,7 +120,7 @@ Check whether the diff touches any frontend files (anything under `frontend/src/
 For the `A11Y-SUPPRESSION` box, check whether the PR adds or changes a suppression comment:
 
 ```bash
-git diff main...HEAD -G 'A11Y-SUPPRESSION' --name-only -- frontend/cypress
+git diff origin/main...HEAD -G 'A11Y-SUPPRESSION' --name-only -- frontend/cypress
 ```
 
 If that lists no files, leave the box unchecked. If it lists files, run the same validator CI runs, rather than checking the fields by eye:
@@ -147,10 +175,14 @@ Before creating the PR:
 
 If there's no user to confirm with (e.g. running as a subagent or headless), don't push or create the PR. Return the title, body and attachment paths for the caller to review instead.
 
-Use a HEREDOC for the body to preserve formatting, with one `--attach` per screenshot (none when there are no screenshots). The body is the filled-in template from above; if you're including the optional decisions section, it goes between `What changed` and `Issue`:
+Use a HEREDOC for the body to preserve formatting, with one `--attach` per screenshot (none when there are no screenshots). The body is the filled-in template from above; if you're including the optional decisions section, it goes between `What changed` and `Issue`.
+
+Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main` — the plain branch name GitHub expects, not the `origin/` form used above for diffing). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
+
+Also pass `--assignee @me` so the PR is assigned to whoever is running this skill — `@me` resolves to the account `gh` is authenticated as, so this needs no lookup. Skip it only if `gh pr create` rejects the flag (for example, no write access to assign issues):
 
 ```bash
-gh pr create --title "the pr title" \
+gh pr create --title "the pr title" --base main --assignee @me \
   --attach /absolute/path/from/this/session/screenshot.png \
   --body "$(cat <<'EOF'
 <the filled-in .github/pull_request_template.md, with each screenshot referenced as
