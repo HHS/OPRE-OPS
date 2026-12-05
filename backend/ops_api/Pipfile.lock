@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "4ff1d40e6c2bf8f8b25c365a7848b63c188e652134d041e531b1c88afc0c20fc"
+            "sha256": "97e5fd51c312559d43977ee0fbbe469f225320a65c4fdc900d2a3e0185268eb7"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -2596,12 +2596,12 @@
         },
         "locust": {
             "hashes": [
-                "sha256:70ffe28cdb7a3224a4efb60b31d585c26343d5679fec8d5b18017ffb6893b423",
-                "sha256:a773af200bb93b1bed0b99c48c18f11343ed159803a8af3ee3ad0696b05b7d09"
+                "sha256:04e97a9c691834c5203c12e9f3c6e91a1b64cd073809b7f238eace3bdd317ce2",
+                "sha256:b845b08e87d98100e3f7603836848b92c117938560297c1f46874ec6207d91e6"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==2.47.0"
+            "version": "==2.48.0"
         },
         "mako": {
             "hashes": [
@@ -3706,11 +3706,11 @@
         },
         "virtualenv": {
             "hashes": [
-                "sha256:6c6e7aaf88064767c75c32a9df92eaa425cee5db4cc21caf031a78d89375d57f",
-                "sha256:816503d7826a2269abc03f7f0dd48ffd3b63db1958a7a3cbeea5a70dd7fe0ff1"
+                "sha256:7a8d8b57159e6db1079a22a0e18fde320ff542a007dabe14737eb9e3d3d232fc",
+                "sha256:99bff8fa0105f9a18ce53d2e5e64c9c5a9014c085df3789634f794e347677623"
             ],
-            "markers": "python_version >= '3.9'",
-            "version": "==21.15.14"
+            "markers": "python_version >= '3.10'",
+            "version": "==21.16.0"
         },
         "wcwidth": {
             "hashes": [
