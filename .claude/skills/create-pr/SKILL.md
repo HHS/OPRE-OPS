@@ -20,7 +20,7 @@ If that is blank, the base branch is `main`; otherwise it is the value above. Wr
 Diff and log against `origin/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `--base` later, when creating the PR, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the `origin/` prefix.
 
 ```bash
-# Make sure the remote-tracking ref is current before diffing against it
+# Make sure the remote-tracking ref is current before diffing against it (same <base> as below)
 git fetch origin main
 
 # All commits on this branch
