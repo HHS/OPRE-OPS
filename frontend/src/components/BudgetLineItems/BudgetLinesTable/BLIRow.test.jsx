@@ -586,6 +586,50 @@ describe("BLIRow", () => {
             expect(expanded.queryByText("De-obligated Amount")).not.toBeInTheDocument();
         });
 
+        // Regression: a staged amount of exactly 0 means the user is undoing a pending
+        // de-obligation (OPS-6488 $0 undo), not requesting a new one at $0.
+        it("hides the icon and expanded details for a staged $0 de-obligation amount", async () => {
+            renderComponent([], true, {
+                status: "OBLIGATED",
+                amount: 500_000,
+                fees: 0,
+                requested_de_obligation_amount: 0,
+                net_amount: 500_000
+            });
+
+            expect(screen.queryByTestId("pending-de-obligation-icon")).not.toBeInTheDocument();
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            const expanded = within(screen.getByTestId("expanded-data"));
+            expect(expanded.queryByText("Modification #")).not.toBeInTheDocument();
+            expect(expanded.queryByText("De-obligated Amount")).not.toBeInTheDocument();
+        });
+
+        // Regression: undoing a *second* pending de-obligation (staged back to $0) on a line
+        // that already has approved history must fall back to that history, not disappear.
+        it("shows the approved history, not the pending row, when a second request is undone to $0", async () => {
+            renderComponent([], true, {
+                status: "OBLIGATED",
+                amount: 350_000,
+                fees: 0,
+                requested_de_obligation_amount: 0,
+                net_amount: 350_000,
+                original_obligated_amount: 500_000,
+                total_de_obligated_to_date: 150_000
+            });
+
+            expect(screen.queryByTestId("pending-de-obligation-icon")).not.toBeInTheDocument();
+
+            await userEvent.setup().click(screen.getByTestId("expand-row"));
+
+            const expanded = screen.getByTestId("expanded-data");
+            expect(expanded).toHaveTextContent(/Original Obligated Amount\s*\$500,000\.00/);
+            expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$150,000\.00/);
+            expect(expanded).toHaveTextContent(/Modification #\s*TBD/);
+            expect(expanded).toHaveTextContent(/Modification Date\s*TBD/);
+        });
+
         // OPS-6489: the line's details stay viewable after approval, once there's no longer a
         // pending request to show the first ("DeObligationExpandedData") way. Same fields as the
         // pending row (Figma); Modification # and Date stay TBD until a formal mod exists.

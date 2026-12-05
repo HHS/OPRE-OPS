@@ -81,6 +81,7 @@ const CurrencyInput = ({
             {messages.length > 0 && (
                 <span
                     className="usa-error-message"
+                    id={`${name}-error`}
                     role="alert"
                 >
                     {messages[0]}
@@ -99,7 +100,10 @@ const CurrencyInput = ({
                 prefix="$"
                 placeholder={placeholder}
                 data-cy={dataCy}
-                aria-describedby={hint ? `${name}-hint` : undefined}
+                aria-describedby={
+                    [hint && `${name}-hint`, messages.length > 0 && `${name}-error`].filter(Boolean).join(" ") ||
+                    undefined
+                }
                 onValueChange={(rawValue, _name, values) => {
                     const f = values?.float;
                     const floatValue = typeof f === "number" ? f : NaN;

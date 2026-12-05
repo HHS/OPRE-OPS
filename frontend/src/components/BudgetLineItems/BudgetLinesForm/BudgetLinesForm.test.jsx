@@ -6,6 +6,7 @@ import "@testing-library/jest-dom";
 import BudgetLinesForm from "./BudgetLinesForm";
 import suite from "./suite";
 import datePickerSuite from "./datePickerSuite";
+import deObligationSuite from "./deObligationSuite";
 import { USER_ROLES } from "../../Users/User.constants";
 
 const POP_ERROR = "Date must fall within the agreement’s Period of Performance.";
@@ -96,13 +97,17 @@ vi.mock("../../GrantNumbers/AllGrantNumberSelect", () => ({
 }));
 
 vi.mock("../../UI/Form/CurrencyInput", () => ({
-    default: ({ messages, className, label, hint }) => (
+    default: ({ messages, className, label, hint, name, onChange }) => (
         <div
             data-testid="currency-input"
             data-messages={JSON.stringify(messages)}
             className={className}
         >
             Currency Input {label} {hint}
+            <input
+                aria-label={label}
+                onChange={(e) => onChange?.(name, e.target.value)}
+            />
         </div>
     )
 }));
@@ -192,6 +197,10 @@ describe("BudgetLinesForm Validation Integration", () => {
 
     // OPS-6488: an Obligated line can only be edited to de-obligate, so the amount is the only field.
     describe("De-obligation mode", () => {
+        beforeEach(() => {
+            deObligationSuite.reset();
+        });
+
         const renderDeObligating = (props = {}) =>
             render(
                 <Provider store={createMockStore([{ id: 3, name: USER_ROLES.VIEWER_EDITOR }], false)}>
@@ -213,7 +222,7 @@ describe("BudgetLinesForm Validation Integration", () => {
             expect(screen.getByTestId("can-combobox")).toHaveAttribute("data-disabled", "true");
             expect(screen.getByTestId("text-area")).toHaveAttribute("data-disabled", "false");
             expect(screen.getByTestId("currency-input")).toHaveTextContent("De-obligated Amount");
-            expect(screen.getByTestId("currency-input")).toHaveTextContent("Above $0 up to $500,000.00");
+            expect(screen.getByTestId("currency-input")).toHaveTextContent("$0 up to $500,000.00");
         });
 
         it("keeps Update Budget Line disabled until an amount is entered", () => {
@@ -231,6 +240,41 @@ describe("BudgetLinesForm Validation Integration", () => {
                 </Provider>
             );
             expect(screen.getByRole("button", { name: "Update Budget Line" })).toBeEnabled();
+        });
+
+        it("enables Update Budget Line when the entered amount is 0 (undoing a de-obligation)", () => {
+            renderDeObligating({ enteredAmount: 0 });
+
+            // Drive the real onChange path so deObligationSuite actually validates "0",
+            // instead of asserting only the enteredAmount prop (which this gate never blocked).
+            fireEvent.change(screen.getByLabelText("De-obligated Amount"), { target: { value: "0" } });
+
+            expect(deObligationSuite.get().hasErrors()).toBe(false);
+            expect(screen.getByRole("button", { name: "Update Budget Line" })).toBeEnabled();
+        });
+
+        it("keeps Update Budget Line disabled when the entered amount exceeds the max", () => {
+            const { rerender } = renderDeObligating({ enteredAmount: 600000 });
+
+            // Drive the real onChange path so deObligationSuite actually rejects the
+            // out-of-range amount, proving the wiring still surfaces a real validation error.
+            fireEvent.change(screen.getByLabelText("De-obligated Amount"), { target: { value: "600000" } });
+            expect(deObligationSuite.get().hasErrors()).toBe(true);
+
+            // Force a re-render (the mock, unlike the real CurrencyInput, doesn't call
+            // setEnteredAmount to trigger one) so the component re-reads the suite's new result.
+            rerender(
+                <Provider store={createMockStore([{ id: 3, name: USER_ROLES.VIEWER_EDITOR }], false)}>
+                    <BudgetLinesForm
+                        {...defaultProps}
+                        isDeObligating={true}
+                        deObligationMaxAmount={500000}
+                        enteredAmount={600000}
+                    />
+                </Provider>
+            );
+
+            expect(screen.getByRole("button", { name: "Update Budget Line" })).toBeDisabled();
         });
     });
 
