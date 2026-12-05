@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "4ff1d40e6c2bf8f8b25c365a7848b63c188e652134d041e531b1c88afc0c20fc"
+            "sha256": "e7f76bc872c81d86f91cffd04eac2fe2bf71a96b8ca3ae5e545273ca6b391c2c"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -1263,12 +1263,12 @@
         },
         "sqlalchemy-continuum": {
             "hashes": [
-                "sha256:1d03bf2f0d82bd96f2811ee0282acc66620e69b26ce2988ce4b08d68164b6d37",
-                "sha256:8ab272654bc17874f8e69d8170ef98294a4140e339eec67be27b069eb3afae49"
+                "sha256:0db1f78ba4c8ebdcbdfed491fee0c3953e3c4061ff8f9828915d503a0d22f039",
+                "sha256:f725be86ea008965232377275ed1790b09e9aad7ae272f58620d2cba2db2b85b"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==1.9.0"
+            "version": "==2.0.0"
         },
         "typeguard": {
             "hashes": [
@@ -3706,11 +3706,11 @@
         },
         "virtualenv": {
             "hashes": [
-                "sha256:6c6e7aaf88064767c75c32a9df92eaa425cee5db4cc21caf031a78d89375d57f",
-                "sha256:816503d7826a2269abc03f7f0dd48ffd3b63db1958a7a3cbeea5a70dd7fe0ff1"
+                "sha256:7a8d8b57159e6db1079a22a0e18fde320ff542a007dabe14737eb9e3d3d232fc",
+                "sha256:99bff8fa0105f9a18ce53d2e5e64c9c5a9014c085df3789634f794e347677623"
             ],
-            "markers": "python_version >= '3.9'",
-            "version": "==21.15.14"
+            "markers": "python_version >= '3.10'",
+            "version": "==21.16.0"
         },
         "wcwidth": {
             "hashes": [
