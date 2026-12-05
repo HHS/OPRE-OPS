@@ -2,12 +2,19 @@ import React from "react";
 import { useLocation } from "react-router-dom";
 import { useEditAgreement } from "../../components/Agreements/AgreementEditor/AgreementEditorContext.hooks";
 import StepCreateBudgetLinesAndSCs from "../../components/BudgetLineItems/CreateBLIsAndSCs";
-import { getAgreementDisplayName } from "../../helpers/agreement.helpers";
+import { EXIT_CREATING_AGREEMENT_HEADING, getAgreementDisplayName } from "../../helpers/agreement.helpers";
 import { escapeHtml } from "../../helpers/utils";
 import useAlert from "../../hooks/use-alert.hooks";
 import CreateAgreementFlow from "./CreateAgreementFlow";
 import StepCreateAgreement from "./StepCreateAgreement";
 import StepSelectProject from "./StepSelectProject";
+
+// A stable reference for the setAgreementId default. An inline `() => {}` default parameter is
+// re-created on every render whenever the prop isn't passed (e.g. the edit-agreement route never
+// passes it) — that unstable reference re-triggers the effect that calls it on every render
+// (OPS-1081 found this exact pattern causing an infinite render loop elsewhere, via
+// CreateBLIsAndSCs.jsx's setIsEditMode default).
+const NOOP = () => {};
 
 /**
  * Renders the Create Agreement flow, which consists of several steps.
@@ -18,7 +25,7 @@ import StepSelectProject from "./StepSelectProject";
  *
  * @returns {React.ReactElement} - The rendered component.
  */
-export const CreateEditAgreement = ({ budgetLines, setAgreementId = () => {} }) => {
+export const CreateEditAgreement = ({ budgetLines, setAgreementId = NOOP }) => {
     const WIZARD_MODES = {
         CREATE: "create",
         EDIT: "edit",
@@ -77,6 +84,11 @@ export const CreateEditAgreement = ({ budgetLines, setAgreementId = () => {} }) 
             cancelMsg = cancelMessages.isCreatedMode;
             break;
     }
+
+    // OPS-1081: shown instead of cancelMsg when browser Back (rather than the Cancel button)
+    // triggers the confirmation — create mode only, consumed by StepSelectProject and
+    // StepCreateAgreement/AgreementEditForm.
+    const exitMsg = EXIT_CREATING_AGREEMENT_HEADING;
     const handleFinish = (formData) => {
         console.log("Finished!", formData);
     };
@@ -88,12 +100,14 @@ export const CreateEditAgreement = ({ budgetLines, setAgreementId = () => {} }) 
                 isReviewMode={isReviewMode}
                 selectedAgreementId={selectedAgreement?.id}
                 cancelHeading={cancelMsg}
+                exitHeading={exitMsg}
             />
             <StepCreateAgreement
                 isEditMode={isEditMode}
                 isReviewMode={isReviewMode}
                 selectedAgreementId={selectedAgreement?.id}
                 cancelHeading={cancelMsg}
+                exitHeading={exitMsg}
             />
             <StepCreateBudgetLinesAndSCs
                 selectedResearchProject={selectedResearchProject}

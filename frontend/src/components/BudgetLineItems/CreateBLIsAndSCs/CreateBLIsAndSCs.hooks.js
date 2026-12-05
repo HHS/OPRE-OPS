@@ -18,7 +18,11 @@ import {
     useUpdateGrantNumberMutation,
     useUpdateServicesComponentMutation
 } from "../../../api/opsAPI";
-import { cleanBudgetLineItemForApi, isNotDevelopedYet } from "../../../helpers/agreement.helpers";
+import {
+    cleanBudgetLineItemForApi,
+    CONTINUE_EDITING_BUTTON_TEXT,
+    isNotDevelopedYet
+} from "../../../helpers/agreement.helpers";
 import {
     BLI_STATUS,
     BLILabel,
@@ -145,6 +149,11 @@ const useCreateBLIsAndSCs = (
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
+    // Separate from modalProps/setModalProps (used by Delete/Cancel/De-obligate/financial-
+    // approval confirmations above): useBlocker's "blocked" state is independent of showModal,
+    // so the save-before-leaving modal below could otherwise be clobbered by -- or clobber --
+    // one of those confirmations if both wrote to the same state (OPS-1081).
+    const [saveModalProps, setSaveModalProps] = React.useState({});
     const [servicesComponentNumber, setServicesComponentNumber] = React.useState(null);
     // Grant analog of servicesComponentNumber. Kept as a separate state pair so the two
     // linkage paths never cross-contaminate when the form switches type. See plan §9.
@@ -171,7 +180,7 @@ const useCreateBLIsAndSCs = (
     const [deleteBudgetLineItem] = useDeleteBudgetLineItemMutation();
     const [submitDeObligation] = useSubmitDeObligationMutation();
     const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
-    const [blockerDisabledForCreateAgreement, setBlockerDisabledForCreateAgreement] = React.useState(false);
+    const [blockerDisabledForReviewScreen, setBlockerDisabledForReviewScreen] = React.useState(false);
     const [deleteServicesComponent] = useDeleteServicesComponentMutation();
     const [addServicesComponent] = useAddServicesComponentMutation();
     const [updateServicesComponent] = useUpdateServicesComponentMutation();
@@ -287,23 +296,48 @@ const useCreateBLIsAndSCs = (
         [servicesComponents]
     );
 
-    // Disable this blocker once the wizard advances past step 0. The review-screen
-    // caller (EditAgreementAndBudgetLines) never passes currentStep, so it stays 0 and
-    // this blocker remains disabled there — the review screen owns its own blocker via
-    // useNavigationBlocker. Do NOT pass currentStep from the review screen: that would
-    // activate a second live blocker and both would fire on the same navigation.
+    // OPS-1081: step 3 of the actual new-agreement creation wizard (workflow="agreement",
+    // neither edit nor review mode). In-page validation never lets a user reach step 3 without
+    // a title, so there's nothing to "exit" without saving — any attempt to leave should always
+    // offer to save, never the Exit treatment.
+    const isCreateMode = workflow === "agreement" && !isEditMode && !isReviewMode;
+
+    // Disable this blocker only for the review-screen caller (EditAgreementAndBudgetLines),
+    // which never passes currentStep — it stays undefined there, and that page owns its own
+    // blocker via useNavigationBlocker. Do NOT pass currentStep from the review screen: that
+    // would activate a second live blocker and both would fire on the same navigation. Every
+    // other caller (the standalone "SCs & Budget Lines" tab, which passes currentStep={0}, and
+    // the real multi-step creation wizard, which gets a real step number from
+    // CreateAgreementFlow) keeps this blocker active.
     React.useEffect(() => {
-        if (currentStep != 0) {
-            setBlockerDisabledForCreateAgreement(true);
+        if (currentStep === undefined) {
+            setBlockerDisabledForReviewScreen(true);
         }
     }, [currentStep]);
 
-    const blocker = useBlocker(
+    // Memoized so react-router doesn't see a new predicate function (and re-register the
+    // blocker) on every render — an inline arrow function here is a new reference every render.
+    const shouldBlockNavigation = React.useCallback(
         ({ currentLocation, nextLocation }) =>
-            !blockerDisabledForCreateAgreement &&
-            hasUnsavedChanges &&
-            currentLocation.pathname !== nextLocation.pathname
+            !blockerDisabledForReviewScreen &&
+            (hasUnsavedChanges || isCreateMode) &&
+            currentLocation.pathname !== nextLocation.pathname,
+        [blockerDisabledForReviewScreen, hasUnsavedChanges, isCreateMode]
     );
+    const blocker = useBlocker(shouldBlockNavigation);
+
+    // OPS-1081: the save-before-leaving modal (SaveChangesAndExitModal) and an in-step
+    // confirmation (ConfirmationModal, driven by showModal/setModalProps -- Delete/Cancel/
+    // De-obligate/financial-approval) are otherwise fully independent, so both could mount at
+    // once (e.g. open Delete on a budget line, then press the browser Back button before
+    // resolving it). They share hardcoded DOM ids, which breaks aria-labelledby/aria-describedby
+    // resolution, and each registers its own Tab-trap. Closing the in-step confirmation here lets
+    // the save-before-leaving modal take over cleanly instead of layering on top of it.
+    React.useEffect(() => {
+        if (blocker.state === "blocked" && showModal) {
+            setShowModal(false);
+        }
+    }, [blocker.state, showModal]);
 
     // Attach each BLI's current services-component PoP window (sc_period_start/sc_period_end)
     // for the "Obligate By must fall within PoP" validation (row error + tooltip in BLIRow, and
@@ -563,7 +597,7 @@ const useCreateBLIsAndSCs = (
                     heading:
                         "Budget changes require approval from your Division Director. Do you want to send it to approval?",
                     actionButtonText: "Send to Approval",
-                    secondaryButtonText: "Continue Editing",
+                    secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
                     handleConfirm: async () => {
                         try {
                             await sendExistingBLIsToApproval(
@@ -848,7 +882,7 @@ const useCreateBLIsAndSCs = (
         setModalProps({
             heading,
             actionButtonText,
-            secondaryButtonText: "Continue Editing",
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: () => {
                 if (isCreatingNewAgreement) {
                     // The agreement is only persisted once the user clicks "Create Agreement" on
@@ -1123,13 +1157,14 @@ const useCreateBLIsAndSCs = (
     useCreateBLIsAndSCsSaveBlocker({
         blocker,
         handleSave,
+        isCreateMode,
         requiresFinancialApproval,
         requiresContractModification,
         navigate,
         setIsEditMode,
         setHasUnsavedChanges,
         setShowSaveChangesModal,
-        setModalProps
+        setSaveModalProps
     });
 
     return {
@@ -1166,6 +1201,7 @@ const useCreateBLIsAndSCs = (
         isDeObligating,
         isEditing,
         modalProps,
+        saveModalProps,
         needByDate,
         pageErrors: budgetLinePageErrors,
         res,

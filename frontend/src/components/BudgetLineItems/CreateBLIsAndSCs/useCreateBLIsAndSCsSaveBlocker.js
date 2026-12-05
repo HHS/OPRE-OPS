@@ -1,5 +1,16 @@
 import React from "react";
 import { proceedIfBlocked } from "../../../hooks/proceedIfBlocked";
+import {
+    CONTINUE_EDITING_BUTTON_TEXT,
+    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+    LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+    SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+    SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+    SAVE_DRAFT_BUTTON_TEXT,
+    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
+} from "../../../helpers/agreement.helpers";
+import useAlert from "../../../hooks/use-alert.hooks";
+import { extractBackendErrorMessage } from "../../../helpers/utils";
 
 /**
  * Prompt to save (or discard) unsaved changes when the user navigates away mid-edit, via
@@ -8,25 +19,45 @@ import { proceedIfBlocked } from "../../../hooks/proceedIfBlocked";
  * @param {Object} args
  * @param {import("react-router-dom").Blocker} args.blocker
  * @param {Function} args.handleSave
+ * @param {boolean} [args.isCreateMode] - True on step 3 of the new-agreement creation wizard
+ *   (OPS-1081): overrides the default Save-changes copy with wording specific to saving a draft
+ *   of a brand-new, never-yet-saved agreement, and adds a "Continue Editing" tertiary button.
+ *   Never true alongside requiresFinancialApproval/requiresContractModification -- neither applies
+ *   before an agreement has ever been saved -- so this never collides with those variants below.
  * @param {boolean} args.requiresFinancialApproval - Whether unsaved changes require Division Director approval.
  * @param {boolean} args.requiresContractModification - Whether unsaved changes on an Awarded agreement require a contract modification (OPS-3072).
  * @param {Function} args.navigate
  * @param {Function} args.setIsEditMode
  * @param {Function} args.setHasUnsavedChanges
  * @param {Function} args.setShowSaveChangesModal
- * @param {Function} args.setModalProps
+ * @param {Function} args.setSaveModalProps - Modal-props setter dedicated to this blocker's
+ *   own modal. Must be a different state slice than any `ConfirmationModal` trigger on the
+ *   same page (e.g. Delete/Cancel) uses — otherwise this effect's writes race those triggers'
+ *   `modalProps` and the two dialogs render simultaneously over shared DOM ids (OPS-1081).
  */
 const useCreateBLIsAndSCsSaveBlocker = ({
     blocker,
     handleSave,
+    isCreateMode = false,
     requiresFinancialApproval,
     requiresContractModification,
     navigate,
     setIsEditMode,
     setHasUnsavedChanges,
     setShowSaveChangesModal,
-    setModalProps
+    setSaveModalProps
 }) => {
+    const { setAlert } = useAlert();
+    // useAlert() returns a brand-new setAlert closure on every render (it's not memoized) --
+    // depending on it directly in the blocked-navigation effect below would re-run that effect,
+    // and therefore setSaveModalProps (which always creates a new object), on every render while
+    // blocked. That's the exact infinite-update-loop class this file already guards against for
+    // blocker.location (OPS-1081); a ref sidesteps it the same way handleSaveRef does below.
+    const setAlertRef = React.useRef(setAlert);
+    React.useEffect(() => {
+        setAlertRef.current = setAlert;
+    }, [setAlert]);
+
     const handleSaveRef = React.useRef(handleSave);
 
     React.useEffect(() => {
@@ -48,38 +79,55 @@ const useCreateBLIsAndSCsSaveBlocker = ({
             // An Awarded agreement's changes (e.g. deleting a Planned BL) apply directly and are
             // tracked for the next contract modification, with no Division Director approval of
             // any kind — informational copy, not an approval prompt.
-            const modalContent = requiresContractModification
+            const variantContent = isCreateMode
                 ? {
-                      heading: "Save changes before leaving?",
-                      description:
-                          "You have unsaved changes on an awarded agreement. If you save, they will require a contract modification and will be tracked on the Award & Modifications Tab. If you leave without saving, these changes will be lost.",
-                      actionButtonText: "Save Changes",
-                      secondaryButtonText: "Leave without saving"
+                      heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+                      description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+                      actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
+                      tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
                   }
-                : requiresFinancialApproval
+                : requiresContractModification
                   ? {
-                        heading: "Save changes before leaving?",
                         description:
-                            "You have unsaved changes and some will require approval from your Division Director if you save. If you leave without saving, these changes will be lost.",
-                        actionButtonText: "Save & Send to Approval",
-                        secondaryButtonText: "Leave without saving"
+                            "You have unsaved changes on an awarded agreement. If you save, they will require a contract modification and will be tracked on the Award & Modifications Tab. If you leave without saving, these changes will be lost.",
+                        actionButtonText: "Save Changes"
                     }
-                  : {
-                        heading: "Save changes before leaving?",
-                        description:
-                            "You have unsaved changes. If you leave without saving, these changes will be lost.",
-                        actionButtonText: "Save Changes",
-                        secondaryButtonText: "Leave without saving"
-                    };
+                  : requiresFinancialApproval
+                    ? {
+                          description:
+                              "You have unsaved changes and some will require approval from your Division Director if you save. If you leave without saving, these changes will be lost.",
+                          actionButtonText: "Save & Send to Approval"
+                      }
+                    : {
+                          description: UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE,
+                          actionButtonText: "Save Changes"
+                      };
             setShowSaveChangesModal(true);
-            setModalProps({
-                ...modalContent,
+            setSaveModalProps({
+                heading: SAVE_CHANGES_BEFORE_LEAVING_HEADING,
+                secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+                ...variantContent,
                 handleConfirm: async () => {
-                    await handleSaveRef.current(true);
-                    setShowSaveChangesModal(false);
-                    blocker.reset();
-                    if (destination) {
-                        navigate(destination);
+                    try {
+                        // suppressErrorAlert: a failed save must not navigate away with the
+                        // draft lost (OPS-1081) — handleSave's own catch block would otherwise
+                        // swallow the error and still let this proceed. Rethrowing here lets
+                        // this handler show its own alert and keep the user on the page.
+                        await handleSaveRef.current(true, true);
+                        setShowSaveChangesModal(false);
+                        blockerRef.current.reset();
+                        if (destination) {
+                            navigate(destination);
+                        }
+                    } catch (error) {
+                        console.error("Error saving before leaving:", error);
+                        const backendMessage = extractBackendErrorMessage(error);
+                        setAlertRef.current({
+                            type: "error",
+                            heading: "Error",
+                            message: backendMessage ?? "An error occurred while saving. Please try again."
+                        });
+                        blockerRef.current.reset();
                     }
                 },
                 handleSecondary: async () => {
@@ -89,19 +137,29 @@ const useCreateBLIsAndSCsSaveBlocker = ({
                     await proceedIfBlocked(blockerRef.current);
                 },
                 closeModal: () => {
-                    blocker.reset();
+                    blockerRef.current.reset();
                 }
             });
         }
+        // Depend on primitives derived from blocker (state, location's pathname), not blocker
+        // itself or blocker.location: useBlocker returns a new object on every render regardless
+        // of whether anything actually changed, and blocker.location is a new object too — object
+        // dependencies compare by reference, so either one re-runs this effect (and therefore
+        // setShowSaveChangesModal/setSaveModalProps, which always create new values) on every
+        // render while blocked, which is an infinite update loop (OPS-1081). This stayed latent
+        // before because this blocker was previously disabled during the actual creation wizard,
+        // so blocker.state never reached "blocked" there to expose it.
     }, [
-        blocker,
+        blocker.state,
+        blocker.location?.pathname,
+        isCreateMode,
         requiresFinancialApproval,
         requiresContractModification,
         navigate,
         setIsEditMode,
         setHasUnsavedChanges,
         setShowSaveChangesModal,
-        setModalProps
+        setSaveModalProps
     ]);
 };
 

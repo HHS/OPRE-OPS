@@ -15,9 +15,16 @@ import {
 import {
     buildProcurementShopChangeAlert,
     cleanAgreementForApi,
+    CONTINUE_EDITING_BUTTON_TEXT,
     CONTRACT_MODIFICATION_NOTICE_HEADING,
+    createNewAgreementDraft,
+    EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
+    EXIT_CREATING_AGREEMENT_HEADING,
+    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
     formatTeamMember,
-    isCorChangeTrackedAsContractModification
+    isCorChangeTrackedAsContractModification,
+    SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+    SAVE_DRAFT_BUTTON_TEXT
 } from "../../../helpers/agreement.helpers.js";
 import { scrollToCenter } from "../../../helpers/scrollToCenter.helper";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
@@ -68,12 +75,17 @@ const useAgreementEditForm = (
     isEditMode,
     setIsEditMode,
     selectedAgreementId,
-    cancelHeading
+    cancelHeading,
+    exitHeading
 ) => {
     const location = useLocation();
     const isCreatingAgreement = location.pathname === "/agreements/create";
     const isEditingAgreement = location.pathname.startsWith("/agreements/edit");
     const isWizardMode = isCreatingAgreement || isEditingAgreement;
+    // OPS-1081: the "are you sure you want to exit" treatment only applies to the actual
+    // new-agreement creation wizard (not /agreements/edit, and not edit/review mode reached via
+    // ?mode= on /agreements/create).
+    const isCreateMode = isCreatingAgreement && !isEditMode && !isReviewMode;
     const isSuperUser = useSelector((state) => state.auth?.activeUser?.is_superuser) ?? false;
 
     // SETTERS
@@ -575,23 +587,111 @@ const useAgreementEditForm = (
         ]
     );
 
+    // OPS-1081: saveAgreement only PATCHes an existing agreement (it returns false, doing
+    // nothing, when agreement.id isn't set yet) — so for a brand-new agreement that was never
+    // explicitly Save-Drafted, this used to silently do nothing at all when confirmed from the
+    // "Save changes before leaving?" prompt. Mirrors handleDraft's own new-agreement fallback.
     const blockerSaveChanges = React.useCallback(async () => {
-        await saveAgreement(null);
-    }, [saveAgreement]);
+        const result = await saveAgreement(null);
+        if (result === false && !agreement.id) {
+            setAlert(await createNewAgreementDraft(agreement, addAgreement));
+        }
+    }, [saveAgreement, agreement, addAgreement, setAlert]);
 
     const blockerOnExit = React.useCallback(() => {
         setHasAgreementChanged(false);
         if (isEditMode && setIsEditMode) setIsEditMode(false);
     }, [setHasAgreementChanged, isEditMode, setIsEditMode]);
 
-    // In review mode (EditAgreementAndBudgetLines) the page registers its own blocker
-    // covering both agreement and BLI changes. Disable the form-level blocker there so
-    // only one blocker is live at a time — React Router supports only one per router.
+    // Shared by the Cancel button's modal and the browser-Back exit modal below — only the
+    // heading/button copy of the modal that triggers it differs.
+    const cancelAgreementCreation = () => {
+        setIsCancelling(true);
+        setHasAgreementChanged(false);
+
+        if (selectedAgreementId && !isEditMode && !isReviewMode) {
+            deleteAgreement(selectedAgreementId)
+                .unwrap()
+                .then(() => {
+                    setAlert({
+                        type: "success",
+                        heading: "Agreement Edits Cancelled",
+                        message: "Your agreement edits have been cancelled.",
+                        redirectUrl: "/agreements"
+                    });
+                })
+                .catch(() => {
+                    setAlert({
+                        type: "error",
+                        heading: "Error",
+                        message: "An error occurred while deleting the agreement.",
+                        redirectUrl: "/error"
+                    });
+                });
+        } else if (isWizardMode) {
+            setAlert({
+                type: "success",
+                heading: "Create New Agreement Cancelled",
+                message: "Your agreement has been cancelled.",
+                redirectUrl: "/agreements"
+            });
+        } else if (isEditMode) {
+            setIsEditMode(false);
+            navigate(`/agreements/${agreement.id}`);
+            return;
+        }
+        scrollToTop();
+    };
+
+    // OPS-1081: browser Back on step 2 is a different user intent than clicking Cancel. The
+    // page's own in-page Back button (goBack, passed down from CreateAgreementFlow) never
+    // reaches this guard at all — it's a plain local state change between wizard steps, not a
+    // react-router navigation, so useBlocker's predicate never runs for it. Only an actual
+    // browser Back/Forward press or a real navigation away from this page triggers this. When no
+    // title has been entered, there's nothing meaningful to offer to save, so it shows the same
+    // "are you sure you want to exit" treatment as step 1 instead of the Save-changes modal. In
+    // create mode this must fire on every attempt to leave the page — not just once
+    // hasAgreementChanged flips true — because arriving at step 2 with nothing yet typed (the
+    // exact case the Exit wording is for) would otherwise never block at all: hasAgreementChanged
+    // only tracks edits made on step 2 itself, not the fact that a project was already selected
+    // on step 1. In review mode (EditAgreementAndBudgetLines) the page registers its own blocker
+    // covering both agreement and BLI changes. Disable the form-level blocker there so only one
+    // blocker is live at a time — React Router supports only one per router.
     const { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling } = useNavigationBlocker({
-        hasChanged: !isReviewMode && hasAgreementChanged,
+        hasChanged: isCreateMode || (!isReviewMode && hasAgreementChanged),
         saveChanges: blockerSaveChanges,
         onExit: blockerOnExit,
-        requiresCorModification
+        // OPS-1081: blockerSaveChanges can now actually hit the network (createNewAgreementDraft,
+        // for a brand-new agreement), so a rejection needs to be surfaced — without this, the
+        // hook's own catch block only logs to the console and silently resets the blocker,
+        // leaving the user on the page with no sign anything went wrong. No redirectUrl: stay put
+        // so the user can fix whatever caused the failure (e.g. a duplicate title) and retry,
+        // matching StepSelectProject.jsx's handleSaveBeforeLeaving for the same helper.
+        onSaveError: () => {
+            setAlert({
+                type: "error",
+                heading: "Error",
+                message: "An error occurred while saving the agreement."
+            });
+        },
+        requiresCorModification,
+        exitConfig: {
+            enabled: isCreateMode && !agreementTitle,
+            heading: exitHeading ?? EXIT_CREATING_AGREEMENT_HEADING,
+            actionButtonText: EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
+            onConfirm: cancelAgreementCreation
+        },
+        // OPS-1081: once a title is entered, browser-back offers to save a draft of the brand-new
+        // agreement rather than framing it as "changes" -- isCreateMode is never true alongside
+        // requiresApproval/requiresCorModification (neither applies to a not-yet-saved agreement),
+        // so this never collides with those variants in useNavigationBlocker's default branch.
+        saveConfig: {
+            enabled: isCreateMode,
+            heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+            description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+            actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
+            tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
+        }
     });
 
     const wasEditModeRef = React.useRef(isEditMode);
@@ -656,7 +756,7 @@ const useAgreementEditForm = (
         setShowModal(true);
         setModalProps({
             ...confirmation,
-            secondaryButtonText: "Continue Editing",
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: saveAndContinue
         });
     };
@@ -680,22 +780,8 @@ const useAgreementEditForm = (
             setIsCancelling(true);
             const result = await saveAgreement("/agreements");
             if (result === false && !agreement.id) {
-                const data = {
-                    ...agreement,
-                    team_members: (agreement.team_members ?? []).map((team_member) => {
-                        return formatTeamMember(team_member);
-                    }),
-                    requesting_agency_id: requestingAgency ? requestingAgency.id : null,
-                    servicing_agency_id: servicingAgency ? servicingAgency.id : null
-                };
-                const { cleanData } = cleanAgreementForApi(data);
-                await addAgreement(cleanData).unwrap();
-                setAlert({
-                    type: "success",
-                    heading: "Agreement Draft Saved",
-                    message: `The agreement ${escapeHtml(agreement.name)} has been successfully created.`,
-                    redirectUrl: "/agreements"
-                });
+                const alert = await createNewAgreementDraft(agreement, addAgreement);
+                setAlert({ ...alert, redirectUrl: "/agreements" });
                 scrollToTop();
             } else if (result === false) {
                 // Existing agreement with no changes to save: saveAgreement set no alert and
@@ -723,47 +809,8 @@ const useAgreementEditForm = (
         setModalProps({
             heading: cancelHeading ?? "Are you sure you want to cancel editing? Your changes will not be saved.",
             actionButtonText,
-            secondaryButtonText: "Continue Editing",
-            handleConfirm: () => {
-                // Set cancelling flag to bypass blocker
-                setIsCancelling(true);
-
-                // Also update parent state for consistency
-                setHasAgreementChanged(false);
-
-                if (selectedAgreementId && !isEditMode && !isReviewMode) {
-                    deleteAgreement(selectedAgreementId)
-                        .unwrap()
-                        .then(() => {
-                            setAlert({
-                                type: "success",
-                                heading: "Agreement Edits Cancelled",
-                                message: "Your agreement edits have been cancelled.",
-                                redirectUrl: "/agreements"
-                            });
-                        })
-                        .catch(() => {
-                            setAlert({
-                                type: "error",
-                                heading: "Error",
-                                message: "An error occurred while deleting the agreement.",
-                                redirectUrl: "/error"
-                            });
-                        });
-                } else if (isWizardMode) {
-                    setAlert({
-                        type: "success",
-                        heading: "Create New Agreement Cancelled",
-                        message: "Your agreement has been cancelled.",
-                        redirectUrl: "/agreements"
-                    });
-                } else if (isEditMode) {
-                    setIsEditMode(false);
-                    navigate(`/agreements/${agreement.id}`);
-                    return;
-                }
-                scrollToTop();
-            }
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
+            handleConfirm: cancelAgreementCreation
         });
     };
 
