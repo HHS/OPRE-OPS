@@ -98,6 +98,53 @@ describe("AgreementAwardModifications", () => {
         expect(screen.getAllByText(NO_DATA)).toHaveLength(11);
     });
 
+    it("renders a Pending de-obligation record with its own heading and no Vendor Information (OPS-6489 follow-up)", () => {
+        const pendingRecord = {
+            fiscal_year_label: "Pending",
+            is_modification: true,
+            // Null, not a stand-in value: these describe the formal award via the
+            // Procurement Tracker, which de-obligation doesn't go through yet.
+            award_date: null,
+            award_amount: null,
+            contract_total: "4000000.00",
+            obligated_to_date: "400000.00",
+            original_obligated_amount: "500000.00",
+            total_de_obligated_to_date: "90000.00",
+            contract_number: "CONTRACT-001",
+            // The record's own state is "Pending" (the accordion title); the field itself has
+            // no value yet.
+            modification_number: null,
+            requisition_approval_date: null,
+            requisition_number: null,
+            vendor_name: null,
+            vendor_unique_entity_id: null,
+            vendor_type: null,
+            purchase_order_number: "PO-001",
+            task_order_number: "TO-001"
+        };
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
+            data: [pendingRecord],
+            isLoading: false,
+            isError: false
+        });
+
+        render(<AgreementAwardModifications agreement={agreement} />);
+
+        expect(screen.getByRole("heading", { level: 3, name: "Pending" })).toBeInTheDocument();
+        expect(screen.queryByText("Vendor Information")).not.toBeInTheDocument();
+        expect(screen.getByText("Modification Information")).toBeInTheDocument();
+        expect(screen.getByText("Modification Date")).toBeInTheDocument();
+        expect(screen.getByText("Modification Amount")).toBeInTheDocument();
+        expect(screen.getByText("Contract Total to Date")).toBeInTheDocument();
+        expect(screen.getByText("$500,000.00")).toBeInTheDocument();
+        expect(screen.getByText("$90,000.00")).toBeInTheDocument();
+        // TBD, not "Pending"/a stand-in value: the record's own state is "Pending" (the
+        // accordion title), but award_date/award_amount/modification_number themselves have
+        // no value yet -- same for the two Requisition Information fields. modification_number
+        // shows once, in Modification Information; Contract Information has no Modification #.
+        expect(screen.getAllByText(NO_DATA)).toHaveLength(5);
+    });
+
     it("renders an empty state when there are no records", () => {
         useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
             data: [],

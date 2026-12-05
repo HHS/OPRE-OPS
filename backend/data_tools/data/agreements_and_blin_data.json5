@@ -920,6 +920,49 @@
       psc_contract_specialist: "PSC Contract Specialist",
       cotr_id: 520,
     },
+    // Seeded for manual testing of the de-obligation request/approval flow (OPS-6489):
+    // Awarded, with exactly ONE OBLIGATED budget line and no other pending edits of any
+    // kind. Submitting a de-obligation here stays pure DE_OBLIGATION (unlike CONTRACT
+    // #523, whose seeded Modified LOE pending edits -- see contract_modification_edit
+    // below -- get bundled into ANY new submission on that agreement, including a
+    // de-obligation one, reclassifying it as MODIFIED_LOE and hiding it from the
+    // Award & Modifications tab's "Pending" record). Mixing a de-obligation submission
+    // here with any other pending edit reproduces that same limitation.
+    {
+      id: 525,
+      name: "CONTRACT #525: De-obligation Test Contract (OPS-6489)",
+      nick_name: "DEOB-CONTRACT",
+      description: "Fully-populated Awarded contract with one OBLIGATED budget line and no other pending edits, seeded for manual testing of the de-obligation request/approval flow.",
+      product_service_code_id: 1,
+      agreement_reason: "NEW_REQ",
+      project_officer_id: 500,
+      alternate_project_officer_id: 522,
+      agreement_type: "CONTRACT",
+      project_id: 1002,
+      awarding_entity_id: 4,
+      created_by: 503,
+      contract_number: "CTDEOB525",
+      vendor_id: 100,
+      delivered_status: false,
+      contract_type: "FIRM_FIXED_PRICE",
+      contract_category: "RESEARCH",
+      service_requirement_type: "SEVERABLE",
+      support_contacts: [],
+      start_date: "2044-06-13T14:00:00",
+      end_date: "2045-06-13T14:00:00",
+      psc_contract_specialist: "PSC Contract Specialist",
+      cotr_id: 520,
+      po_number: "PO-DEOB-0001",
+      task_order_number: "TO-DEOB-0001",
+      // User Demo (a non-superuser) is on the team so a tester can submit the
+      // de-obligation and send it to the Division Director for approval.
+      team_members: [
+        {
+          tablename: "ops_user",
+          id: 521,
+        },
+      ],
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 25,
@@ -1256,6 +1299,16 @@
       period_end: "2046-06-13T14:00:00",
       agreement_id: 523,
     },
+    {
+      // CONTRACT #525's one Services Component (OPS-6489 de-obligation test fixture).
+      id: 70,
+      number: 1,
+      optional: false,
+      description: "Research and Analysis",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 525,
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 56,
@@ -1575,6 +1628,17 @@
       need_by_date: "2044-06-20",
       action_description: "Initial award for CONTRACT #523: Modified LOE Test Contract (OPS-3072)",
       comments: "Seeded for manual testing of the Modified LOE / contract modification flows (OPS-3072).",
+      created_by: 503,
+    },
+    {
+      id: 118,
+      agreement_id: 525,
+      award_type: "NEW_AWARD",
+      status: "AWARDED",
+      date_awarded_obligated: "2044-06-20",
+      need_by_date: "2044-06-20",
+      action_description: "Initial award for CONTRACT #525: De-obligation Test Contract (OPS-6489)",
+      comments: "Seeded for manual testing of the de-obligation request/approval flow (OPS-6489).",
       created_by: 503,
     },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
@@ -18704,6 +18768,32 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 55,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // CONTRACT #525's one OBLIGATED budget line (OPS-6489 de-obligation test fixture):
+      // no other pending edits on this agreement, so a de-obligation request here stays
+      // pure DE_OBLIGATION -- see the agreement's own seed comment. Explicit id (90010, right
+      // after CONTRACT #524's own 90001-90009 below) rather than auto-increment: this entry
+      // sits inside contract_budget_line_item, imported before aa_budget_line_item/
+      // grant_budget_line_item in the shared budget_line_item sequence, so an auto-assigned id
+      // here would shift every BLI id imported after it -- including the AA fixture ids
+      // reviewAgreement.cy.js hardcodes ("16103", "15003") (OPS-6489 follow-up review finding).
+      id: 90010,
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 1",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 525,
+      amount: 500000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 70,
+      procurement_action_id: 118,
       on_hold: false,
       certified: false,
       closed: false,

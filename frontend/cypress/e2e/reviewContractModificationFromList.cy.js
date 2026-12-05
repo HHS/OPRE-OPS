@@ -153,10 +153,25 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
     });
 
     it("de-obligates a line and approves it from the Mod Approval page, reducing the obligated amount (OPS-6489)", () => {
+        // Agreement 523 has one contract mod in procurement at a time (OPS-6513): a de-obligation
+        // approved while an earlier one is still active (e.g. a Cypress retry that left its own
+        // edit/tracker behind -- there's no API to undo an approval) joins the SAME mod, so its
+        // Original Obligated Amount / Total De-obligated to Date accumulate across every line
+        // that's joined it, by design (see test_sums_across_a_mods_bundled_de_obligation_edits).
+        // Read whatever is already there first, so this run's own expected totals account for it
+        // rather than assuming a fresh mod.
+        testLogin("system-owner");
+        let baselineOriginal = 0;
+        let baselineDeObligated = 0;
+        apiRequest({ url: `/agreements/${AGREEMENT_ID}/award-history/` }).then((response) => {
+            const activeMod = response.body.data.find((record) => record.is_modification && record.award_date === null);
+            baselineOriginal = Number(activeMod?.original_obligated_amount ?? 0);
+            baselineDeObligated = Number(activeMod?.total_de_obligated_to_date ?? 0);
+        });
+
         // An Obligated line needs a future Need By Date; the shared beforeEach's budgetLineId
         // uses today's (fine for the Planned-execute flow in the other two tests), so this test
         // creates its own -- cleaned up by afterEach via the describe-scope obligatedBliId.
-        testLogin("system-owner");
         apiRequest({
             method: "POST",
             url: "/budget-line-items/",
@@ -209,6 +224,58 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         testLogin("system-owner");
         apiRequest({ url: `/budget-line-items/${obligatedBliId}` }).then((response) => {
             expect(Number(response.body.amount)).to.eq(800);
+        });
+
+        // A de-obligation approved this way shows on Award & Modifications like any other mod
+        // awaiting its own Award step (OPS-6513), with the original/cumulative de-obligated
+        // amounts AC27 requires stay viewable. Its Modification Date/Amount/Obligated to Date
+        // are TBD until that Award step is approved -- a de-obligation never goes through one.
+        // Find this run's own record by its edit on obligatedBliId (unique to this run), not by
+        // its totals -- those can include an earlier attempt's own line too (see above).
+        apiRequest({ url: `/agreements/${AGREEMENT_ID}/award-history/` }).then((response) => {
+            const record = response.body.data.find((r) =>
+                r.edits.some((edit) => edit.budget_line_item_id === obligatedBliId)
+            );
+            expect(record, "this run's own de-obligation record").to.exist;
+            expect(record.original_obligated_amount).to.eq((baselineOriginal + 1000).toFixed(2));
+            expect(record.total_de_obligated_to_date).to.eq((baselineDeObligated + 200).toFixed(2));
+            // baselineOriginal/baselineDeObligated are only resolved once this .then() runs, so
+            // the expected display strings are computed here too, not as plain JS earlier in the
+            // test (which would run while they're still their initial 0).
+            cy.wrap(record.fiscal_year_label).as("modHeading");
+            cy.wrap(`$${(baselineOriginal + 1000).toLocaleString("en-US", { minimumFractionDigits: 2 })}`).as(
+                "expectedOriginal"
+            );
+            cy.wrap(`$${(baselineDeObligated + 200).toLocaleString("en-US", { minimumFractionDigits: 2 })}`).as(
+                "expectedDeObligated"
+            );
+        });
+
+        cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
+        const modAccordion = (heading) => cy.contains('[data-cy^="award-mod-accordion-"]', heading);
+        cy.get("@modHeading").then((heading) => {
+            modAccordion(heading).find("button.usa-accordion__button").first().click();
+        });
+        // Re-query fresh rather than reusing a DOM alias: expanding the accordion re-renders
+        // its content, and the alias's cached element can be stale by the time this runs.
+        cy.get("@modHeading").then((heading) => {
+            modAccordion(heading).within(() => {
+                cy.contains("Modification Information").should("be.visible");
+                cy.contains("Modification Date").should("be.visible");
+                cy.contains("Modification Amount").should("be.visible");
+                cy.contains("Original Obligated Amount").should("be.visible");
+                cy.get("@expectedOriginal").then((expected) => {
+                    cy.contains(expected).should("be.visible");
+                });
+                cy.contains("Total De-obligated to Date").should("be.visible");
+                cy.get("@expectedDeObligated").then((expected) => {
+                    cy.contains(expected).should("be.visible");
+                });
+                // TBD, not a stand-in value: this mod never goes through its own Award step.
+                cy.contains("Obligated to Date").should("be.visible");
+                cy.contains("TBD").should("be.visible");
+                cy.contains("Vendor Information").should("not.exist");
+            });
         });
     });
 });

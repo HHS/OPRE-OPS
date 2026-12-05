@@ -20,6 +20,9 @@ class AgreementAwardHistoryRecordSchema(Schema):
     contract_total = fields.Decimal(places=2, as_string=True, allow_none=True)
     # Everything obligated on the agreement through this award, fees included (OPS-6513).
     obligated_to_date = fields.Decimal(places=2, as_string=True, allow_none=True)
+    # De-obligation-mod-only (OPS-6489 follow-up): null for every other record type.
+    original_obligated_amount = fields.Decimal(places=2, as_string=True, allow_none=True)
+    total_de_obligated_to_date = fields.Decimal(places=2, as_string=True, allow_none=True)
     contract_number = fields.String(allow_none=True)
     # The AWARD step's step-6 Modification # ("Base", "P00001"…) when the COR entered one;
     # otherwise "Base" for the initial award / the AgreementMod number (e.g. "Mod 1").

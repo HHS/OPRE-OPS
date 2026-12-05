@@ -79,6 +79,20 @@ describe("useApproveModApproval", () => {
         expect(result.current.isLoading).toBe(true);
     });
 
+    it("gives the agreement details the original award, not a Pending de-obligation record that sorts first (OPS-6489 follow-up)", () => {
+        // The API's own oldest-first sort puts an undated record last; a real award with no
+        // date_awarded_obligated (a legitimate, tested scenario -- see
+        // test_undated_cycle_sorts_last) sorts AFTER a Pending record, which always has a real
+        // date. awardHistory[0] would then be the Pending record, not the award.
+        const pending = { fiscal_year_label: "Pending", is_modification: true, vendor_name: null };
+        const award = { fiscal_year_label: "FY 2044 Award", is_modification: false, vendor_name: "Flexion Inc." };
+        useGetAgreementAwardHistoryByIdQuery.mockReturnValue({ data: [pending, award], isLoading: false });
+
+        const { result } = renderHook(() => useApproveModApproval(42));
+
+        expect(result.current.awardRecord).toBe(award);
+    });
+
     it.each([
         ["APPROVE", "handleApprove", "Looks right", "Looks right"],
         ["DECLINE", "handleDecline", "Wrong amount", "Wrong amount"],

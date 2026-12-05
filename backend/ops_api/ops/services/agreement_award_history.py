@@ -19,6 +19,11 @@ until its award is approved. Data is stitched together from these models:
 
 Where the AWARD step and the agreement/mod both carry a value (Modification #, PO #,
 Task Order #), the step wins — see ``_prefer_step_value``.
+
+``original_obligated_amount`` / ``total_de_obligated_to_date`` (OPS-6489) are de-obligation-only:
+AC27 requires those two figures stay viewable on "the modification record" for any mod that
+de-obligates funds, summed across that mod's own ``DE_OBLIGATION`` edits -- see
+``_de_obligation_totals_by_mod``. Every other mod leaves them ``null``.
 """
 
 from datetime import date
@@ -37,6 +42,7 @@ from models import (
     BudgetLineItem,
     BudgetLineItemStatus,
     ContractModificationEdit,
+    ModificationEditType,
     ProcurementAction,
     ProcurementTracker,
     ProcurementTrackerStepType,
@@ -53,6 +59,15 @@ from ops_api.ops.utils.contract_modification_edits_helpers import net_mod_edits
 # Mirrored on the frontend by isContractOrAaAgreement in helpers/agreement.helpers.js;
 # keep both in sync.
 _SUPPORTED_AGREEMENT_TYPES = (AgreementType.CONTRACT, AgreementType.AA)
+
+
+def _to_decimal(value: Optional[object]) -> Decimal:
+    """Coerce a ``ContractModificationEdit.old_value``/``new_value`` (JSONB, so a plain
+    Python float/int/str on read) to ``Decimal`` -- adding a bare float to a ``Decimal``
+    (e.g. a snapshot column, which is ``Numeric``) raises ``TypeError``."""
+    if value is None:
+        return Decimal("0")
+    return Decimal(str(value))
 
 
 def _prefer_step_value(step_value: Optional[str], fallback: Optional[str]) -> Optional[str]:
@@ -148,8 +163,10 @@ class AgreementAwardHistoryService:
             )
             .options(selectinload(ProcurementAction.agreement_mod))
         ).all()
-        edits_by_mod = self._edits_by_mod([action.agreement_mod_id for action in actions if action.agreement_mod_id])
+        agreement_mod_ids = [action.agreement_mod_id for action in actions if action.agreement_mod_id]
+        edits_by_mod = self._edits_by_mod(agreement_mod_ids)
         obligated_to_date = self._obligated_to_date_by_action(agreement_id, actions)
+        de_obligation_totals_by_mod = self._de_obligation_totals_by_mod(agreement_mod_ids)
 
         entries = [
             self._build_record(
@@ -160,6 +177,7 @@ class AgreementAwardHistoryService:
                 contract_number=contract_number,
                 edits=edits_by_mod.get(action.agreement_mod_id, []),
                 obligated_to_date=obligated_to_date.get(action.id),
+                de_obligation_totals=de_obligation_totals_by_mod.get(action.agreement_mod_id),
             )
             for action in actions
         ]
@@ -293,6 +311,53 @@ class AgreementAwardHistoryService:
             result[agreement_mod_id] = dumped
         return result
 
+    def _de_obligation_totals_by_mod(self, agreement_mod_ids: list[int]) -> dict[int, tuple[Decimal, Decimal]]:
+        """Return agreement_mod_id -> (original_obligated_amount, total_de_obligated_to_date),
+        summed across that mod's own ``DE_OBLIGATION`` edits -- the two figures AC27 requires
+        stay viewable on "the modification record" (OPS-6489). A mod with no de-obligation
+        edits has no entry here (``null`` on the record).
+
+        Always the edit's own submit-time snapshot, never the budget line's current (live)
+        hybrid properties: a later approval on the same line changes those going forward, which
+        would retroactively change what an earlier, already-decided mod's record shows -- same
+        reasoning as ``_de_obligations_applied`` (ops/resources/contract_modification_edits.py).
+
+        A mod can batch more than one approved request against the *same* budget line while it
+        stays in procurement (OPS-6513 joins); each approval re-takes its snapshot from the
+        line's live state right before applying its own delta, so a later edit's snapshot
+        already includes every earlier edit on that line. Summing every edit would double-count
+        -- only the latest edit per (mod, budget line) is kept, then summed across distinct
+        lines.
+        """
+        if not agreement_mod_ids:
+            return {}
+        edits = self.db_session.scalars(
+            select(ContractModificationEdit)
+            .where(
+                ContractModificationEdit.agreement_mod_id.in_(agreement_mod_ids),
+                ContractModificationEdit.modification_type == ModificationEditType.DE_OBLIGATION,
+            )
+            .order_by(ContractModificationEdit.requested_on, ContractModificationEdit.id)
+        ).all()
+        latest_by_mod_and_line: dict[tuple[int, Optional[int]], ContractModificationEdit] = {}
+        for edit in edits:
+            latest_by_mod_and_line[(edit.agreement_mod_id, edit.budget_line_item_id)] = edit
+
+        original_by_mod: dict[int, Decimal] = {}
+        de_obligated_by_mod: dict[int, Decimal] = {}
+        for (mod_id, _budget_line_item_id), edit in latest_by_mod_and_line.items():
+            original_by_mod[mod_id] = original_by_mod.get(mod_id, Decimal("0")) + (
+                edit.budget_line_original_obligated_amount
+                if edit.budget_line_original_obligated_amount is not None
+                else _to_decimal(edit.old_value)
+            )
+            de_obligated_by_mod[mod_id] = (
+                de_obligated_by_mod.get(mod_id, Decimal("0"))
+                + (edit.budget_line_total_de_obligated_to_date or Decimal("0"))
+                + _to_decimal(edit.new_value)
+            )
+        return {mod_id: (original_by_mod[mod_id], de_obligated_by_mod[mod_id]) for mod_id in original_by_mod}
+
     def _build_record(
         self,
         action: ProcurementAction,
@@ -302,6 +367,7 @@ class AgreementAwardHistoryService:
         contract_number: Optional[str],
         edits: list[dict],
         obligated_to_date: Optional[Decimal] = None,
+        de_obligation_totals: Optional[tuple[Decimal, Decimal]] = None,
     ) -> _AwardHistoryEntry:
         pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
         # A contract mod's entry shows before its award is approved (OPS-6513). Until then its award
@@ -328,6 +394,8 @@ class AgreementAwardHistoryService:
         step_po_number = getattr(award_step, "award_purchase_order_number", None)
         step_task_order_number = getattr(award_step, "award_task_order_number", None)
 
+        original_obligated_amount, total_de_obligated_to_date = de_obligation_totals or (None, None)
+
         record = {
             "fiscal_year_label": build_fiscal_year_label(label_date, is_modification),
             # Whether this entry is a contract mod's, not the initial award (OPS-6513).
@@ -337,6 +405,9 @@ class AgreementAwardHistoryService:
             "contract_total": action.agreement_total,
             # Everything obligated on the agreement through this award, fees included (OPS-6513).
             "obligated_to_date": obligated_to_date,
+            # De-obligation-only (OPS-6489): null for every other mod type / the initial award.
+            "original_obligated_amount": original_obligated_amount,
+            "total_de_obligated_to_date": total_de_obligated_to_date,
             "contract_number": contract_number,
             "modification_number": _prefer_step_value(
                 step_mod_number,

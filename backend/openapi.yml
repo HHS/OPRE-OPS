@@ -7871,6 +7871,18 @@ components:
             mod or imported legacy cycle) awarded up to and including this one. Null until the award
             is approved.
           example: "7000000.00"
+        original_obligated_amount:
+          type: string
+          nullable: true
+          description: >-
+            Summed across this mod's own de-obligation edits (AC27); null for a mod with no
+            de-obligation edits, or for the initial award.
+        total_de_obligated_to_date:
+          type: string
+          nullable: true
+          description: >-
+            Summed across this mod's own de-obligation edits (AC27); null for a mod with no
+            de-obligation edits, or for the initial award.
         contract_number:
           type: string
           nullable: true
