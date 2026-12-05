@@ -124,6 +124,11 @@ You will want to familiarize yourself with the following tools and libraries:
 - [Flask JWT Extended](https://flask-jwt-extended.readthedocs.io/en/stable/)
 - [PostgreSQL](https://www.postgresql.org/)
 
+### Accessing the Database
+
+- **Local:** once `docker compose up db` is running, the app's default `DATABASE_URL` (see `backend/ops_api/CLAUDE.md`) connects directly — any Postgres client (a GUI, a VS Code extension, `psql`) works.
+- **Dev, staging and production:** none of these are reachable from the public internet. You'll need VPN access (ask a teammate who can grant it) and the connection password, which lives in Azure, not in any repo. Once you're on VPN, any Postgres client works the same way as local, just pointed at that environment's connection details.
+
 ## DevOps Practices
 
 The project uses GitHub Actions for CI/CD.  The workflows are defined in the `.github/workflows` directory.
