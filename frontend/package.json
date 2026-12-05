@@ -79,7 +79,7 @@
         "prettier": "3.10.2",
         "redux-mock-store": "1.5.5",
         "sass-loader": "17.1.1",
-        "semantic-release": "25.0.9",
+        "semantic-release": "26.0.1",
         "esbuild": "0.28.2",
         "vite": "8.4.1",
         "vite-plugin-eslint": "1.8.1",
