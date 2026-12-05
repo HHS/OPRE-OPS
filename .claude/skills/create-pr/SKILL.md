@@ -2,7 +2,7 @@
 name: create-pr
 description: Create a GitHub pull request with the project's PR template fully populated. Analyzes the branch diff, fills in "What changed", "Issue", "How to test", "A11y impact", "Definition of Done", and other sections. Use this skill whenever the user wants to create a PR, open a pull request, submit their branch for review, or says things like "make a PR", "open a PR", "submit this for review", or "I'm ready to create a pull request" — even if they don't use the exact phrase "pull request".
 argument-hint: "[base-branch]"
-allowed-tools: Read, Grep, Glob, Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
+allowed-tools: Read, Grep, Glob, Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
 ---
 
 # Create Pull Request
@@ -15,17 +15,22 @@ Before writing the PR body, collect information about what changed on this branc
 
 Base branch argument (blank if none was given): $ARGUMENTS
 
-If that is blank, the base branch is `main`; otherwise it is the value above. Write the base branch literally into each command below (shown as `main`); each Bash call is a fresh shell, so a shell variable set in one won't exist in the next.
+If that is blank, the base branch is `main`; otherwise it is the value above. Write it literally into each command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next.
+
+Diff and log against `origin/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `--base` later, when creating the PR, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the `origin/` prefix.
 
 ```bash
+# Make sure the remote-tracking ref is current before diffing against it
+git fetch origin main
+
 # All commits on this branch
-git log main..HEAD --oneline
+git log origin/main..HEAD --oneline
 
 # Files changed with stats (three dots: diff from where the branch forked, like the PR will show)
-git diff main...HEAD --stat
+git diff origin/main...HEAD --stat
 
 # Full diff for reading the actual changes
-git diff main...HEAD
+git diff origin/main...HEAD
 
 # Current branch name, and whether local commits are already pushed (look for ahead/behind)
 git status -sb
@@ -46,7 +51,7 @@ Read the full diff carefully. You need to understand every change to write an ac
 
 Before writing anything, stop and tell the user — without creating a PR — if any of these hold:
 
-- `git log main..HEAD --oneline` is empty: there's nothing to PR against the base branch.
+- `git log origin/main..HEAD --oneline` is empty: there's nothing to PR against the base branch.
 - The current branch (from `git status -sb`, after `## `) is the same as the base branch: a branch can't PR into itself.
 - The open-PR list already has an entry whose `headRefName` matches the current branch: show its URL and ask whether they want another PR anyway (e.g. against a different base) rather than silently opening a duplicate.
 
@@ -91,7 +96,7 @@ Extract the ticket number from the branch name (the project convention is `OPS-N
 [OPS-NNNN](https://github.com/HHS/OPRE-OPS/issues/NNNN)
 ```
 
-If the branch name doesn't contain a ticket number, check the commit subjects from `git log main..HEAD --oneline` for one before asking the user — some commits reference the ticket even when the branch doesn't.
+If the branch name doesn't contain a ticket number, check the commit subjects from `git log origin/main..HEAD --oneline` for one before asking the user — some commits reference the ticket even when the branch doesn't.
 
 Never write `Closes`, `Fixes` or `Resolves` before the issue. GitHub would close the issue on merge and skip the team's review and QA steps. And as above, don't write it as a bare `#N` — use the full link.
 
@@ -115,7 +120,7 @@ Check whether the diff touches any frontend files (anything under `frontend/src/
 For the `A11Y-SUPPRESSION` box, check whether the PR adds or changes a suppression comment:
 
 ```bash
-git diff main...HEAD -G 'A11Y-SUPPRESSION' --name-only -- frontend/cypress
+git diff origin/main...HEAD -G 'A11Y-SUPPRESSION' --name-only -- frontend/cypress
 ```
 
 If that lists no files, leave the box unchecked. If it lists files, run the same validator CI runs, rather than checking the fields by eye:
@@ -172,7 +177,7 @@ If there's no user to confirm with (e.g. running as a subagent or headless), don
 
 Use a HEREDOC for the body to preserve formatting, with one `--attach` per screenshot (none when there are no screenshots). The body is the filled-in template from above; if you're including the optional decisions section, it goes between `What changed` and `Issue`.
 
-Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main`). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
+Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main` — the plain branch name GitHub expects, not the `origin/` form used above for diffing). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
 
 Also pass `--assignee @me` so the PR is assigned to whoever is running this skill — `@me` resolves to the account `gh` is authenticated as, so this needs no lookup. Skip it only if `gh pr create` rejects the flag (for example, no write access to assign issues):
 
