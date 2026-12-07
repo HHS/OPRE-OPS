@@ -10,7 +10,9 @@ import Tooltip from "../../UI/USWDS/Tooltip";
  */
 const PendingDeObligationIcon = ({ budgetLine }) => {
     const pendingAmount = budgetLine?.requested_de_obligation_amount;
-    if (pendingAmount == null) {
+    // A staged (unsaved) amount of exactly 0 means the user is undoing a pending de-obligation
+    // (OPS-6488 $0 undo), not requesting a new one -- don't show the badge for that.
+    if (pendingAmount == null || pendingAmount === 0) {
         return null;
     }
     // budgetLine.amount is the amount before this pending request, which is also the line's true

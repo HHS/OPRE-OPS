@@ -13,6 +13,12 @@ describe("PendingDeObligationIcon", () => {
         expect(screen.queryByAltText("Pending de-obligation")).not.toBeInTheDocument();
     });
 
+    it("renders nothing for a staged $0 amount (OPS-6488 undo, not a real pending de-obligation)", () => {
+        render(<PendingDeObligationIcon budgetLine={{ amount: 500000, requested_de_obligation_amount: 0 }} />);
+
+        expect(screen.queryByAltText("Pending de-obligation")).not.toBeInTheDocument();
+    });
+
     it("uses the current amount as the original on a line's first pending de-obligation", () => {
         render(
             <PendingDeObligationIcon

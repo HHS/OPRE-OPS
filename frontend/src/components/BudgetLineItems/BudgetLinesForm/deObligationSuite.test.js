@@ -28,18 +28,17 @@ describe("De-obligation Validation Suite", () => {
         expect(result.getErrors("requestedAmount")).toContain("This is required information");
     });
 
-    it("fails when the amount is 0", () => {
+    it("passes when the amount is 0 (undoes a previous de-obligation)", () => {
         const result = suite.run({ requestedAmount: 0 }, maxAmount);
 
-        expect(result.hasErrors()).toBe(true);
-        expect(result.getErrors("requestedAmount")).toContain("The de-obligated amount must be greater than $0");
+        expect(result.hasErrors()).toBe(false);
     });
 
     it("fails when the amount is negative", () => {
         const result = suite.run({ requestedAmount: -50 }, maxAmount);
 
         expect(result.hasErrors()).toBe(true);
-        expect(result.getErrors("requestedAmount")).toContain("The de-obligated amount must be greater than $0");
+        expect(result.getErrors("requestedAmount")).toContain("The de-obligated amount can't be negative");
     });
 
     it("fails when the amount exceeds the remaining obligated amount", () => {
