@@ -82,16 +82,28 @@ const DIRECT_APPLY_STATUSES = [BLI_STATUS.PLANNED, BLI_STATUS.EXECUTING];
  * @param {T[]} items - Services components or grant numbers.
  * @param {Function} addMutation - The RTK "add" mutation trigger (e.g. addServicesComponent).
  * @param {Function} updateMutation - The RTK "update" mutation trigger (e.g. updateServicesComponent).
+ * @param {Map<string, T>} [alreadyCreatedCache] - Items already created by an earlier call in this
+ *   edit session, keyed by their pre-creation client-side id (OPS-1081 review round 3, S0): the
+ *   editor's local state is never updated with server-assigned ids after a successful create, so
+ *   a second call for the same snapshot would otherwise re-POST (and duplicate) them. Skips those,
+ *   reusing their cached created response, and caches any newly-created item for next time.
  * @returns {Promise<{createdItems: T[], existingItems: T[]}>}
  */
-const persistPartitionedEntities = async (items, addMutation, updateMutation) => {
+const persistPartitionedEntities = async (items, addMutation, updateMutation, alreadyCreatedCache) => {
     const { newItems, existingItems, changedItems } = partitionNewAndChanged(items);
-    const createPromise = Promise.all(newItems.map((item) => addMutation(stripFormOnlyFields(item)).unwrap()));
+    const itemsToCreate = alreadyCreatedCache ? newItems.filter((item) => !alreadyCreatedCache.has(item.id)) : newItems;
+    const alreadyCreatedItems = alreadyCreatedCache
+        ? newItems.filter((item) => alreadyCreatedCache.has(item.id)).map((item) => alreadyCreatedCache.get(item.id))
+        : [];
+    const createPromise = Promise.all(itemsToCreate.map((item) => addMutation(stripFormOnlyFields(item)).unwrap()));
     const updatePromise = Promise.all(
         changedItems.map((item) => updateMutation({ id: item.id, data: stripFormOnlyFields(item) }).unwrap())
     );
-    const [createdItems] = await Promise.all([createPromise, updatePromise]);
-    return { createdItems, existingItems };
+    const [newlyCreatedItems] = await Promise.all([createPromise, updatePromise]);
+    if (alreadyCreatedCache) {
+        itemsToCreate.forEach((item, index) => alreadyCreatedCache.set(item.id, newlyCreatedItems[index]));
+    }
+    return { createdItems: [...newlyCreatedItems, ...alreadyCreatedItems], existingItems };
 };
 
 /**
@@ -149,6 +161,29 @@ const useCreateBLIsAndSCs = (
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
+    // Holds the "abandon" callback for whichever awaited ConfirmationModal is currently pending
+    // (today, only the financial-approval confirmation in handleFinancialSnapshotChanges awaits
+    // its own resolution) -- so the mutual-exclusion effect below can settle that Promise instead
+    // of discarding it when it force-closes the modal (OPS-1081 review round 3, S0: a discarded
+    // Promise never resolves/rejects, so the handleSave call awaiting it hangs forever and its
+    // `finally` -- which clears hasUnsavedChanges/isEditMode -- never runs). The Delete/Cancel/
+    // De-obligate confirmations above have no caller awaiting them, so simply not calling their
+    // handleConfirm is already the correct "nothing happens" outcome; they never populate this ref.
+    const pendingConfirmationAbandonRef = React.useRef(null);
+    // Budget lines / services components / grant numbers whose create API call has already
+    // succeeded once in this edit session, keyed by their pre-creation client-side id (OPS-1081
+    // review round 3, S0 continued): handleSaveExistingAgreementBudget can run a second time for
+    // the same tempBudgetLines/servicesComponents/grantNumbers snapshot (e.g. the browser-back
+    // save-changes modal re-invoking handleSave after an earlier attempt's financial-approval
+    // confirmation never resolved) without the editor's local state ever being updated with the
+    // server-assigned ids from the first attempt. Without this, a retry would re-POST the same
+    // "new" items and create duplicate server-side rows -- silently for budget_line_items, which
+    // has no unique constraint to catch it. Services components and grant numbers are cached by
+    // their created response (needed to resolve new BLIs' services_component_id/grant_number_id);
+    // budget line items only need their presence recorded, so a Set is enough for those.
+    const alreadyCreatedServicesComponentsRef = React.useRef(new Map());
+    const alreadyCreatedGrantNumbersRef = React.useRef(new Map());
+    const alreadyCreatedBudgetLineItemIdsRef = React.useRef(new Set());
     // Separate from modalProps/setModalProps (used by Delete/Cancel/De-obligate/financial-
     // approval confirmations above): useBlocker's "blocked" state is independent of showModal,
     // so the save-before-leaving modal below could otherwise be clobbered by -- or clobber --
@@ -335,6 +370,10 @@ const useCreateBLIsAndSCs = (
     // the save-before-leaving modal take over cleanly instead of layering on top of it.
     React.useEffect(() => {
         if (blocker.state === "blocked" && showModal) {
+            // Settle (don't discard) whatever confirmation is pending -- same as the user
+            // clicking its own secondary/"Continue Editing" button -- so its caller's own
+            // completion logic (e.g. handleSave's finally block) runs instead of hanging.
+            pendingConfirmationAbandonRef.current?.();
             setShowModal(false);
         }
     }, [blocker.state, showModal]);
@@ -592,6 +631,14 @@ const useCreateBLIsAndSCs = (
     const handleFinancialSnapshotChanges = React.useCallback(
         async (existingBudgetLineItems) => {
             return new Promise((resolve, reject) => {
+                // Resolve without making changes -- same outcome as the user clicking
+                // "Continue Editing" -- if the browser-back blocker force-closes this modal
+                // before the user picks an option (see the mutual-exclusion effect above).
+                const abandon = () => {
+                    pendingConfirmationAbandonRef.current = null;
+                    resolve();
+                };
+                pendingConfirmationAbandonRef.current = abandon;
                 setShowModal(true);
                 setModalProps({
                     heading:
@@ -599,6 +646,7 @@ const useCreateBLIsAndSCs = (
                     actionButtonText: "Send to Approval",
                     secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
                     handleConfirm: async () => {
+                        pendingConfirmationAbandonRef.current = null;
                         try {
                             await sendExistingBLIsToApproval(
                                 existingBudgetLineItems,
@@ -609,9 +657,7 @@ const useCreateBLIsAndSCs = (
                             reject(error);
                         }
                     },
-                    handleSecondary: () => {
-                        resolve(); // Resolve without making changes if user chooses to continue editing
-                    }
+                    handleSecondary: abandon
                 });
             });
         },
@@ -974,12 +1020,22 @@ const useCreateBLIsAndSCs = (
          */
         async (savedViaModal, approvalConfirmed) => {
             const { createdItems: createdServiceComponents, existingItems: existingServicesComponents } =
-                await persistPartitionedEntities(servicesComponents, addServicesComponent, updateServicesComponent);
+                await persistPartitionedEntities(
+                    servicesComponents,
+                    addServicesComponent,
+                    updateServicesComponent,
+                    alreadyCreatedServicesComponentsRef.current
+                );
 
             // Grant numbers, mirroring the SC create/update above. They must be persisted
             // BEFORE the BLIs so grant BLIs can resolve grant_number_id. See plan §11.
             const { createdItems: createdGrantNumbers, existingItems: existingGrantNumbers } =
-                await persistPartitionedEntities(grantNumbers, addGrantNumber, updateGrantNumber);
+                await persistPartitionedEntities(
+                    grantNumbers,
+                    addGrantNumber,
+                    updateGrantNumber,
+                    alreadyCreatedGrantNumbersRef.current
+                );
 
             const { newBudgetLineItemsWithIds, existingBudgetLineItemsWithIds } = linkBudgetLinesToApi({
                 tempBudgetLines,
@@ -989,13 +1045,19 @@ const useCreateBLIsAndSCs = (
                 createdGrantNumbers,
                 existingGrantNumbers
             });
-            // Create new budget line items
-            const creationPromises = newBudgetLineItemsWithIds.map((newBudgetLineItem) => {
+            // Create new budget line items, skipping any already created by an earlier call in
+            // this session (see alreadyCreatedBudgetLineItemIdsRef above) so a retry can't
+            // duplicate them -- budget_line_items has no unique constraint to catch that.
+            const budgetLineItemsToCreate = newBudgetLineItemsWithIds.filter(
+                (newBLI) => !alreadyCreatedBudgetLineItemIdsRef.current.has(newBLI.id)
+            );
+            const creationPromises = budgetLineItemsToCreate.map((newBudgetLineItem) => {
                 const { data: cleanNewBLI } = cleanBudgetLineItemForApi(newBudgetLineItem);
                 return addBudgetLineItem(cleanNewBLI).unwrap();
             });
 
             await Promise.all(creationPromises);
+            budgetLineItemsToCreate.forEach((newBLI) => alreadyCreatedBudgetLineItemIdsRef.current.add(newBLI.id));
             console.log(`${creationPromises.length} new budget lines created successfully`);
 
             // De-obligations have their own endpoint; the generic update rejects Obligated lines.

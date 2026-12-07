@@ -2424,6 +2424,127 @@ describe("useCreateBLIsAndSCs", () => {
         expect(setAlertMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
+    // OPS-1081 review round 3, S0: the mutual-exclusion effect force-closes a pending
+    // financial-approval ConfirmationModal when the browser-back blocker engages, so the user
+    // can press Back while that modal is open, then confirm the resulting save-before-leaving
+    // modal instead. Before this fix, force-closing it discarded handleFinancialSnapshotChanges'
+    // Promise without resolving/rejecting it, so the handleSave call awaiting it hung forever
+    // (its `finally` -- which clears hasUnsavedChanges -- never ran), and nothing stopped the
+    // second handleSave the save-before-leaving modal fires from re-creating any new budget line
+    // already created by the first, now-abandoned attempt.
+    describe("browser-back blocker interrupts a pending financial-approval confirmation (OPS-1081 review round 3, S0)", () => {
+        const plannedLineNeedingApproval = {
+            id: 501,
+            status: "PLANNED",
+            created_on: "2026-01-01",
+            in_review: false,
+            financialSnapshotChanged: true,
+            grant_number_id: null
+        };
+
+        it("settles handleSave instead of hanging forever when the blocker engages while the modal is open", async () => {
+            // Explicit, not spread from editAgreementMockData: its default services_components
+            // entry has no created_on, so persistPartitionedEntities would try to create it too,
+            // via addServicesComponentMock, which no test here configures a resolved value for.
+            useEditAgreementMock.mockReturnValue({
+                agreement: { id: 1, team_members: [] },
+                services_components: [],
+                deleted_services_components_ids: [],
+                grant_numbers: [],
+                deleted_grant_numbers_ids: [],
+                budget_line_items: [plannedLineNeedingApproval],
+                deleted_budget_line_items_ids: []
+            });
+
+            const { result, rerender } = renderSubject({ continueOverRide: undefined });
+
+            await waitFor(() => {
+                expect(result.current.tempBudgetLines).toHaveLength(1);
+            });
+
+            let savePromise;
+            act(() => {
+                savePromise = result.current.handleSave(false, false, true);
+            });
+
+            await waitFor(() => {
+                expect(result.current.showModal).toBe(true);
+            });
+
+            // Simulate pressing the browser Back button while the modal is still open.
+            mockBlockerState = "blocked";
+            rerender();
+
+            expect(result.current.showModal).toBe(false);
+
+            // Hangs (and the test times out) before the fix, since the Promise
+            // handleFinancialSnapshotChanges returned was discarded, not settled.
+            await act(async () => {
+                await savePromise;
+            });
+
+            expect(result.current.hasUnsavedChanges).toBe(false);
+            // Abandoned like "Continue Editing" — nothing was actually sent to approval.
+            expect(updateBudgetLineItemMock).not.toHaveBeenCalled();
+        });
+
+        it("does not re-create a new budget line a second handleSave call already created once (prevents a duplicate write)", async () => {
+            addBudgetLineItemMock.mockReturnValue({
+                unwrap: () => Promise.resolve({ id: 999, created_on: "2026-02-01" })
+            });
+            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+
+            useEditAgreementMock.mockReturnValue({
+                agreement: { id: 1, team_members: [] },
+                services_components: [],
+                deleted_services_components_ids: [],
+                grant_numbers: [],
+                deleted_grant_numbers_ids: [],
+                budget_line_items: [
+                    plannedLineNeedingApproval,
+                    // Not-yet-persisted BLI (no created_on) in the same save as the one above.
+                    { id: "temp-new-1", status: "DRAFT", amount: 500, grant_number_number: null }
+                ],
+                deleted_budget_line_items_ids: []
+            });
+
+            const { result, rerender } = renderSubject({ continueOverRide: undefined });
+
+            await waitFor(() => {
+                expect(result.current.tempBudgetLines).toHaveLength(2);
+            });
+
+            let firstSavePromise;
+            act(() => {
+                firstSavePromise = result.current.handleSave(false, false, true);
+            });
+
+            await waitFor(() => {
+                expect(result.current.showModal).toBe(true);
+            });
+            // The new BLI is created before the approval-gated step opens its modal.
+            expect(addBudgetLineItemMock).toHaveBeenCalledTimes(1);
+
+            // Browser Back interrupts the pending confirmation (same as the test above); the
+            // save-before-leaving modal's own "Save" button then calls handleSave again.
+            mockBlockerState = "blocked";
+            rerender();
+            await act(async () => {
+                await firstSavePromise;
+            });
+
+            await act(async () => {
+                await result.current.handleSave(true, true);
+            });
+
+            // The already-created new BLI must not be POSTed again.
+            expect(addBudgetLineItemMock).toHaveBeenCalledTimes(1);
+            // The approval-gated update for the existing BLI did go through on this second,
+            // uncontested save.
+            expect(updateBudgetLineItemMock).toHaveBeenCalled();
+        });
+    });
+
     describe("ALLOW_PAST_OBLIGATE_BY_DATES", () => {
         it("reads the flag from version data and passes it to the page suite", async () => {
             const suiteModule = await import("./suite");
