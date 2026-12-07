@@ -1125,6 +1125,64 @@ class ProcurementTrackerStepService:
         procurement_action.agreement_total = total
         logger.debug(f"Snapshotted agreement_total {total} onto ProcurementAction {procurement_action.id}")
 
+    def _snapshot_obligated_to_date(self, procurement_action: ProcurementAction, agreement: Agreement) -> None:
+        """
+        Capture everything currently obligated on the agreement (amount plus fees) onto the
+        procurement action, once -- "Obligated to Date" on the Award & Modifications tab
+        (OPS-6489).
+
+        Write-once, exactly like ``_snapshot_agreement_total``: taken live, at the moment of
+        award approval, so a later de-obligation (which reduces a budget line's ``amount`` in
+        place) can never retroactively change what an earlier, already-approved award showed.
+        A live re-query at read time can't tell "obligated before this award" from "obligated
+        after, then de-obligated back down" -- the two look identical. No later mod can exist yet
+        to have carved any budget line out of this scope (OPS-6513 blocks starting a new mod
+        while an earlier one's own award is still unapproved), so every currently Obligated,
+        non-OBE line on the agreement belongs to this action's total.
+
+        Summed in Python over the already-loaded ``agreement.budget_line_items`` (mirroring
+        ``_snapshot_agreement_total``), not a fresh SQL query: the session runs with
+        autoflush disabled (``ops/db.py``), so a SQL aggregate here would still see the
+        pre-transition status for any line ``_handle_award_approval`` just flipped
+        IN_EXECUTION → OBLIGATED a few lines above, in the same uncommitted transaction.
+        """
+        if procurement_action.obligated_to_date is not None:
+            logger.debug(
+                f"ProcurementAction {procurement_action.id} already has obligated_to_date "
+                f"{procurement_action.obligated_to_date} — leaving the existing snapshot untouched"
+            )
+            return
+
+        obligated_lines = [
+            bli
+            for bli in agreement.budget_line_items
+            if bli.status == BudgetLineItemStatus.OBLIGATED and not bli.is_obe
+        ]
+
+        # Unlike _snapshot_agreement_total's $0, a $0 here is not ambiguous: a fully
+        # de-obligated line stays Obligated at $0 by design (AC6, _apply_de_obligation_edits),
+        # so "an Obligated line exists and nets to $0" is a known value, not "we don't know
+        # yet" -- only the absence of any Obligated line at all means TBD.
+        if not obligated_lines:
+            logger.warning(
+                f"Agreement {agreement.id} has no Obligated budget lines at award; "
+                f"leaving ProcurementAction {procurement_action.id}.obligated_to_date NULL"
+            )
+            return
+
+        total = sum((bli.total for bli in obligated_lines), Decimal("0")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+        if total > ProcurementTrackerStepService._AGREEMENT_TOTAL_MAX:
+            logger.error(
+                f"obligated_to_date {total} exceeds Numeric(12, 2) for ProcurementAction "
+                f"{procurement_action.id}; skipping snapshot to protect the award transaction"
+            )
+            return
+
+        procurement_action.obligated_to_date = total
+        logger.debug(f"Snapshotted obligated_to_date {total} onto ProcurementAction {procurement_action.id}")
+
     @staticmethod
     def _budget_lines_awarded_by(procurement_action: ProcurementAction | None, agreement: Agreement) -> list:
         """A contract mod's award obligates only the budget lines that mod executed (OPS-6513);
@@ -1202,6 +1260,7 @@ class ProcurementTrackerStepService:
                     procurement_action.status = ProcurementActionStatus.AWARDED
                     logger.debug("Marked procurement action as AWARDED via award approval")
                     self._snapshot_agreement_total(procurement_action, agreement)
+                    self._snapshot_obligated_to_date(procurement_action, agreement)
 
     def _handle_award_approval_notifications(
         self,

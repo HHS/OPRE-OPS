@@ -131,12 +131,20 @@ class ProcurementAction(BaseModel):
     agreement_total: Mapped[Optional[Decimal]] = mapped_column(
         Numeric(12, 2), nullable=True, comment="Cumulative agreement total after this action"
     )
+    obligated_to_date: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(12, 2),
+        nullable=True,
+        comment="Everything obligated on the agreement through this action, fees included -- a "
+        "write-once snapshot taken at award approval, like agreement_total (OPS-6489)",
+    )
 
-    _TERMINAL_STATUSES = frozenset({
-        ProcurementActionStatus.AWARDED,
-        ProcurementActionStatus.CERTIFIED,
-        ProcurementActionStatus.CANCELLED,
-    })
+    _TERMINAL_STATUSES = frozenset(
+        {
+            ProcurementActionStatus.AWARDED,
+            ProcurementActionStatus.CERTIFIED,
+            ProcurementActionStatus.CANCELLED,
+        }
+    )
 
     @classmethod
     def get_or_create_for_agreement(

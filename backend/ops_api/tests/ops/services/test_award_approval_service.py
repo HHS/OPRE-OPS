@@ -344,6 +344,124 @@ class TestHandleAwardApprovalAgreementTotalSnapshot:
 
 
 # ---------------------------------------------------------------------------
+# _handle_award_approval: obligated_to_date snapshot (OPS-6489)
+# ---------------------------------------------------------------------------
+
+
+class TestHandleAwardApprovalObligatedToDateSnapshot:
+    """obligated_to_date is snapshotted onto the action when the award is approved --
+    taken live at this one moment so a later de-obligation, which reduces a budget
+    line's amount in place, can never retroactively change what an earlier award
+    already showed (see _snapshot_obligated_to_date's own docstring)."""
+
+    def test_snapshot_quantized_to_two_places(self):
+        """The live Obligated total (summed in Python over agreement.budget_line_items,
+        not a SQL query — the session has autoflush disabled, so a query wouldn't see
+        this same call's own IN_EXECUTION -> OBLIGATED transition) is rounded
+        (ROUND_HALF_UP) before it is stored."""
+        from models.procurement_action import AwardType
+
+        service = _make_service()
+        obligated_bli = _make_bli(BudgetLineItemStatus.OBLIGATED)
+        obligated_bli.total = Decimal("1234.5678")
+        obligated_bli.is_obe = False
+        agreement = _make_agreement()
+        agreement.budget_line_items = [obligated_bli]
+        step = _make_step()
+        step.procurement_tracker.agreement = agreement
+        step.procurement_tracker.procurement_action = 1
+
+        proc_action = MagicMock()
+        proc_action.award_type = AwardType.NEW_AWARD
+        proc_action.date_awarded_obligated = None
+        proc_action.agreement_total = Decimal("1234.57")
+        proc_action.obligated_to_date = None
+        service.db_session.get.return_value = proc_action
+
+        service._handle_award_approval(step, "APPROVED", date(2024, 9, 30), _make_current_user())
+
+        assert proc_action.obligated_to_date == Decimal("1234.57")
+
+    def test_zero_total_leaves_snapshot_null(self):
+        """No Obligated budget lines must not be written as 0.00 — write-once + no-backfill
+        would make a stored $0.00 permanently uncorrectable, and formatCurrency renders it
+        as "$0" rather than "TBD"."""
+        from models.procurement_action import AwardType
+
+        service = _make_service()
+        agreement = _make_agreement()
+        agreement.budget_line_items = []
+        step = _make_step()
+        step.procurement_tracker.agreement = agreement
+        step.procurement_tracker.procurement_action = 1
+
+        proc_action = MagicMock()
+        proc_action.award_type = AwardType.NEW_AWARD
+        proc_action.date_awarded_obligated = None
+        proc_action.agreement_total = Decimal("1234.57")
+        proc_action.obligated_to_date = None
+        service.db_session.get.return_value = proc_action
+
+        service._handle_award_approval(step, "APPROVED", date(2024, 9, 30), _make_current_user())
+
+        assert proc_action.obligated_to_date is None
+
+    def test_fully_de_obligated_line_snapshots_known_zero(self):
+        """An Obligated line fully de-obligated down to $0 stays Obligated at $0 by design
+        (AC6, ContractModificationRequestService._apply_de_obligation_edits) -- that is a
+        known value, not missing data, so unlike test_zero_total_leaves_snapshot_null (no
+        Obligated lines at all) the snapshot must store 0.00, not leave it NULL."""
+        from models.procurement_action import AwardType
+
+        service = _make_service()
+        zeroed_bli = _make_bli(BudgetLineItemStatus.OBLIGATED)
+        zeroed_bli.total = Decimal("0.00")
+        zeroed_bli.is_obe = False
+        agreement = _make_agreement()
+        agreement.budget_line_items = [zeroed_bli]
+        step = _make_step()
+        step.procurement_tracker.agreement = agreement
+        step.procurement_tracker.procurement_action = 1
+
+        proc_action = MagicMock()
+        proc_action.award_type = AwardType.NEW_AWARD
+        proc_action.date_awarded_obligated = None
+        proc_action.agreement_total = Decimal("1234.57")
+        proc_action.obligated_to_date = None
+        service.db_session.get.return_value = proc_action
+
+        service._handle_award_approval(step, "APPROVED", date(2024, 9, 30), _make_current_user())
+
+        assert proc_action.obligated_to_date == Decimal("0.00")
+
+    def test_already_set_snapshot_is_untouched(self):
+        """Write-once: an existing snapshot is never overwritten, even if the live
+        budget lines would now sum to something different."""
+        from models.procurement_action import AwardType
+
+        service = _make_service()
+        obligated_bli = _make_bli(BudgetLineItemStatus.OBLIGATED)
+        obligated_bli.total = Decimal("999999.99")
+        obligated_bli.is_obe = False
+        agreement = _make_agreement()
+        agreement.budget_line_items = [obligated_bli]
+        step = _make_step()
+        step.procurement_tracker.agreement = agreement
+        step.procurement_tracker.procurement_action = 1
+
+        proc_action = MagicMock()
+        proc_action.award_type = AwardType.NEW_AWARD
+        proc_action.date_awarded_obligated = date(2024, 9, 30)
+        proc_action.agreement_total = Decimal("1234.57")
+        proc_action.obligated_to_date = Decimal("500.00")
+        service.db_session.get.return_value = proc_action
+
+        service._handle_award_approval(step, "APPROVED", date(2024, 9, 30), _make_current_user())
+
+        assert proc_action.obligated_to_date == Decimal("500.00")
+
+
+# ---------------------------------------------------------------------------
 # _handle_award_approval_notifications: request notification
 # ---------------------------------------------------------------------------
 

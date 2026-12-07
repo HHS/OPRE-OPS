@@ -1,26 +1,22 @@
 """Unit/integration tests for AgreementAwardHistoryService and its label helper."""
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
 
 from models import (
     AaAgreement,
     AgreementMod,
     AgreementType,
     AwardType,
-    BudgetLineItemStatus,
     ContractAgreement,
-    ContractBudgetLineItem,
     ContractModificationEdit,
     GrantAgreement,
     ModificationEditType,
     ModType,
     ProcurementAction,
     ProcurementActionStatus,
-    ProcurementShopFee,
     ProcurementTrackerStatus,
     ProcurementTrackerStepStatus,
     Vendor,
@@ -62,8 +58,10 @@ class TestAgreementAwardHistoryService:
         # Oldest-first: initial award, then modification.
         assert records[0]["fiscal_year_label"] == "FY 2024 Award"
         assert records[0]["modification_number"] == "Base"
+        assert records[0]["is_modification"] is False
         assert records[1]["fiscal_year_label"] == "FY 2025 Contract Modification (01/15/2025)"
         assert records[1]["modification_number"] == "Mod 1"
+        assert records[1]["is_modification"] is True
         assert records[0]["edits"] == []
 
     def test_mod_label_and_award_date_use_the_same_date_when_mod_date_diverges(self, loaded_db, app_ctx):
@@ -116,6 +114,12 @@ class TestAgreementAwardHistoryService:
         assert record["award_date"] == date(2024, 6, 26)
         assert record["award_amount"] == Decimal("1000000.00")
         assert record["contract_total"] == Decimal("5000000.00")
+        # obligated_to_date is a write-once snapshot taken at real award approval (OPS-6489);
+        # this fixture builds the ProcurementAction directly and never sets one, so it reads
+        # back as TBD, same as a legacy/imported cycle would (see test_obligated_to_date_echoes_
+        # the_actions_own_snapshot for the populated case).
+        assert record["obligated_to_date"] is None
+        assert record["is_modification"] is False
         assert record["contract_number"] == "CONTRACT-001"
         assert record["requisition_number"] == "REQ-000444"
         assert record["requisition_approval_date"] == date(2024, 6, 20)
@@ -533,13 +537,16 @@ class TestAgreementAwardHistoryService:
             **kwargs,
         )
 
-    def test_obligated_to_date_sums_each_award_and_the_ones_before_it(self, loaded_db, app_ctx):
-        """OPS-6513: each entry's Obligated to Date is every line obligated through its award, fees
-        included: the initial award's lines, then each contract mod's, in award order. A mod not yet
-        awarded shows TBD, and its lines don't count for earlier entries."""
-        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
+    def test_obligated_to_date_echoes_the_actions_own_snapshot(self, loaded_db, app_ctx):
+        """Obligated to Date is a write-once snapshot taken live at award approval (OPS-6489),
+        exactly like Contract Total -- the service only reads ProcurementAction.obligated_to_date
+        back, never recomputes it. A live re-sum at read time couldn't tell "obligated before
+        this award" from "obligated after, then de-obligated back down" apart (a Copilot-caught
+        regression); the real aggregation is tested where it's actually computed, at approval
+        time -- see TestHandleAwardApprovalObligatedToDateSnapshot (test_award_approval_service.py)
+        and the OPS-6489 section of test_award_approval_review_card.py."""
         agreement = ContractAgreement(
-            name="Award History Obligated To Date Test", agreement_type=AgreementType.CONTRACT
+            name="Award History Obligated To Date Echo Test", agreement_type=AgreementType.CONTRACT
         )
         loaded_db.add(agreement)
         loaded_db.flush()
@@ -549,131 +556,30 @@ class TestAgreementAwardHistoryService:
             award_type=AwardType.NEW_AWARD,
             status=ProcurementActionStatus.AWARDED,
             date_awarded_obligated=date(2024, 6, 26),
+            obligated_to_date=Decimal("3000.00"),
         )
-        mods = []
-        for approved_on, awarded_on in ((date(2025, 1, 1), date(2025, 1, 15)), (date(2025, 3, 1), None)):
-            mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.AS_IS, mod_date=approved_on)
-            loaded_db.add(mod)
-            loaded_db.flush()
-            mods.append(
-                ProcurementAction(
-                    agreement_id=agreement.id,
-                    agreement_mod_id=mod.id,
-                    award_type=AwardType.MODIFICATION,
-                    status=ProcurementActionStatus.AWARDED if awarded_on else ProcurementActionStatus.PLANNED,
-                    date_awarded_obligated=awarded_on,
-                )
-            )
-        loaded_db.add_all([award, *mods])
+        mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.AS_IS, mod_date=date(2025, 1, 1))
+        loaded_db.add(mod)
         loaded_db.flush()
-        awarded_mod, pending_mod = mods
-        make_awarded_tracker(loaded_db, agreement.id, award.id)
-        make_awarded_tracker(loaded_db, agreement.id, awarded_mod.id)
-        make_awarded_tracker(
-            loaded_db,
-            agreement.id,
-            pending_mod.id,
-            tracker_status=ProcurementTrackerStatus.ACTIVE,
-            award_step_status=ProcurementTrackerStepStatus.PENDING,
-            award_approval_status=None,
-        )
-
-        def line(amount, status=BudgetLineItemStatus.OBLIGATED, **kwargs):
-            return ContractBudgetLineItem(
-                agreement_id=agreement.id,
-                amount=Decimal(amount),
-                status=status,
-                procurement_shop_fee_id=fee.id,
-                **kwargs,
-            )
-
-        lines = [
-            line("1000.00"),  # obligated by the initial award (not linked to it)
-            line("2000.00", procurement_action_id=award.id),  # obligated by the initial award (linked)
-            line("500.00", procurement_action_id=awarded_mod.id),  # obligated by the awarded mod
-            line("300.00", status=BudgetLineItemStatus.IN_EXECUTION, procurement_action_id=pending_mod.id),
-            line("999.00", is_obe=True),  # OBE: never counted
-        ]
-        loaded_db.add_all(lines)
-        loaded_db.commit()
-        rate = Decimal(str(fee.fee)) / Decimal("100")
-
-        def with_fee(amount):
-            return (Decimal(amount) * (1 + rate)).quantize(Decimal("0.01"))
-
-        try:
-            records = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
-            assert [record["is_modification"] for record in records] == [False, True, True]
-            initial, mod, pending = records
-            assert initial["obligated_to_date"] == with_fee("3000.00")
-            assert mod["obligated_to_date"] == with_fee("3500.00")
-            assert pending["obligated_to_date"] is None
-        finally:
-            for budget_line in lines:
-                loaded_db.delete(budget_line)
-            loaded_db.commit()
-            cleanup_award_history(loaded_db, agreement)
-
-    def test_obligated_to_date_treats_a_legacy_modification_cycle_as_a_later_award(self, loaded_db, app_ctx):
-        """OPS-6513: the data import can create a MODIFICATION cycle with no AgreementMod. Its lines
-        count only from its own award on, not toward the initial award's Obligated to Date. A line
-        already Obligated on a modification action with no award date (obligated before OPS) still
-        counts from the initial award on."""
-        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
-        agreement = ContractAgreement(name="Award History Legacy Cycle Test", agreement_type=AgreementType.CONTRACT)
-        loaded_db.add(agreement)
-        loaded_db.flush()
-        award = ProcurementAction(
+        # Never snapshotted (e.g. a legacy data-import cycle, or a mod not yet awarded) -- stays TBD.
+        mod_action = ProcurementAction(
             agreement_id=agreement.id,
-            award_type=AwardType.NEW_AWARD,
-            status=ProcurementActionStatus.AWARDED,
-            date_awarded_obligated=date(2024, 6, 26),
-        )
-        legacy_cycle = ProcurementAction(
-            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
             award_type=AwardType.MODIFICATION,
             status=ProcurementActionStatus.AWARDED,
-            date_awarded_obligated=date(2025, 2, 1),
+            date_awarded_obligated=date(2025, 1, 1),
         )
-        undated_legacy_cycle = ProcurementAction(
-            agreement_id=agreement.id,
-            award_type=AwardType.MODIFICATION,
-            status=ProcurementActionStatus.PLANNED,
-        )
-        loaded_db.add_all([award, legacy_cycle, undated_legacy_cycle])
+        loaded_db.add_all([award, mod_action])
         loaded_db.flush()
         make_awarded_tracker(loaded_db, agreement.id, award.id)
-        make_awarded_tracker(loaded_db, agreement.id, legacy_cycle.id)
-        lines = [
-            ContractBudgetLineItem(
-                agreement_id=agreement.id,
-                amount=Decimal(amount),
-                status=BudgetLineItemStatus.OBLIGATED,
-                procurement_shop_fee_id=fee.id,
-                procurement_action_id=action_id,
-            )
-            for amount, action_id in (
-                ("1000.00", None),  # the initial award's
-                ("400.00", legacy_cycle.id),  # obligated by the legacy cycle's award
-                ("250.00", undated_legacy_cycle.id),  # obligated before OPS, on an undated cycle
-            )
-        ]
-        loaded_db.add_all(lines)
+        make_awarded_tracker(loaded_db, agreement.id, mod_action.id)
         loaded_db.commit()
-        rate = Decimal(str(fee.fee)) / Decimal("100")
-
-        def with_fee(amount):
-            return (Decimal(amount) * (1 + rate)).quantize(Decimal("0.01"))
 
         try:
-            initial, legacy = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
-            assert initial["fiscal_year_label"] == "FY 2024 Award"
-            assert initial["obligated_to_date"] == with_fee("1250.00")
-            assert legacy["obligated_to_date"] == with_fee("1650.00")
+            initial, mod_record = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert initial["obligated_to_date"] == Decimal("3000.00")
+            assert mod_record["obligated_to_date"] is None
         finally:
-            for budget_line in lines:
-                loaded_db.delete(budget_line)
-            loaded_db.commit()
             cleanup_award_history(loaded_db, agreement)
 
     def test_contract_mod_is_listed_from_approval_with_award_fields_empty(self, loaded_db, app_ctx):
@@ -857,3 +763,256 @@ class TestAgreementAwardHistoryService:
         finally:
             loaded_db.delete(agreement)
             loaded_db.commit()
+
+
+class TestDeObligationTotals:
+    """OPS-6489 follow-up: ``original_obligated_amount`` / ``total_de_obligated_to_date`` on a
+    mod's own record (AC27), summed across its ``DE_OBLIGATION`` edits -- see
+    ``_de_obligation_totals_by_mod`` on ``agreement_award_history.py``. These two fields are the
+    only de-obligation-specific addition on top of OPS-6513's generic mod-tracking: everything
+    else about when/how a mod's record appears is already covered by
+    ``TestAgreementAwardHistoryService``."""
+
+    @staticmethod
+    def _contract_mod_in_procurement(loaded_db, name, mod_type=ModType.DE_OBLIGATION):
+        """An agreement with a contract mod the Division Director approved, in procurement,
+        same shape as ``TestAgreementAwardHistoryService._contract_mod_in_procurement`` but
+        without needing the award-step fixture plumbing this suite doesn't use."""
+        agreement = ContractAgreement(name=name, agreement_type=AgreementType.CONTRACT)
+        loaded_db.add(agreement)
+        loaded_db.flush()
+        mod = AgreementMod(agreement_id=agreement.id, mod_type=mod_type, mod_date=date(2026, 3, 1))
+        loaded_db.add(mod)
+        loaded_db.flush()
+        action = ProcurementAction(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            award_type=AwardType.MODIFICATION,
+            status=ProcurementActionStatus.PLANNED,
+        )
+        loaded_db.add(action)
+        loaded_db.flush()
+        make_awarded_tracker(
+            loaded_db,
+            agreement.id,
+            action.id,
+            tracker_status=ProcurementTrackerStatus.ACTIVE,
+            award_step_status=ProcurementTrackerStepStatus.PENDING,
+            award_approval_status=None,
+        )
+        return agreement, mod
+
+    @staticmethod
+    def _de_obligation_edit(agreement, mod, *, delta, original_snapshot, de_obligated_snapshot, budget_line_item_id):
+        return ContractModificationEdit(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            modification_type=ModificationEditType.DE_OBLIGATION,
+            field="amount",
+            old_value=float(original_snapshot),
+            new_value=float(delta),
+            budget_line_item_id=budget_line_item_id,
+            budget_line_original_obligated_amount=original_snapshot,
+            budget_line_total_de_obligated_to_date=de_obligated_snapshot,
+        )
+
+    def test_populates_on_a_pure_de_obligation_mods_own_record(self, loaded_db, app_ctx):
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals Test")
+        loaded_db.add(
+            self._de_obligation_edit(
+                agreement,
+                mod,
+                delta=20000.0,
+                original_snapshot=Decimal("500000.00"),
+                de_obligated_snapshot=Decimal("100000.00"),
+                budget_line_item_id=9001,
+            )
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("120000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_falls_back_to_old_value_on_a_lines_first_ever_de_obligation(self, loaded_db, app_ctx):
+        """A line's first-ever de-obligation has ``budget_line_original_obligated_amount`` NULL --
+        the hybrid property it's snapshotted from (``BudgetLineItem.original_obligated_amount``)
+        only returns a value once the line has something de-obligated. The fallback must be the
+        edit's own ``old_value`` (the line's amount right before this delta), not a bare
+        ``Decimal("0")`` (a Copilot-suggested gap)."""
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals First-Ever Test")
+        loaded_db.add(
+            ContractModificationEdit(
+                agreement_id=agreement.id,
+                agreement_mod_id=mod.id,
+                modification_type=ModificationEditType.DE_OBLIGATION,
+                field="amount",
+                old_value=500000.0,
+                new_value=20000.0,
+                budget_line_item_id=9001,
+                budget_line_original_obligated_amount=None,
+                budget_line_total_de_obligated_to_date=Decimal("0.00"),
+            )
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("20000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_sums_across_a_mods_bundled_de_obligation_edits(self, loaded_db, app_ctx):
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals Bundled Test")
+        loaded_db.add_all(
+            [
+                self._de_obligation_edit(
+                    agreement,
+                    mod,
+                    delta=20000.0,
+                    original_snapshot=Decimal("500000.00"),
+                    de_obligated_snapshot=Decimal("100000.00"),
+                    budget_line_item_id=9001,
+                ),
+                self._de_obligation_edit(
+                    agreement,
+                    mod,
+                    delta=5000.0,
+                    original_snapshot=Decimal("300000.00"),
+                    de_obligated_snapshot=Decimal("0.00"),
+                    budget_line_item_id=9002,
+                ),
+            ]
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("800000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("125000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_repeated_approvals_on_the_same_line_do_not_double_count(self, loaded_db, app_ctx):
+        """Two separate requests both de-obligating the same $500,000 line join the same mod
+        while it stays in procurement (OPS-6513). The second approval re-snapshots the line's
+        live state -- already reflecting the first approval -- so only the latest edit per line
+        should count, not the sum of both (a Copilot-caught regression on OPS-6489)."""
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals Repeat Line Test")
+        first_edit = self._de_obligation_edit(
+            agreement,
+            mod,
+            delta=100000.0,
+            original_snapshot=Decimal("500000.00"),
+            de_obligated_snapshot=Decimal("0.00"),
+            budget_line_item_id=9001,
+        )
+        first_edit.requested_on = datetime(2026, 3, 1)
+        second_edit = self._de_obligation_edit(
+            agreement,
+            mod,
+            delta=50000.0,
+            original_snapshot=Decimal("500000.00"),
+            # Live snapshot at this approval already includes the first approval's $100,000.
+            de_obligated_snapshot=Decimal("100000.00"),
+            budget_line_item_id=9001,
+        )
+        second_edit.requested_on = datetime(2026, 3, 2)
+        loaded_db.add_all([first_edit, second_edit])
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("150000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_falls_back_to_the_edits_own_snapshot_when_the_budget_line_was_deleted(self, loaded_db, app_ctx):
+        """The edit's own snapshot columns are used regardless of whether the budget line still
+        exists -- the edit never joins back to the (possibly-deleted) line to recompute these."""
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals Deleted Line Test")
+        loaded_db.add(
+            self._de_obligation_edit(
+                agreement,
+                mod,
+                delta=20000.0,
+                original_snapshot=Decimal("500000.00"),
+                de_obligated_snapshot=Decimal("100000.00"),
+                budget_line_item_id=999999,  # never created -- the edit must not need it to exist.
+            )
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("120000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_null_for_a_mod_with_no_de_obligation_edits(self, loaded_db, app_ctx):
+        agreement, mod = self._contract_mod_in_procurement(
+            loaded_db, "De-obligation Totals Non-De-obligation Mod Test", mod_type=ModType.MODIFIED_LOE
+        )
+        loaded_db.add(
+            ContractModificationEdit(
+                agreement_id=agreement.id,
+                agreement_mod_id=mod.id,
+                modification_type=ModificationEditType.MODIFIED_LOE,
+                field="amount",
+                old_value=100.0,
+                new_value=150.0,
+                budget_line_item_id=9001,
+            )
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] is None
+            assert record["total_de_obligated_to_date"] is None
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_populates_even_on_a_mod_mixing_de_obligation_with_other_edits(self, loaded_db, app_ctx):
+        """A mod bundling a de-obligation edit with another edit type is still fully visible
+        (OPS-6513's generic mechanism doesn't exclude it); its de-obligation totals show too --
+        unlike the old synthesized-record mechanism, there's no reason to hide AC27's fields just
+        because the mod also did something else."""
+        agreement, mod = self._contract_mod_in_procurement(
+            loaded_db, "De-obligation Totals Mixed Mod Test", mod_type=ModType.MODIFIED_LOE
+        )
+        loaded_db.add_all(
+            [
+                self._de_obligation_edit(
+                    agreement,
+                    mod,
+                    delta=20000.0,
+                    original_snapshot=Decimal("500000.00"),
+                    de_obligated_snapshot=Decimal("100000.00"),
+                    budget_line_item_id=9001,
+                ),
+                ContractModificationEdit(
+                    agreement_id=agreement.id,
+                    agreement_mod_id=mod.id,
+                    modification_type=ModificationEditType.MODIFIED_LOE,
+                    field="amount",
+                    old_value=100.0,
+                    new_value=150.0,
+                    budget_line_item_id=9002,
+                ),
+            ]
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("120000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
