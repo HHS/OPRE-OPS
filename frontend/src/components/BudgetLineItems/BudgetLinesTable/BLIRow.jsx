@@ -308,7 +308,7 @@ const BLIRow = ({
                 {hasApprovedDeObligation && (
                     <dl className="grid-col-3 margin-top-0 font-12px">
                         <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                        <dd className="margin-0">{formatCurrency(budgetLine.original_obligated_amount)}</dd>
+                        <dd className="margin-0">{formatCurrency(budgetLine?.original_obligated_amount)}</dd>
                     </dl>
                 )}
                 {!hasApprovedDeObligation && (
@@ -318,7 +318,7 @@ const BLIRow = ({
                 )}
             </div>
             {/* Same fields and positions as the pending row above (Figma). */}
-            {hasApprovedDeObligation && modificationDetailsRow(budgetLine.total_de_obligated_to_date)}
+            {hasApprovedDeObligation && modificationDetailsRow(budgetLine?.total_de_obligated_to_date)}
         </td>
     );
     return (
