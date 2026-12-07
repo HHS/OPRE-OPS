@@ -15,6 +15,8 @@ from models import (
     ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationEdit,
+    ContractModificationRequest,
+    ContractModificationRequestStatus,
     GrantAgreement,
     ModificationEditType,
     ModType,
@@ -682,6 +684,80 @@ class TestAgreementAwardHistoryService:
             loaded_db.commit()
             cleanup_award_history(loaded_db, agreement)
 
+    def test_obligated_to_date_stays_stable_after_a_later_de_obligation(self, loaded_db, app_ctx):
+        """OPS-6489: a de-obligation reduces a line's live amount in place, so recomputing an
+        earlier award's Obligated to Date straight from today's state would otherwise shrink a
+        figure a reviewer already approved, after the fact (a Copilot-caught regression).
+        ``_de_obligation_corrections_by_line`` must add the de-obligated amount (with fees) back
+        in for any award approved before the de-obligation's own approval."""
+        fee = loaded_db.scalars(select(ProcurementShopFee).where(ProcurementShopFee.fee > 0)).first()
+        agreement = ContractAgreement(
+            name="Award History De-obligation Stability Test", agreement_type=AgreementType.CONTRACT
+        )
+        loaded_db.add(agreement)
+        loaded_db.flush()
+
+        award = ProcurementAction(
+            agreement_id=agreement.id,
+            award_type=AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.AWARDED,
+            date_awarded_obligated=date(2024, 6, 26),
+        )
+        loaded_db.add(award)
+        loaded_db.flush()
+        make_awarded_tracker(loaded_db, agreement.id, award.id)
+
+        # $1,000 obligated at award time; already reduced by a later $400 de-obligation, so its
+        # live amount is $600 -- what Obligated to Date must NOT reflect for this, earlier, award.
+        line = ContractBudgetLineItem(
+            agreement_id=agreement.id,
+            amount=Decimal("600.00"),
+            status=BudgetLineItemStatus.OBLIGATED,
+            procurement_shop_fee_id=fee.id,
+            procurement_action_id=award.id,
+        )
+        loaded_db.add(line)
+        loaded_db.flush()
+
+        mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.DE_OBLIGATION, mod_date=date(2025, 1, 1))
+        loaded_db.add(mod)
+        loaded_db.flush()
+        de_obligation_edit = ContractModificationEdit(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id,
+            modification_type=ModificationEditType.DE_OBLIGATION,
+            field="amount",
+            old_value=1000.0,
+            new_value=400.0,
+            budget_line_item_id=line.id,
+            budget_line_original_obligated_amount=Decimal("1000.00"),
+            budget_line_total_de_obligated_to_date=Decimal("0.00"),
+        )
+        loaded_db.add(de_obligation_edit)
+        loaded_db.flush()
+        request = ContractModificationRequest(
+            agreement_id=agreement.id,
+            status=ContractModificationRequestStatus.APPROVED,
+            # Approved months after the award -- after the figure was already shown to a reviewer.
+            reviewed_on=datetime(2025, 1, 1),
+            agreement_mod_id=mod.id,
+        )
+        request.edits.append(de_obligation_edit)
+        loaded_db.add(request)
+        loaded_db.commit()
+        rate = Decimal(str(fee.fee)) / Decimal("100")
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            # The original, pre-de-obligation $1,000 plus fees -- not today's $600 plus fees.
+            assert record["obligated_to_date"] == (Decimal("1000.00") * (1 + rate)).quantize(Decimal("0.01"))
+        finally:
+            loaded_db.delete(request)
+            loaded_db.flush()
+            loaded_db.delete(line)
+            loaded_db.commit()
+            cleanup_award_history(loaded_db, agreement)
+
     def test_contract_mod_is_listed_from_approval_with_award_fields_empty(self, loaded_db, app_ctx):
         """OPS-6513: a contract mod shows from the Division Director's approval, labeled with
         the approval date, before its award is approved."""
@@ -934,6 +1010,35 @@ class TestDeObligationTotals:
             (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
             assert record["original_obligated_amount"] == Decimal("500000.00")
             assert record["total_de_obligated_to_date"] == Decimal("120000.00")
+        finally:
+            cleanup_award_history(loaded_db, agreement)
+
+    def test_falls_back_to_old_value_on_a_lines_first_ever_de_obligation(self, loaded_db, app_ctx):
+        """A line's first-ever de-obligation has ``budget_line_original_obligated_amount`` NULL --
+        the hybrid property it's snapshotted from (``BudgetLineItem.original_obligated_amount``)
+        only returns a value once the line has something de-obligated. The fallback must be the
+        edit's own ``old_value`` (the line's amount right before this delta), not a bare
+        ``Decimal("0")`` (a Copilot-suggested gap)."""
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "De-obligation Totals First-Ever Test")
+        loaded_db.add(
+            ContractModificationEdit(
+                agreement_id=agreement.id,
+                agreement_mod_id=mod.id,
+                modification_type=ModificationEditType.DE_OBLIGATION,
+                field="amount",
+                old_value=500000.0,
+                new_value=20000.0,
+                budget_line_item_id=9001,
+                budget_line_original_obligated_amount=None,
+                budget_line_total_de_obligated_to_date=Decimal("0.00"),
+            )
+        )
+        loaded_db.commit()
+
+        try:
+            (record,) = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
+            assert record["original_obligated_amount"] == Decimal("500000.00")
+            assert record["total_de_obligated_to_date"] == Decimal("20000.00")
         finally:
             cleanup_award_history(loaded_db, agreement)
 
