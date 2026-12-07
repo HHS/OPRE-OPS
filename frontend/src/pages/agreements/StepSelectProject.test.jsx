@@ -432,6 +432,34 @@ describe("StepSelectProject", () => {
             expect(screen.queryByTestId("save-changes-modal")).not.toBeInTheDocument();
         });
 
+        // [S1] fix (OPS-1081, review round 4): showModal (opened directly by the page's own
+        // Cancel button) and this effect's own blocked-navigation response were independent
+        // triggers -- pressing browser Back while the Cancel confirmation was still open left
+        // both ConfirmationModal and SaveChangesAndExitModal mounted at once, sharing the same
+        // hardcoded ops-modal/ops-modal-heading/ops-modal-description ids and each with its own
+        // Tab-trap.
+        it("closes the Cancel confirmation once browser-back's own save modal takes over, instead of layering on top of it", async () => {
+            const user = userEvent.setup();
+            mockSelectedProject = { id: 1, title: "Child Care Research" };
+            mockAgreement = { name: "My New Agreement" };
+            const { rerender } = renderComponent();
+
+            await user.click(screen.getByRole("button", { name: /cancel/i }));
+            expect(screen.getByTestId("confirmation-modal")).toBeInTheDocument();
+
+            blockerState = "blocked";
+            rerender(
+                <Provider store={store}>
+                    <MemoryRouter>
+                        <StepSelectProject {...defaultProps} />
+                    </MemoryRouter>
+                </Provider>
+            );
+
+            expect(screen.queryByTestId("confirmation-modal")).not.toBeInTheDocument();
+            expect(screen.getByTestId("save-changes-modal")).toBeInTheDocument();
+        });
+
         it("creates the agreement and resumes the original blocked navigation when Save is confirmed", async () => {
             const user = userEvent.setup();
             blockerState = "blocked";

@@ -218,8 +218,18 @@ export const StepSelectProject = ({
     // Browser Back with an unsaved project selection opens a confirmation modal rather than a
     // separate "leave without saving" modal — confirming cancels the agreement (same action as
     // the Cancel button) instead of resuming navigation to wherever Back was headed.
+    //
+    // showModal (opened directly by the page's own Cancel/Exit button, handleCancel/handleExit
+    // above) and this effect's own response to the blocker are independent triggers — pressing
+    // browser Back while a Cancel/Exit confirmation from an explicit click is still open would
+    // otherwise layer a second modal (SaveChangesAndExitModal, or a second ConfirmationModal with
+    // different content) on top of it, sharing the same hardcoded DOM ids and each registering
+    // its own Tab-trap (OPS-1081, mirrors the identical fix in CreateBLIsAndSCs.jsx). Abandon the
+    // stale one first, the same as the user choosing "Continue Editing" on it, so this effect's
+    // own response takes over cleanly.
     React.useEffect(() => {
         if (blocker.state === "blocked") {
+            setShowModal(false);
             if (isEditMode || isReviewMode) {
                 handleCancel();
             } else if (agreement?.name) {

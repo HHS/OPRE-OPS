@@ -59,11 +59,15 @@ vi.mock("../../../hooks/useHasStateChanged.hooks", () => ({
 }));
 
 const navigationBlockerOptionsMock = vi.fn();
+// Lets a test flip the blocker's own modal to "showing" on a rerender, to simulate the browser-
+// back blocker engaging while an unrelated showModal confirmation (e.g. handleCancel's) is still
+// open (OPS-1081, review round 4).
+let mockShowBlockerModal = false;
 vi.mock("../../../hooks/useNavigationBlocker.hooks", () => ({
     __esModule: true,
     default: (options) => ({
         ...navigationBlockerOptionsMock(options),
-        showBlockerModal: false,
+        showBlockerModal: mockShowBlockerModal,
         setShowBlockerModal: vi.fn(),
         blockerModalProps: {},
         setIsCancelling: setIsCancellingMock
@@ -139,6 +143,10 @@ const setLazyQueryResult = (count) => {
     unwrapMock.mockResolvedValueOnce({ count, agreements: [] });
     triggerGetAgreementsMock.mockReturnValueOnce({ unwrap: unwrapMock });
 };
+
+afterEach(() => {
+    mockShowBlockerModal = false;
+});
 
 describe("useAgreementEditForm uniqueness checks", () => {
     beforeEach(() => {
@@ -1800,5 +1808,53 @@ describe("useAgreementEditForm - agreement name in success alerts", () => {
         expect(setAlertMock).toHaveBeenCalledWith(
             expect.objectContaining({ message: `The agreement ${ESCAPED_NAME} has been successfully created.` })
         );
+    });
+});
+
+// [S1] fix (OPS-1081, review round 4): showModal (opened directly by handleCancel/the
+// procurement-shop-change confirmation) and showBlockerModal (useNavigationBlocker's own
+// save-before-leaving/exit modal) were independent triggers -- pressing browser Back while a
+// Cancel confirmation was still open left both ConfirmationModal and SaveChangesAndExitModal
+// mounted at once, sharing the same hardcoded ops-modal/ops-modal-heading/ops-modal-description
+// ids and each with its own Tab-trap.
+describe("useAgreementEditForm - showModal / showBlockerModal mutual exclusion", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        useLocationMock.mockReturnValue({ pathname: "/agreements/1/edit" });
+        useSelectorMock.mockReturnValue(false);
+        hasStateChangedMock.mockReturnValue(false);
+        useEditAgreementDispatchMock.mockReturnValue(vi.fn());
+        useSetStateMock.mockReturnValue(vi.fn());
+        useUpdateAgreementMock.mockReturnValue(vi.fn());
+        useEditAgreementMock.mockReturnValue(
+            makeEditState({ id: 42, agreement_type: "CONTRACT", name: "My Agreement" })
+        );
+        mockShowBlockerModal = false;
+    });
+
+    it("closes the Cancel confirmation once the blocker's own save modal takes over, instead of layering on top of it", () => {
+        const { result, rerender } = renderUseAgreementEditForm();
+
+        act(() => {
+            result.current.handleCancel();
+        });
+        expect(result.current.showModal).toBe(true);
+
+        mockShowBlockerModal = true;
+        rerender();
+
+        expect(result.current.showModal).toBe(false);
+    });
+
+    it("leaves showModal untouched when the blocker's own modal is not showing", () => {
+        const { result, rerender } = renderUseAgreementEditForm();
+
+        act(() => {
+            result.current.handleCancel();
+        });
+
+        rerender();
+
+        expect(result.current.showModal).toBe(true);
     });
 });

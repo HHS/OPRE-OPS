@@ -401,7 +401,7 @@ export const CreateBLIsAndSCs = ({
 
     return (
         <>
-            {showModal && (
+            {showModal && blocker.state !== "blocked" && (
                 <ConfirmationModal
                     {...modalProps}
                     setShowModal={setShowModal}

@@ -366,8 +366,22 @@ const useCreateBLIsAndSCs = (
     // De-obligate/financial-approval) are otherwise fully independent, so both could mount at
     // once (e.g. open Delete on a budget line, then press the browser Back button before
     // resolving it). They share hardcoded DOM ids, which breaks aria-labelledby/aria-describedby
-    // resolution, and each registers its own Tab-trap. Closing the in-step confirmation here lets
-    // the save-before-leaving modal take over cleanly instead of layering on top of it.
+    // resolution, and each registers its own Tab-trap.
+    //
+    // CreateBLIsAndSCs.jsx's own render condition (`showModal && blocker.state !== "blocked"`)
+    // is what actually prevents both from being in the DOM at once: React unmounts
+    // ConfirmationModal and mounts SaveChangesAndExitModal in the SAME commit (cleanup functions
+    // for removed components run before mount effects for new ones), so SaveChangesAndExitModal's
+    // own focus capture sees the correct, already-restored activeElement and wins the hand-off.
+    // Discovered the hard way: an earlier version of this fix used ONLY this effect's
+    // setShowModal(false) to close ConfirmationModal, one render later than the DOM committed
+    // with both modals present -- ConfirmationModal's unmount cleanup then restored focus to a
+    // stale pre-ConfirmationModal element, stealing focus out of the still-open
+    // SaveChangesAndExitModal (a reachable, non-self-correcting broken focus trap).
+    //
+    // This effect's remaining job is state hygiene: reset showModal here too, so it doesn't
+    // reappear once the blocker later resets to "unblocked" (e.g. the user clicks "Continue
+    // Editing" on SaveChangesAndExitModal), and settle whatever confirmation Promise was pending.
     React.useEffect(() => {
         if (blocker.state === "blocked" && showModal) {
             // Settle (don't discard) whatever confirmation is pending -- same as the user

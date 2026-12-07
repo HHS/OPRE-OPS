@@ -694,6 +694,22 @@ const useAgreementEditForm = (
         }
     });
 
+    // showModal (opened directly by handleCancel/the procurement-shop-change confirmation above)
+    // and showBlockerModal (useNavigationBlocker's own save-before-leaving/exit modal) are
+    // independent triggers — pressing browser Back while a Cancel confirmation from an explicit
+    // click is still open would otherwise layer SaveChangesAndExitModal on top of it, sharing the
+    // same hardcoded DOM ids and each registering its own Tab-trap (OPS-1081, mirrors the
+    // identical fix in CreateBLIsAndSCs.jsx/StepSelectProject.jsx). Abandon the stale one first,
+    // the same as the user choosing "Continue Editing" on it, so the blocker's own modal takes
+    // over cleanly. Neither handleCancel's nor the shop-change confirmation's handleConfirm is
+    // awaited by any caller, so there's no pending Promise to settle here, unlike
+    // CreateBLIsAndSCs.hooks.js's financial-approval confirmation.
+    React.useEffect(() => {
+        if (showBlockerModal && showModal) {
+            setShowModal(false);
+        }
+    }, [showBlockerModal, showModal]);
+
     const wasEditModeRef = React.useRef(isEditMode);
     React.useEffect(() => {
         if (!wasEditModeRef.current && isEditMode) {

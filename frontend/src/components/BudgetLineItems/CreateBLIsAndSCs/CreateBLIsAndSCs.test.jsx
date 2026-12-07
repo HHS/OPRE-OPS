@@ -110,9 +110,13 @@ const renderComponent = (hookOverrides = {}) => {
 // non-exclusive render conditions (`showModal` vs `blocker.state === "blocked"`). Opening one
 // while the other was also active clobbered its content/handlers and rendered two dialogs with
 // duplicate `ops-modal`/`ops-modal-heading`/`ops-modal-description` ids. They now read from
-// separate state (modalProps vs saveModalProps).
+// separate state (modalProps vs saveModalProps) -- and, per the review-round-4 fix below, their
+// render conditions are mutually exclusive too, so the two components are never both in the DOM
+// at once (not even for one commit): if they were, `ConfirmationModal`'s unmount-restore-focus
+// cleanup would run a render after `SaveChangesAndExitModal` already captured and moved focus,
+// stealing it back out to whatever was focused before `ConfirmationModal` ever opened.
 describe("CreateBLIsAndSCs modal state", () => {
-    it("renders the Delete confirmation and the browser-back save modal independently, with distinct content", () => {
+    it("hides the in-step confirmation once the browser-back save modal takes over, instead of layering on top of it", () => {
         renderComponent({
             showModal: true,
             modalProps: {
@@ -127,9 +131,9 @@ describe("CreateBLIsAndSCs modal state", () => {
             }
         });
 
-        expect(screen.getByText("Are you sure you want to delete budget line BL 1?")).toBeInTheDocument();
+        expect(screen.queryByText("Are you sure you want to delete budget line BL 1?")).not.toBeInTheDocument();
         expect(screen.getByText("Save changes before leaving?")).toBeInTheDocument();
-        expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+        expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
         expect(screen.getAllByRole("button", { name: "Save Changes" })).toHaveLength(1);
     });
 
