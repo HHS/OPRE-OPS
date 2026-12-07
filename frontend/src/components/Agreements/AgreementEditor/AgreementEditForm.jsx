@@ -162,6 +162,7 @@ const AgreementEditForm = ({
         res,
         showBlockerModal,
         setShowBlockerModal,
+        isBlocked,
         blockerModalProps,
         saveAgreement,
         verifyUniquenessBeforeSubmit,
@@ -263,7 +264,7 @@ const AgreementEditForm = ({
 
     return (
         <>
-            {showModal && (
+            {showModal && !isBlocked && (
                 <ConfirmationModal
                     {...modalProps}
                     setShowModal={setShowModal}

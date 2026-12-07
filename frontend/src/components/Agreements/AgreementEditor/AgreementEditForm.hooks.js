@@ -657,52 +657,61 @@ const useAgreementEditForm = (
     // on step 1. In review mode (EditAgreementAndBudgetLines) the page registers its own blocker
     // covering both agreement and BLI changes. Disable the form-level blocker there so only one
     // blocker is live at a time — React Router supports only one per router.
-    const { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling } = useNavigationBlocker({
-        hasChanged: isCreateMode || (!isReviewMode && hasAgreementChanged),
-        saveChanges: blockerSaveChanges,
-        onExit: blockerOnExit,
-        // OPS-1081: blockerSaveChanges can now actually hit the network (createNewAgreementDraft,
-        // for a brand-new agreement), so a rejection needs to be surfaced — without this, the
-        // hook's own catch block only logs to the console and silently resets the blocker,
-        // leaving the user on the page with no sign anything went wrong. No redirectUrl: stay put
-        // so the user can fix whatever caused the failure (e.g. a duplicate title) and retry,
-        // matching StepSelectProject.jsx's handleSaveBeforeLeaving for the same helper.
-        onSaveError: () => {
-            setAlert({
-                type: "error",
-                heading: "Error",
-                message: "An error occurred while saving the agreement."
-            });
-        },
-        requiresCorModification,
-        exitConfig: {
-            enabled: isCreateMode && !agreementTitle,
-            heading: exitHeading ?? EXIT_CREATING_AGREEMENT_HEADING,
-            actionButtonText: EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
-            onConfirm: cancelAgreementCreation
-        },
-        // OPS-1081: once a title is entered, browser-back offers to save a draft of the brand-new
-        // agreement rather than framing it as "changes" -- isCreateMode is never true alongside
-        // requiresApproval/requiresCorModification (neither applies to a not-yet-saved agreement),
-        // so this never collides with those variants in useNavigationBlocker's default branch.
-        saveConfig: {
-            enabled: isCreateMode,
-            heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
-            description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
-            actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
-            tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
-        }
-    });
+    const { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBlocked } =
+        useNavigationBlocker({
+            hasChanged: isCreateMode || (!isReviewMode && hasAgreementChanged),
+            saveChanges: blockerSaveChanges,
+            onExit: blockerOnExit,
+            // OPS-1081: blockerSaveChanges can now actually hit the network (createNewAgreementDraft,
+            // for a brand-new agreement), so a rejection needs to be surfaced — without this, the
+            // hook's own catch block only logs to the console and silently resets the blocker,
+            // leaving the user on the page with no sign anything went wrong. No redirectUrl: stay put
+            // so the user can fix whatever caused the failure (e.g. a duplicate title) and retry,
+            // matching StepSelectProject.jsx's handleSaveBeforeLeaving for the same helper.
+            onSaveError: () => {
+                setAlert({
+                    type: "error",
+                    heading: "Error",
+                    message: "An error occurred while saving the agreement."
+                });
+            },
+            requiresCorModification,
+            exitConfig: {
+                enabled: isCreateMode && !agreementTitle,
+                heading: exitHeading ?? EXIT_CREATING_AGREEMENT_HEADING,
+                actionButtonText: EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
+                onConfirm: cancelAgreementCreation
+            },
+            // OPS-1081: once a title is entered, browser-back offers to save a draft of the brand-new
+            // agreement rather than framing it as "changes" -- isCreateMode is never true alongside
+            // requiresApproval/requiresCorModification (neither applies to a not-yet-saved agreement),
+            // so this never collides with those variants in useNavigationBlocker's default branch.
+            saveConfig: {
+                enabled: isCreateMode,
+                heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
+                description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+                actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
+                tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
+            }
+        });
 
     // showModal (opened directly by handleCancel/the procurement-shop-change confirmation above)
-    // and showBlockerModal (useNavigationBlocker's own save-before-leaving/exit modal) are
-    // independent triggers — pressing browser Back while a Cancel confirmation from an explicit
-    // click is still open would otherwise layer SaveChangesAndExitModal on top of it, sharing the
-    // same hardcoded DOM ids and each registering its own Tab-trap (OPS-1081, mirrors the
-    // identical fix in CreateBLIsAndSCs.jsx/StepSelectProject.jsx). Abandon the stale one first,
-    // the same as the user choosing "Continue Editing" on it, so the blocker's own modal takes
-    // over cleanly. Neither handleCancel's nor the shop-change confirmation's handleConfirm is
-    // awaited by any caller, so there's no pending Promise to settle here, unlike
+    // and the blocker's own save-before-leaving/exit modal are independent triggers — pressing
+    // browser Back while a Cancel confirmation from an explicit click is still open would
+    // otherwise layer SaveChangesAndExitModal on top of it, sharing the same hardcoded DOM ids
+    // and each registering its own Tab-trap (OPS-1081, mirrors the identical fix in
+    // CreateBLIsAndSCs.jsx/StepSelectProject.jsx). AgreementEditForm.jsx's render condition
+    // (`showModal && !isBlocked`) is what actually prevents both from being in the DOM at once --
+    // isBlocked comes straight from useNavigationBlocker's own blocker.state in this same render,
+    // not from showBlockerModal, which lags blocker.state by one commit (it's set by a separate
+    // effect inside useNavigationBlocker): keying the render condition off showBlockerModal
+    // instead reintroduces the exact broken-focus-trap bug this fix closes elsewhere (OPS-1081
+    // review round 5 regression, found independently by all four reviewer agents).
+    //
+    // This effect's remaining job is state hygiene only: reset showModal here too, so it doesn't
+    // reappear once the blocker later resets (e.g. the user clicks "Continue Editing" on
+    // SaveChangesAndExitModal). Neither handleCancel's nor the shop-change confirmation's
+    // handleConfirm is awaited by any caller, so there's no pending Promise to settle here, unlike
     // CreateBLIsAndSCs.hooks.js's financial-approval confirmation.
     React.useEffect(() => {
         if (showBlockerModal && showModal) {
@@ -994,6 +1003,7 @@ const useAgreementEditForm = (
         res,
         showBlockerModal,
         setShowBlockerModal,
+        isBlocked,
         blockerModalProps,
         saveAgreement,
         verifyUniquenessBeforeSubmit,

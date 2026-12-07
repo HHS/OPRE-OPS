@@ -232,5 +232,13 @@ export default function useNavigationBlocker({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [blocker.state, blockerLocationKey, requiresApproval, requiresCorModification, saveConfig?.enabled]);
 
-    return { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBypassingRef };
+    // Derived directly from blocker.state in this same render (not a separate piece of state set
+    // by the effect above) -- callers that need to hide their OWN modal exactly when this hook's
+    // modal takes over must key off this, not off showBlockerModal, which lags blocker.state by
+    // one commit (it's set by the effect above, which only runs after this render commits). Using
+    // showBlockerModal for that purpose reopens the dual-modal/broken-focus-trap bug this hook's
+    // own showBlockerModal effect otherwise causes (OPS-1081, review round 5).
+    const isBlocked = blocker.state === "blocked";
+
+    return { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBypassingRef, isBlocked };
 }
