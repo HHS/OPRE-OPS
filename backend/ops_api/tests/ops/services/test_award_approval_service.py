@@ -406,6 +406,34 @@ class TestHandleAwardApprovalObligatedToDateSnapshot:
 
         assert proc_action.obligated_to_date is None
 
+    def test_fully_de_obligated_line_snapshots_known_zero(self):
+        """An Obligated line fully de-obligated down to $0 stays Obligated at $0 by design
+        (AC6, ContractModificationRequestService._apply_de_obligation_edits) -- that is a
+        known value, not missing data, so unlike test_zero_total_leaves_snapshot_null (no
+        Obligated lines at all) the snapshot must store 0.00, not leave it NULL."""
+        from models.procurement_action import AwardType
+
+        service = _make_service()
+        zeroed_bli = _make_bli(BudgetLineItemStatus.OBLIGATED)
+        zeroed_bli.total = Decimal("0.00")
+        zeroed_bli.is_obe = False
+        agreement = _make_agreement()
+        agreement.budget_line_items = [zeroed_bli]
+        step = _make_step()
+        step.procurement_tracker.agreement = agreement
+        step.procurement_tracker.procurement_action = 1
+
+        proc_action = MagicMock()
+        proc_action.award_type = AwardType.NEW_AWARD
+        proc_action.date_awarded_obligated = None
+        proc_action.agreement_total = Decimal("1234.57")
+        proc_action.obligated_to_date = None
+        service.db_session.get.return_value = proc_action
+
+        service._handle_award_approval(step, "APPROVED", date(2024, 9, 30), _make_current_user())
+
+        assert proc_action.obligated_to_date == Decimal("0.00")
+
     def test_already_set_snapshot_is_untouched(self):
         """Write-once: an existing snapshot is never overwritten, even if the live
         budget lines would now sum to something different."""

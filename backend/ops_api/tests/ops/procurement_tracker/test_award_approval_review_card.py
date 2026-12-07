@@ -447,6 +447,87 @@ def test_approve_award_with_no_obligated_lines_leaves_obligated_to_date_null(
     assert action.obligated_to_date is None
 
 
+@pytest.fixture
+def test_fully_de_obligated_award_step(app_ctx, loaded_db):
+    """A NEW_AWARD action for a fresh agreement with exactly one budget line, already
+    Obligated at $0 -- the state AC6 leaves a line in after a full de-obligation
+    (``_apply_de_obligation_edits``: "The line stays Obligated even at $0"). Unlike
+    test_zero_bli_award_step (no budget lines at all), this *is* a known total, so
+    approving it must store 0.00, not leave the snapshot NULL (Copilot-caught regression:
+    the two cases look identical to a bare `total == 0` check, but only the former means
+    TBD)."""
+    agreement = ContractAgreement(
+        name=f"OPS-6489 Fully-De-obligated Award Test {uuid.uuid4()}",
+        description="Agreement with a single zeroed-out Obligated line for the known-zero snapshot test",
+        product_service_code_id=1,
+        agreement_reason=AgreementReason.NEW_REQ,
+        project_officer_id=503,
+        agreement_type=AgreementType.CONTRACT,
+        awarding_entity_id=4,
+        contract_type=ContractType.FIRM_FIXED_PRICE,
+        created_by=503,
+    )
+    loaded_db.add(agreement)
+    loaded_db.flush()
+
+    zeroed_bli = ContractBudgetLineItem(
+        agreement_id=agreement.id,
+        can_id=507,
+        amount=Decimal("0.00"),
+        status=BudgetLineItemStatus.OBLIGATED,
+        date_needed=date(2024, 9, 30),
+        created_by=503,
+    )
+    loaded_db.add(zeroed_bli)
+
+    action = ProcurementAction(
+        agreement_id=agreement.id,
+        award_type=AwardType.NEW_AWARD,
+        status=ProcurementActionStatus.PLANNED,
+        created_by=503,
+    )
+    loaded_db.add(action)
+    loaded_db.flush()
+
+    tracker = DefaultProcurementTracker.create_with_steps(
+        agreement_id=agreement.id,
+        status=ProcurementTrackerStatus.ACTIVE,
+        procurement_action=action.id,
+    )
+    loaded_db.add(tracker)
+    loaded_db.commit()
+
+    award_step = next(s for s in tracker.steps if s.step_type == ProcurementTrackerStepType.AWARD)
+    award_step.status = ProcurementTrackerStepStatus.ACTIVE
+    award_step.award_approval_requested = True
+    award_step.award_approval_requested_by = 500
+    award_step.award_approval_requested_date = date.today()
+    award_step.award_approval_status = None
+    loaded_db.commit()
+
+    yield award_step, action
+
+    loaded_db.rollback()
+
+
+def test_approve_award_with_fully_de_obligated_line_snapshots_known_zero(
+    budget_team_auth_client, test_fully_de_obligated_award_step, loaded_db
+):
+    """An Obligated line that was fully de-obligated down to $0 is a known value, not
+    missing data -- the snapshot must store 0.00, not leave it NULL (TBD)."""
+    award_step, action = test_fully_de_obligated_award_step
+
+    response = budget_team_auth_client.patch(
+        f"/api/v1/procurement-tracker-steps/{award_step.id}",
+        json={"approval_status": "APPROVED", "obligated_date": "2024-09-30"},
+    )
+    assert response.status_code == 200
+
+    loaded_db.refresh(action)
+    assert action.status == ProcurementActionStatus.AWARDED
+    assert action.obligated_to_date == Decimal("0.00")
+
+
 def test_approve_award_obligated_to_date_surfaces_in_award_history(budget_team_auth_client, loaded_db):
     """The snapshot flows through to the Awards & Modifications tab's Obligated to Date --
     closing the loop on the Copilot-caught regression this change fixes. See

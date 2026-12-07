@@ -1153,25 +1153,26 @@ class ProcurementTrackerStepService:
             )
             return
 
-        raw_total = sum(
-            (
-                bli.total
-                for bli in agreement.budget_line_items
-                if bli.status == BudgetLineItemStatus.OBLIGATED and not bli.is_obe
-            ),
-            Decimal("0"),
-        )
-        total = raw_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        obligated_lines = [
+            bli
+            for bli in agreement.budget_line_items
+            if bli.status == BudgetLineItemStatus.OBLIGATED and not bli.is_obe
+        ]
 
-        # Same reasoning as _snapshot_agreement_total: a $0 snapshot would be indistinguishable
-        # from "we know it's $0" and would be permanent (write-once), so leave it NULL (TBD)
-        # instead, still correctable later.
-        if total == 0:
+        # Unlike _snapshot_agreement_total's $0, a $0 here is not ambiguous: a fully
+        # de-obligated line stays Obligated at $0 by design (AC6, _apply_de_obligation_edits),
+        # so "an Obligated line exists and nets to $0" is a known value, not "we don't know
+        # yet" -- only the absence of any Obligated line at all means TBD.
+        if not obligated_lines:
             logger.warning(
                 f"Agreement {agreement.id} has no Obligated budget lines at award; "
                 f"leaving ProcurementAction {procurement_action.id}.obligated_to_date NULL"
             )
             return
+
+        total = sum((bli.total for bli in obligated_lines), Decimal("0")).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
         if total > ProcurementTrackerStepService._AGREEMENT_TOTAL_MAX:
             logger.error(
                 f"obligated_to_date {total} exceeds Numeric(12, 2) for ProcurementAction "
