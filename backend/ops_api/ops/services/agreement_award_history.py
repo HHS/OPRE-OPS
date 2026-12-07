@@ -7,7 +7,8 @@ and the tracker need not be COMPLETED. A contract mod appears from the Division
 Director's approval, with the edits it batched (OPS-6513); its award fields stay empty
 until its award is approved. Data is stitched together from these models:
 
-- ``ProcurementAction`` — one row per award/mod cycle (award/contract totals, award date).
+- ``ProcurementAction`` — one row per award/mod cycle (award/contract totals, obligated-to-date
+  total, award date — the first three write-once, snapshotted live at award approval).
 - ``ProcurementTracker`` / ``DefaultProcurementTrackerStep`` — the AWARD step carries
   vendor + award amount/date, plus the per-cycle Modification # / Purchase Order # /
   Task Order # the COR entered at step 6 (OPS-5892); the PRE_AWARD step carries
@@ -27,7 +28,7 @@ de-obligates funds, summed across that mod's own ``DE_OBLIGATION`` edits -- see
 """
 
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from typing import NamedTuple, Optional
 
 from flask import current_app
@@ -39,11 +40,7 @@ from models import (
     Agreement,
     AgreementType,
     AwardType,
-    BudgetLineItem,
-    BudgetLineItemStatus,
     ContractModificationEdit,
-    ContractModificationRequest,
-    ContractModificationRequestStatus,
     ModificationEditType,
     ProcurementAction,
     ProcurementTracker,
@@ -167,7 +164,6 @@ class AgreementAwardHistoryService:
         ).all()
         agreement_mod_ids = [action.agreement_mod_id for action in actions if action.agreement_mod_id]
         edits_by_mod = self._edits_by_mod(agreement_mod_ids)
-        obligated_to_date = self._obligated_to_date_by_action(agreement_id, actions)
         de_obligation_totals_by_mod = self._de_obligation_totals_by_mod(agreement_mod_ids)
 
         entries = [
@@ -178,7 +174,6 @@ class AgreementAwardHistoryService:
                 task_order_number=task_order_number,
                 contract_number=contract_number,
                 edits=edits_by_mod.get(action.agreement_mod_id, []),
-                obligated_to_date=obligated_to_date.get(action.id),
                 de_obligation_totals=de_obligation_totals_by_mod.get(action.agreement_mod_id),
             )
             for action in actions
@@ -234,132 +229,6 @@ class AgreementAwardHistoryService:
                 continue
             by_action.setdefault(tracker.procurement_action, tracker)
         return by_action
-
-    def _obligated_to_date_by_action(self, agreement_id: int, actions) -> dict[int, Decimal]:
-        """Return procurement_action_id -> the total (amount plus fees) obligated on the agreement
-        through that award (OPS-6513), for each action whose award has an obligation date.
-
-        Counts every Obligated budget line on the agreement except those a modification awarded after
-        this one obligated: a contract mod, or a legacy modification cycle from the data import (a
-        MODIFICATION action with no AgreementMod). The initial award's lines aren't always linked to
-        its action, so any other Obligated line counts from the initial award on, including one on a
-        modification action with no award date (its obligation predates OPS). OBE lines are left out.
-        An action not yet awarded has no entry (TBD).
-
-        A de-obligation (OPS-6489) reduces a line's live ``amount`` in place, so a later de-obligation
-        on a line this action already counted would otherwise shrink this *earlier* action's total
-        retroactively -- the same figure a reviewer already approved would silently change after the
-        fact. ``_de_obligation_corrections_by_line`` adds each such delta (with fees) back in for every
-        action awarded before that de-obligation was approved, so each action's total stays what it
-        was as of its own award.
-        """
-
-        def award_order(action):
-            # Same order as the history: by award date, the initial award before a modification on the
-            # same day, then by id.
-            return (action.date_awarded_obligated, action.award_type == AwardType.MODIFICATION, action.id)
-
-        # Modifications whose award has a date: their lines count only from that award on.
-        dated_modifications = {
-            action.id: action
-            for action in self.db_session.scalars(
-                select(ProcurementAction).where(
-                    ProcurementAction.agreement_id == agreement_id,
-                    ProcurementAction.award_type == AwardType.MODIFICATION,
-                    ProcurementAction.date_awarded_obligated.isnot(None),
-                )
-            ).all()
-        }
-        obligated_lines = self.db_session.scalars(
-            select(BudgetLineItem).where(
-                BudgetLineItem.agreement_id == agreement_id,
-                BudgetLineItem.status == BudgetLineItemStatus.OBLIGATED,
-                BudgetLineItem.is_obe.isnot(True),
-            )
-        ).all()
-        corrections_by_line = self._de_obligation_corrections_by_line(agreement_id)
-
-        totals = {}
-        for action in actions:
-            if action.date_awarded_obligated is None:
-                continue
-            total = Decimal("0")
-            for line in obligated_lines:
-                modification = dated_modifications.get(line.procurement_action_id)
-                if modification is not None and award_order(modification) > award_order(action):
-                    continue
-                line_total = line.total
-                for approved_on, delta in corrections_by_line.get(line.id, []):
-                    if approved_on > action.date_awarded_obligated:
-                        line_total += delta
-                total += line_total
-            totals[action.id] = total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        return totals
-
-    def _de_obligation_corrections_by_line(self, agreement_id: int) -> dict[int, list[tuple[date, Decimal]]]:
-        """Return budget_line_item_id -> a list of (approved_on, amount-plus-fees) corrections,
-        one per approved ``DE_OBLIGATION`` edit on that line -- the amount ``_obligated_to_date_by_action``
-        must add back to any action awarded before that edit's own approval (see its docstring).
-
-        ``approved_on`` is the approving ``ContractModificationRequest.reviewed_on`` -- the moment
-        ``_apply_de_obligation_edits`` actually reduced the line's live ``amount`` -- not the edit's
-        own ``requested_on`` (the request's *submit* time, which can predate its approval by however
-        long it sat in review). A request can bundle more than one edit, and a line can be
-        de-obligated more than once by separate requests over time, so this is keyed by line, not by
-        mod -- unlike ``_de_obligation_totals_by_mod``, which only ever needs one mod's own edits.
-        """
-        requests = self.db_session.scalars(
-            select(ContractModificationRequest)
-            .where(
-                ContractModificationRequest.agreement_id == agreement_id,
-                ContractModificationRequest.status == ContractModificationRequestStatus.APPROVED,
-            )
-            .options(selectinload(ContractModificationRequest.edits))
-        ).all()
-        corrections: dict[int, list[tuple[date, Decimal]]] = {}
-        for request in requests:
-            if request.reviewed_on is None:
-                continue
-            approved_on = request.reviewed_on.date()
-            for edit in request.edits:
-                if edit.modification_type != ModificationEditType.DE_OBLIGATION or edit.budget_line_item_id is None:
-                    continue
-                corrections.setdefault(edit.budget_line_item_id, []).append((approved_on, _to_decimal(edit.new_value)))
-        # Multiply each raw delta by (1 + fee rate) once per line, not once per edit -- the rate is
-        # the same for every de-obligation on a given line.
-        if not corrections:
-            return corrections
-        lines_by_id = self._lines_by_id(agreement_id)
-        for line_id, deltas in corrections.items():
-            line = lines_by_id.get(line_id)
-            fee_rate = self._fee_rate_fraction(line) if line is not None else Decimal("0")
-            corrections[line_id] = [(approved_on, delta * (Decimal("1") + fee_rate)) for approved_on, delta in deltas]
-        return corrections
-
-    def _lines_by_id(self, agreement_id: int) -> dict[int, BudgetLineItem]:
-        """Every budget line on the agreement, keyed by id -- shared by
-        ``_de_obligation_corrections_by_line``'s fee-rate lookup so it doesn't query per edit."""
-        return {
-            line.id: line
-            for line in self.db_session.scalars(
-                select(BudgetLineItem).where(BudgetLineItem.agreement_id == agreement_id)
-            ).all()
-        }
-
-    @staticmethod
-    def _fee_rate_fraction(line: BudgetLineItem) -> Decimal:
-        """The line's fee rate as a fraction (e.g. ``Decimal("0.05")`` for 5%), resolved the same
-        way as ``BudgetLineItem.fees`` (a locked-in ``procurement_shop_fee_id`` first, else the
-        agreement's current procurement shop fee) but without going through the line's current
-        ``amount``. ``fees`` derives the dollar amount from ``amount``, which is exactly what a
-        repeated de-obligation (OPS-6489) can reduce to $0 (AC6) -- at that point ``fees`` reads as
-        $0 regardless of the real rate, so it can't be divided back out to recover it."""
-        if line.procurement_shop_fee_id:
-            return (line.procurement_shop_fee.fee or Decimal("0")) / Decimal("100")
-        if line.agreement and line.agreement.procurement_shop:
-            fee_obj = line.agreement.procurement_shop.current_fee
-            return (fee_obj.fee if fee_obj else Decimal("0")) / Decimal("100")
-        return Decimal("0")
 
     def _edits_by_mod(self, agreement_mod_ids: list[int]) -> dict[int, list[dict]]:
         """Return each mod's edits, collapsed to what changed (see ``net_mod_edits``), as the
@@ -445,7 +314,6 @@ class AgreementAwardHistoryService:
         task_order_number: Optional[str],
         contract_number: Optional[str],
         edits: list[dict],
-        obligated_to_date: Optional[Decimal] = None,
         de_obligation_totals: Optional[tuple[Decimal, Decimal]] = None,
     ) -> _AwardHistoryEntry:
         pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
@@ -482,8 +350,9 @@ class AgreementAwardHistoryService:
             "award_date": action_date,
             "award_amount": award_step.award_amount if award_step else None,
             "contract_total": action.agreement_total,
-            # Everything obligated on the agreement through this award, fees included (OPS-6513).
-            "obligated_to_date": obligated_to_date,
+            # Everything obligated on the agreement through this award, fees included -- a
+            # write-once snapshot taken at award approval, like contract_total (OPS-6489).
+            "obligated_to_date": action.obligated_to_date,
             # De-obligation-only (OPS-6489): null for every other mod type / the initial award.
             "original_obligated_amount": original_obligated_amount,
             "total_de_obligated_to_date": total_de_obligated_to_date,
