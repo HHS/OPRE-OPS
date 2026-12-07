@@ -2,7 +2,7 @@
 name: create-pr
 description: Create a GitHub pull request with the project's PR template fully populated. Analyzes the branch diff, fills in "What changed", "Issue", "How to test", "A11y impact", "Definition of Done", and other sections. Use this skill whenever the user wants to create a PR, open a pull request, submit their branch for review, or says things like "make a PR", "open a PR", "submit this for review", or "I'm ready to create a pull request" — even if they don't use the exact phrase "pull request".
 argument-hint: "[base-branch]"
-allowed-tools: Read, Grep, Glob, Bash(git remote:*), Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
+allowed-tools: Read, Grep, Glob, Bash(git remote -v), Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
 ---
 
 # Create Pull Request
@@ -23,7 +23,7 @@ Diff and log against `<remote>/<base>` (shown as `origin/main`), not the local b
 git remote -v | grep -im1 'HHS/OPRE-OPS' | awk '{print $1}'
 ```
 
-If that's empty, no remote points at this repository (unusual) — ask the user which remote to use rather than guessing. Otherwise write the result (shown as `origin`) and the base branch (shown as `main`) literally into every command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next. `--base`, when creating the PR later, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the remote prefix.
+If that's empty, no remote points at this repository — this is normal on a fork whose owner never added an `upstream` remote (CONTRIBUTING.md's fork step doesn't tell them to). Don't guess: tell the user, and suggest `git remote add upstream https://github.com/HHS/OPRE-OPS.git && git fetch upstream` so `upstream` becomes the remote to use, unless they'd rather proceed against their fork's `origin` as-is. Otherwise write the result (shown as `origin`) and the base branch (shown as `main`) literally into every command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next. `--base`, when creating the PR later, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the remote prefix.
 
 ```bash
 # Make sure the remote-tracking ref is current before diffing against it (same <remote>/<base> as below)
