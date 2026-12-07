@@ -254,7 +254,7 @@ export const opsApi = createApi({
                     body: data
                 };
             },
-            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory"]
+            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory", "GrantNumbers"]
         }),
         updateAgreement: builder.mutation({
             query: ({ id, data }) => {
@@ -288,7 +288,7 @@ export const opsApi = createApi({
                 url: `/agreements/${id}`,
                 method: "DELETE"
             }),
-            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory", "ServicesComponents"]
+            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory", "ServicesComponents", "GrantNumbers"]
         }),
         getAgreementAgencies: builder.query({
             query: ({ requesting, servicing, simulatedError, page, limit }) => {
