@@ -36,7 +36,7 @@ Sort every candidate line into exactly one bucket:
 
 - **Stated** — a direct paraphrase of something the user or the linked source actually said. This is the only bucket that becomes committed Acceptance Criteria.
 - **Candidate** — anything inferred, extrapolated, or added because it seemed like good practice (error handling, edge cases, validation, "obviously implied" behavior) that nobody actually asked for. Never becomes a checked-off AC line — goes into a separate Open Questions section instead, phrased as a question.
-- **Technical** — anything naming an implementation detail (endpoint, component, hook, schema field, migration, query, enum, payload, validation function) rather than an observable behavior. Never appears in the AC checklist, regardless of which bucket it came from.
+- **Technical** — a constraint the user or linked source actually stated that happens to be implementation-shaped (endpoint, component, hook, schema field, migration, query, enum, payload, validation function) rather than an observable behavior. Never appears in the AC checklist, regardless of which bucket it came from. **Candidate takes precedence over Technical**: if a line is both inferred (nobody asked for it) and implementation-shaped, it's `Candidate`, not `Technical` — it still goes to Open Questions, phrased as a question, never presented as a settled technical note. Reserve `Technical` for constraints that were actually stated and simply can't be rewritten as observable behavior.
 
 For every line headed into the committed AC checklist, apply this test: **could a non-technical teammate verify this is true just by using the app, with no code access?** If not:
 - If it's really about behavior but phrased too technically, rewrite it in plain, observable terms ("the user sees X when Y") rather than discard it.
@@ -81,7 +81,7 @@ Fill in the template read in Step 1 — same section headers, same order, same c
 
 Before calling `gh issue create`:
 
-1. Check for likely duplicates first: `gh issue list --search "<a few key terms>" --state all --limit 10`. If something looks like a plausible duplicate, show it to the user before step 2.
+1. Check for likely duplicates first: `gh issue list --repo HHS/OPRE-OPS --search "<a few key terms>" --state all --limit 10`. Pin `--repo` explicitly, same as the creation command below — `gh`'s default repo (e.g. a fork) can differ from where the issue will actually be created, which would silently search the wrong repo and miss real duplicates. If something looks like a plausible duplicate, show it to the user before step 2.
 2. Confirm with the user: show the full rendered issue — title, body (including Open Questions and any Technical notes), and the label(s) to apply. Ask "Ready to create?" and wait for a yes. Nothing leaves the machine before this.
 3. Only after they confirm, run `gh issue create`. This command is already pre-approved via this skill's `allowed-tools`, but still only run it after the explicit confirmation in step 2 above.
 
