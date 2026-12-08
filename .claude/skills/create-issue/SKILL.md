@@ -3,7 +3,6 @@ name: create-issue
 description: Draft and create a GitHub issue for OPRE-OPS with plain-language acceptance criteria a non-technical teammate can verify, and without inventing acceptance criteria nobody actually asked for. Use when the user wants to create a GitHub issue, file a bug, write up a feature/story, open a ticket, or says things like "create an issue for this", "file a bug", "write this up as an issue" — even if they don't use the word "issue". Prefer this over the generic `user-story-writer` or `write-devex-opex-issue` plugin skills when working in this repo.
 argument-hint: "[issue-type]"
 allowed-tools: Read, Bash(gh issue create:*), Bash(gh issue list:*), Bash(gh issue view:*), Bash(gh label list:*), Bash(gh repo view:*)
-disable-model-invocation: true
 ---
 
 # Create GitHub Issue
