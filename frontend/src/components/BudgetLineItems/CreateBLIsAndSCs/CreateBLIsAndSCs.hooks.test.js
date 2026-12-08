@@ -2545,6 +2545,94 @@ describe("useCreateBLIsAndSCs", () => {
         });
     });
 
+    // OPS-1081 review round 8, S0 (found by independent review after round 7's "NOT BLOCKING"):
+    // persistPartitionedEntities' alreadyCreatedCache was keyed by `.id`, but a brand-new,
+    // not-yet-persisted SC/grant-number never has an id -- neither the add-form hooks nor
+    // AgreementEditorContext's reducers stamp one, unlike buildNewBudgetLineItem's client-side id
+    // for BLIs. So every new SC/grant-number in a save collapsed onto the single Map key
+    // `undefined`, and the LAST one's created response silently overwrote all the others'. A
+    // retried save (e.g. "Save" again after browser-back interrupts the first one) then resolved
+    // every new SC's/grant-number's link from that single surviving entry, nulling out any other
+    // budget line's link to one of the lost ones. Fixed by keying the cache on `.number` instead --
+    // already the identifier AgreementEditorContext's own update-reducers match new items on, and
+    // unique per agreement for both entity types.
+    describe("two new services components created in the same save (OPS-1081 review round 8, S0)", () => {
+        it("keeps both new SCs' created ids distinct across a retried save, instead of collapsing them onto one cache entry", async () => {
+            addServicesComponentMock.mockImplementation(({ number }) => ({
+                unwrap: () => Promise.resolve({ id: number === 3 ? 303 : 404, number })
+            }));
+            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+
+            // An already-persisted line, previously linked to a different SC, reassigned in this
+            // edit session to the new SC 3 above -- its services_component_id must be re-resolved
+            // from the (possibly corrupted) created-SC list on every save, including the retry.
+            const originalLine = {
+                id: 710,
+                status: "PLANNED",
+                in_review: false,
+                created_on: "2026-01-01",
+                services_component_id: 11,
+                amount: 500
+            };
+
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                agreement: { id: 1, team_members: [] },
+                services_components: [
+                    { number: 3, display_title: "Services Component 3" },
+                    { number: 4, display_title: "Services Component 4" }
+                ],
+                budget_line_items: [{ ...originalLine, services_component_number: 3 }]
+            });
+
+            const { result } = renderHook(() =>
+                useCreateBLIsAndSCs(
+                    true,
+                    false,
+                    [originalLine],
+                    vi.fn(),
+                    goBackMock,
+                    vi.fn(),
+                    { id: 1, agreement_type: "CONTRACT", display_name: "AGR-1" },
+                    { fee_percentage: 5, abbr: "PSC" },
+                    setIsEditModeMock,
+                    "none",
+                    true,
+                    false,
+                    "Save & Exit",
+                    1
+                )
+            );
+
+            await waitFor(() => {
+                expect(result.current.tempBudgetLines).toHaveLength(1);
+            });
+
+            // First save: the cache is empty, so both new SCs are created and correctly cached --
+            // the existing line's link resolves to SC 3's real id.
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+            expect(addServicesComponentMock).toHaveBeenCalledTimes(2);
+            expect(updateBudgetLineItemMock).toHaveBeenLastCalledWith(
+                expect.objectContaining({ data: expect.objectContaining({ services_component_id: 303 }) })
+            );
+
+            // Retry (the editor's local state is never updated with server-assigned ids, so the
+            // same two "new" SCs are submitted again): both must still be recognized as
+            // already-created, not re-POSTed...
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+            expect(addServicesComponentMock).toHaveBeenCalledTimes(2);
+
+            // ...and SC 3's real id must survive the retry, not be silently replaced by SC 4's.
+            expect(updateBudgetLineItemMock).toHaveBeenLastCalledWith(
+                expect.objectContaining({ data: expect.objectContaining({ services_component_id: 303 }) })
+            );
+        });
+    });
+
     describe("ALLOW_PAST_OBLIGATE_BY_DATES", () => {
         it("reads the flag from version data and passes it to the page suite", async () => {
             const suiteModule = await import("./suite");

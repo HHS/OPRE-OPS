@@ -83,17 +83,28 @@ const DIRECT_APPLY_STATUSES = [BLI_STATUS.PLANNED, BLI_STATUS.EXECUTING];
  * @param {Function} addMutation - The RTK "add" mutation trigger (e.g. addServicesComponent).
  * @param {Function} updateMutation - The RTK "update" mutation trigger (e.g. updateServicesComponent).
  * @param {Map<string, T>} [alreadyCreatedCache] - Items already created by an earlier call in this
- *   edit session, keyed by their pre-creation client-side id (OPS-1081 review round 3, S0): the
- *   editor's local state is never updated with server-assigned ids after a successful create, so
- *   a second call for the same snapshot would otherwise re-POST (and duplicate) them. Skips those,
- *   reusing their cached created response, and caches any newly-created item for next time.
+ *   edit session, keyed by `.number` (OPS-1081 review round 3, S0; re-keyed from `.id` in round 8,
+ *   another S0): a new, not-yet-persisted item has no `id` at all -- neither the add-form hooks
+ *   (ServicesComponents.hooks.js, GrantNumbers.hooks.js) nor AgreementEditorContext's reducers ever
+ *   stamp one, unlike buildNewBudgetLineItem's client-side id for BLIs -- so keying on `.id` collapsed
+ *   every new item of a type onto the single Map key `undefined`, silently dropping all but the last
+ *   one's created response on a retried save and nulling any BLI's link to the lost ones. `.number` is
+ *   the identifier AgreementEditorContext's own update-reducers already match new items on, and is
+ *   unique per agreement for both services components and grant numbers. The editor's local state is
+ *   never updated with server-assigned ids after a successful create, so a second call for the same
+ *   snapshot would otherwise re-POST (and duplicate) them. Skips those, reusing their cached created
+ *   response, and caches any newly-created item for next time.
  * @returns {Promise<{createdItems: T[], existingItems: T[]}>}
  */
 const persistPartitionedEntities = async (items, addMutation, updateMutation, alreadyCreatedCache) => {
     const { newItems, existingItems, changedItems } = partitionNewAndChanged(items);
-    const itemsToCreate = alreadyCreatedCache ? newItems.filter((item) => !alreadyCreatedCache.has(item.id)) : newItems;
+    const itemsToCreate = alreadyCreatedCache
+        ? newItems.filter((item) => !alreadyCreatedCache.has(item.number))
+        : newItems;
     const alreadyCreatedItems = alreadyCreatedCache
-        ? newItems.filter((item) => alreadyCreatedCache.has(item.id)).map((item) => alreadyCreatedCache.get(item.id))
+        ? newItems
+              .filter((item) => alreadyCreatedCache.has(item.number))
+              .map((item) => alreadyCreatedCache.get(item.number))
         : [];
     const createPromise = Promise.all(itemsToCreate.map((item) => addMutation(stripFormOnlyFields(item)).unwrap()));
     const updatePromise = Promise.all(
@@ -101,7 +112,7 @@ const persistPartitionedEntities = async (items, addMutation, updateMutation, al
     );
     const [newlyCreatedItems] = await Promise.all([createPromise, updatePromise]);
     if (alreadyCreatedCache) {
-        itemsToCreate.forEach((item, index) => alreadyCreatedCache.set(item.id, newlyCreatedItems[index]));
+        itemsToCreate.forEach((item, index) => alreadyCreatedCache.set(item.number, newlyCreatedItems[index]));
     }
     return { createdItems: [...newlyCreatedItems, ...alreadyCreatedItems], existingItems };
 };
