@@ -43,6 +43,26 @@ describe("useNavigationBlocker", () => {
         expect(result.current.blockerModalProps).toEqual({});
     });
 
+    // [S1] fix (OPS-1081, review round 6 accessibility finding): isBlocked must track
+    // blocker.state directly -- callers (AgreementEditForm.jsx) rely on it having no commit
+    // lag, unlike showBlockerModal, which is only set by this hook's own effect one render
+    // after blocker.state actually changes. Asserted on its own, independent of
+    // showBlockerModal, so a future change that makes isBlocked derive from showBlockerModal
+    // instead of blocker.state (reintroducing the lag) fails this test even though it would
+    // leave showBlockerModal's own value unchanged.
+    it("exposes isBlocked tracking blocker.state directly, independent of showBlockerModal", () => {
+        const { result, rerender } = renderHook(() => useNavigationBlocker(defaultProps));
+        expect(result.current.isBlocked).toBe(false);
+
+        blockerState = "blocked";
+        rerender();
+        expect(result.current.isBlocked).toBe(true);
+
+        blockerState = "unblocked";
+        rerender();
+        expect(result.current.isBlocked).toBe(false);
+    });
+
     it("blocks navigation when hasChanged is true and not cancelling", () => {
         renderHook(() => useNavigationBlocker(defaultProps));
 

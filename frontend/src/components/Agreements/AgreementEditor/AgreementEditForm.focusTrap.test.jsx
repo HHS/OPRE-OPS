@@ -190,4 +190,26 @@ describe("AgreementEditForm dual-modal mutual exclusion", () => {
         expect(screen.queryByText("Are you sure you want to cancel editing?")).not.toBeInTheDocument();
         expect(screen.getByText("Save changes before leaving?")).toBeInTheDocument();
     });
+
+    // [S1] test gap (OPS-1081, review round 6 accessibility finding): every fixture above pairs
+    // isBlocked/showBlockerModal as (true, true) or (false, false) -- never the real mid-
+    // transition value. useNavigationBlocker's own showBlockerModal effect only runs one commit
+    // AFTER blocker.state (and therefore isBlocked) actually changes, so isBlocked: true,
+    // showBlockerModal: false is exactly the state that exists in the real app during the
+    // commit this fix targets, before SaveChangesAndExitModal has even mounted yet. Without this
+    // case, swapping the render condition back to the broken `!showBlockerModal` would still pass
+    // every test above (both are false in the (false,false) fixture, both are true in the
+    // (true,true) ones) -- this is the one case that actually tells the two implementations apart.
+    it("hides the Cancel confirmation as soon as isBlocked is true, even before showBlockerModal (which lags by one commit) has caught up", () => {
+        renderComponent({
+            showModal: true,
+            modalProps: { heading: "Are you sure you want to cancel editing?", actionButtonText: "Cancel Edits" },
+            showBlockerModal: false,
+            isBlocked: true,
+            blockerModalProps: {}
+        });
+
+        expect(screen.queryByText("Are you sure you want to cancel editing?")).not.toBeInTheDocument();
+        expect(screen.queryByText("Save changes before leaving?")).not.toBeInTheDocument();
+    });
 });
