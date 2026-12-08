@@ -1,6 +1,6 @@
 ---
 name: init-story
-description: Collect context from the developer and create a story markdown file in .claude/stories/ for the current branch. Use when the user says "init story", "create story", "start story", or "new story".
+description: Collect context from the developer and create a story markdown file in .claude/stories/ for the current branch. Use when the user says "init story", "create story", "start story", or "new story". Expects the GitHub issue to already exist — use `/create-issue` first if it doesn't.
 argument-hint: "[issue-number]"
 allowed-tools: Bash, Read, Write, Agent
 disable-model-invocation: true
