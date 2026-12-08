@@ -89,6 +89,18 @@ export const getServicesComponentChangeMessages = (changeRequests) =>
  * @param {object} servicesComponent - A services component as returned by the API.
  * @returns {string} The locked-icon tooltip, or "" when nothing is in review.
  */
+// Matches by bare number, not grouping label: a legacy sub-component shares its parent's number,
+// and deleting the parent removes the WHOLE same-number group together (AgreementEditorContext.
+// hooks.js's makeDeleteCase filters by bare number), so a blocking line on either one must disable
+// the parent's delete icon too (OPS-3268, caught in human review -- narrowing this to the grouping
+// label let a parent with a blocking sibling sub-component line become wrongly deletable). Falls
+// back to a direct id match for a budget line that hasn't been through decorateBudgetLinesForEditor
+// (which always sets services_component_number alongside the id).
+const isOnServicesComponent = (budgetLine, servicesComponent) =>
+    budgetLine.services_component_number != null
+        ? budgetLine.services_component_number === servicesComponent.number
+        : budgetLine.services_component_id === servicesComponent.id;
+
 /**
  * Whether a Services Component has any Obligated budget line (OPS-3268 UX feedback item): if so,
  * it can't be deleted at all, so the delete icon should be disabled rather than reactively blocked
@@ -99,21 +111,32 @@ export const getServicesComponentChangeMessages = (changeRequests) =>
  * @returns {boolean}
  */
 export function hasObligatedBudgetLines(servicesComponent, allBudgetLines = []) {
-    // Match by bare number, not grouping label: a legacy sub-component shares its parent's
-    // number, and deleting the parent removes the WHOLE same-number group together
-    // (AgreementEditorContext.hooks.js's makeDeleteCase filters by bare number), so an Obligated
-    // line on either one must disable the parent's delete icon (OPS-3268, caught in human review
-    // -- narrowing this to the grouping label let a parent with an Obligated sibling
-    // sub-component line become wrongly deletable). Falls back to a direct id match for a budget
-    // line that hasn't been through decorateBudgetLinesForEditor (which always sets
-    // services_component_number alongside the id).
-    const isOnSc = (budgetLine) =>
-        budgetLine.services_component_number != null
-            ? budgetLine.services_component_number === servicesComponent.number
-            : budgetLine.services_component_id === servicesComponent.id;
     return (
         servicesComponent?.id != null &&
-        allBudgetLines.some((budgetLine) => isOnSc(budgetLine) && budgetLine.status === BLI_STATUS.OBLIGATED)
+        allBudgetLines.some(
+            (budgetLine) =>
+                isOnServicesComponent(budgetLine, servicesComponent) && budgetLine.status === BLI_STATUS.OBLIGATED
+        )
+    );
+}
+
+/**
+ * Whether a Services Component has any Executing budget line (GitHub issue #3268: a BLI moved to
+ * Executing status during the mod process): if so, it can't be deleted at all (its SC->BLI link is
+ * ON DELETE SET NULL, which would silently unlink a line that's on the contract), so the delete
+ * icon should be disabled rather than reactively blocked after a click.
+ *
+ * @param {object} servicesComponent - A services component as returned by the API.
+ * @param {import('../../types/BudgetLineTypes').BudgetLine[]} allBudgetLines - Every BLI on the agreement.
+ * @returns {boolean}
+ */
+export function hasExecutingBudgetLines(servicesComponent, allBudgetLines = []) {
+    return (
+        servicesComponent?.id != null &&
+        allBudgetLines.some(
+            (budgetLine) =>
+                isOnServicesComponent(budgetLine, servicesComponent) && budgetLine.status === BLI_STATUS.EXECUTING
+        )
     );
 }
 

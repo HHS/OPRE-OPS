@@ -87,6 +87,18 @@ describe("ServicesComponentListItem", () => {
         );
     });
 
+    it("disables delete (but not edit) with an Executing-budget-line tooltip (issue #3268)", () => {
+        renderItem({ hasExecutingBudgetLines: true });
+        hoverItem();
+
+        const [editButton, deleteButton] = screen.getAllByRole("button");
+        expect(editButton).toHaveAttribute("aria-disabled", "false");
+        expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+        expect(deleteButton).toHaveAccessibleDescription(
+            "Services Components with Executing Budget Lines cannot be deleted"
+        );
+    });
+
     it("shows the SC1 tooltip for the first services component's delete", () => {
         renderItem({ number: 1 });
         hoverItem();

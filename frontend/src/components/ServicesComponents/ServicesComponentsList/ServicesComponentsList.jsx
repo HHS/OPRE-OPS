@@ -1,4 +1,8 @@
-import { getServicesComponentLockedMessage, hasObligatedBudgetLines } from "../ServicesComponents.helpers";
+import {
+    getServicesComponentLockedMessage,
+    hasExecutingBudgetLines,
+    hasObligatedBudgetLines
+} from "../ServicesComponents.helpers";
 import ServicesComponentListItem from "../ServicesComponentListItem";
 
 /**
@@ -7,7 +11,7 @@ import ServicesComponentListItem from "../ServicesComponentListItem";
  * @param {Array<any>} props.servicesComponents - The list of service components.
  * @param {Function} props.setFormDataById - The function to set the form data by ID.
  * @param {Function} props.handleDelete - The function to handle the deletion of a service component.
- * @param {import('../../../types/BudgetLineTypes').BudgetLine[]} [props.allBudgetLines] - Every BLI on the agreement, used to disable delete for an SC with an Obligated line (OPS-3268).
+ * @param {import('../../../types/BudgetLineTypes').BudgetLine[]} [props.allBudgetLines] - Every BLI on the agreement, used to disable delete for an SC with an Obligated (OPS-3268) or Executing (issue #3268) line.
  * @returns {React.ReactElement}
  *
  * @example
@@ -53,6 +57,7 @@ function ServicesComponentsList({ servicesComponents, setFormDataById, handleDel
                         isSubComponent={!!item.sub_component}
                         lockedMessage={getServicesComponentLockedMessage(item)}
                         hasObligatedBudgetLines={hasObligatedBudgetLines(item, allBudgetLines)}
+                        hasExecutingBudgetLines={hasExecutingBudgetLines(item, allBudgetLines)}
                     />
                 ))
             ) : (
