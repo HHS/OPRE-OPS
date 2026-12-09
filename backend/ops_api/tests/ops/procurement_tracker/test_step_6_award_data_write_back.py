@@ -9,7 +9,7 @@ from datetime import date
 
 import pytest
 
-from models import AgreementMod, AgreementType, ModType, Vendor
+from models import AgreementMod, AgreementType, ModType, User, Vendor
 from models.agreements import ContractAgreement
 from models.procurement_action import AwardType, ProcurementAction, ProcurementActionStatus
 from models.procurement_tracker import (
@@ -86,6 +86,7 @@ def award_step_awaiting_approval(app_ctx, loaded_db):
 
     # No manual cleanup needed — the loaded_db SAVEPOINT rollback handles it
     return {
+        "tracker": tracker,
         "step": step,
         "agreement": agreement,
         "procurement_action": procurement_action,
@@ -117,7 +118,7 @@ def test_award_approval_copies_award_data_to_agreement(
 def test_award_data_saved_without_approval_leaves_agreement_unchanged(
     budget_team_auth_client, loaded_db, award_step_awaiting_approval
 ):
-    """The COR editing the award request (no approval) must not touch the agreement."""
+    """Saving step values without an approval must not touch the agreement."""
     step = award_step_awaiting_approval["step"]
     agreement = award_step_awaiting_approval["agreement"]
 
@@ -154,12 +155,15 @@ def test_blank_award_data_leaves_agreement_values_unchanged(loaded_db, award_ste
 
 
 def test_contract_mod_approval_copies_numbers_but_not_vendor(loaded_db, award_step_awaiting_approval):
-    """A contract mod's approval updates the numbers but never the awarded agreement's vendor.
+    """A contract mod's approval writes the non-blank numbers, never the awarded agreement's vendor.
 
     ``vendor`` is locked after award, and the mod step-6 form doesn't pre-fill it, so a different
-    pick on a mod must not change the agreement.
+    pick on a mod must not change the agreement. A blank number on the step doesn't clear the
+    agreement's value. Driven through ``_handle_award_approval`` so the tracker's mod action is
+    what reaches the helper.
     """
     step = award_step_awaiting_approval["step"]
+    tracker = award_step_awaiting_approval["tracker"]
     agreement = award_step_awaiting_approval["agreement"]
     mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.ADMIN)
     loaded_db.add(mod)
@@ -172,10 +176,16 @@ def test_contract_mod_approval_copies_numbers_but_not_vendor(loaded_db, award_st
     )
     loaded_db.add(mod_action)
     loaded_db.flush()
+    tracker.procurement_action = mod_action.id
+    step.award_purchase_order_number = None
+    step.award_task_order_number = ""
+    loaded_db.flush()
 
-    ProcurementTrackerStepService._apply_award_data_to_agreement(step, agreement, mod_action)
+    ProcurementTrackerStepService(loaded_db)._handle_award_approval(
+        step, "APPROVED", OBLIGATED_DATE, loaded_db.get(User, 523)
+    )
 
     assert agreement.contract_number == "NEW-CONTRACT"
-    assert agreement.po_number == "NEW-PO"
-    assert agreement.task_order_number == "NEW-TO"
+    assert agreement.po_number == "OLD-PO"
+    assert agreement.task_order_number == "OLD-TO"
     assert agreement.vendor_id == award_step_awaiting_approval["old_vendor"].id

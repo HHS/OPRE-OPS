@@ -1082,14 +1082,10 @@ class ProcurementTrackerStepService:
     def _apply_award_data_to_agreement(step, agreement, procurement_action):
         """Copy the approved AWARD step's contract #, PO #, task order # and vendor onto the agreement.
 
-        Called on award approval (initial award and contract mods), so the agreement-level fields that
-        the details page, agreements list, ODN filter and search read match what the Budget Team
-        approved. Blank step values are skipped: they never clear an existing agreement value (a
-        contract mod's step 6 often leaves PO # / Task Order # empty). The vendor is only written by
-        the initial award: it is locked once awarded, and a contract mod must not change it. Written
-        directly for the same reasons as ``_apply_proposed_agreement_title`` (single approval
-        transaction; ``vendor`` is an immutable awarded field that ``AgreementsService.update()``
-        would reject).
+        Called on award approval (initial award and contract mods) so the agreement-level fields match
+        what the Budget Team approved. Blank step values are skipped: they never clear an existing
+        agreement value. The vendor is only written by the initial award, because it is locked once
+        awarded. Written directly for the same reasons as ``_apply_proposed_agreement_title``.
         """
         for agreement_field, step_field in _AWARD_STEP_FIELDS_COPIED_TO_AGREEMENT:
             value = getattr(step, step_field)
