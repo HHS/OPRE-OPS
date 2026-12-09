@@ -20,20 +20,20 @@ export const PROJECT_TYPE_LABELS = {
 export const PROJECT_TYPE_COLORS = {
     [PROJECT_TYPE_RESEARCH]: "#A7B9D9",
     [PROJECT_TYPE_ADMINISTRATIVE]: "#C2486E",
-    [PROJECT_TYPE_TECHNICAL_ASSISTANCE]: "#2F7F6F"
+    [PROJECT_TYPE_TECHNICAL_ASSISTANCE]: "#E6BA6C"
 };
 
 export const PROJECT_TYPE_TEXT_COLORS = {
     [PROJECT_TYPE_RESEARCH]: "black",
     [PROJECT_TYPE_ADMINISTRATIVE]: "white",
-    [PROJECT_TYPE_TECHNICAL_ASSISTANCE]: "white"
+    [PROJECT_TYPE_TECHNICAL_ASSISTANCE]: "black"
 };
 
 /** Named tagStyleActive keys used by Tag.jsx for hover state */
 export const PROJECT_TYPE_TAG_STYLE_ACTIVE = {
     [PROJECT_TYPE_RESEARCH]: "darkOnProjectResearch",
     [PROJECT_TYPE_ADMINISTRATIVE]: "whiteOnProjectAdminSupport",
-    [PROJECT_TYPE_TECHNICAL_ASSISTANCE]: "whiteOnProjectTechnicalAssistance"
+    [PROJECT_TYPE_TECHNICAL_ASSISTANCE]: "darkOnProjectTechnicalAssistance"
 };
 
 /** Render order for project type tags */
