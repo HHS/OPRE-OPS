@@ -252,14 +252,22 @@ def is_pre_award_in_review(agreement):
     Returns:
         bool: True if pre-award is in review, False otherwise
     """
+    return any(_is_tracker_pre_award_in_review(tracker) for tracker in _active_trackers(agreement))
+
+
+def _active_trackers(agreement) -> list:
+    """The agreement's ACTIVE procurement trackers.
+
+    An agreement can have more than one (OPS-6513): a contract mod's tracker can start while the
+    initial award's is still ACTIVE (award approved, step 6 not yet completed). The pre-award locks
+    apply if any of them is locked, so the result doesn't depend on which one loads first.
+    """
     if not agreement or not agreement.procurement_trackers:
-        return False
+        return []
+    return [t for t in agreement.procurement_trackers if t.status == ProcurementTrackerStatus.ACTIVE]
 
-    # Get the active procurement tracker
-    tracker = next((t for t in agreement.procurement_trackers if t.status == ProcurementTrackerStatus.ACTIVE), None)
-    if not tracker:
-        return False
 
+def _is_tracker_pre_award_in_review(tracker) -> bool:
     pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
 
     if not pre_award_step or not pre_award_step.pre_award_approval_requested:
@@ -337,16 +345,13 @@ def is_post_pre_award_locked(agreement) -> bool:
         bool: True if pre-award is fully approved, the Award request is not yet approved,
         and BLIs should be locked.
     """
-    if not agreement or not agreement.procurement_trackers:
-        return False
+    # Scope to active trackers only — consistent with is_pre_award_in_review, and prevents a
+    # completed tracker from a prior procurement cycle permanently locking BLIs on a new active
+    # cycle. Any active tracker counts (see _active_trackers).
+    return any(_is_tracker_post_pre_award_locked(tracker) for tracker in _active_trackers(agreement))
 
-    # Scope to the active tracker only — consistent with is_pre_award_in_review and
-    # is_award_approval_requested, and prevents a completed tracker from a prior
-    # procurement cycle permanently locking BLIs on a new active cycle.
-    tracker = next((t for t in agreement.procurement_trackers if t.status == ProcurementTrackerStatus.ACTIVE), None)
-    if not tracker:
-        return False
 
+def _is_tracker_post_pre_award_locked(tracker) -> bool:
     pre_award_step = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
     if not pre_award_step:
         return False

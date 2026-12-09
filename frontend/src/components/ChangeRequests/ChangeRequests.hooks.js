@@ -4,6 +4,7 @@ import { BLI_STATUS } from "../../helpers/budgetLines.helpers";
 import useAlert from "../../hooks/use-alert.hooks";
 import { CHANGE_REQUEST_ACTION, CHANGE_REQUEST_TYPES } from "./ChangeRequests.constants";
 import { titleGenerator } from "../../helpers/changeRequests.helpers";
+import { escapeHtml } from "../../helpers/utils";
 
 /**
  * Custom hook for managing the approval process of a change request
@@ -82,7 +83,7 @@ const useChangeRequest = () => {
             alertType = "success";
             alertHeading = "Changes Approved";
             alertMsg =
-                `The following change(s) have been updated on the ${agreementName} agreement.\n\n` +
+                `The following change(s) have been updated on the ${escapeHtml(agreementName)} agreement.\n\n` +
                 `<strong>Changes Approved:</strong>\n` +
                 `${changeMsg}`;
         }
@@ -92,7 +93,7 @@ const useChangeRequest = () => {
             alertType = "error";
             alertHeading = "Changes Declined";
             alertMsg =
-                `The following change(s) have been declined on the ${agreementName} agreement.\n\n` +
+                `The following change(s) have been declined on the ${escapeHtml(agreementName)} agreement.\n\n` +
                 `<strong>Changes Declined:</strong>\n` +
                 `${changeMsg}`;
         }
@@ -102,7 +103,7 @@ const useChangeRequest = () => {
             alertType = "success";
             alertHeading = "Changes Approved";
             alertMsg =
-                `The following change(s) have been updated on the ${agreementName} agreement.\n\n` +
+                `The following change(s) have been updated on the ${escapeHtml(agreementName)} agreement.\n\n` +
                 `<strong>Changes Approved:</strong>\n` +
                 `${changeMsg} `;
         }
@@ -112,7 +113,7 @@ const useChangeRequest = () => {
             alertType = "error";
             alertHeading = "Changes Declined";
             alertMsg =
-                `The following change(s) have been declined on the ${agreementName} agreement.\n\n` +
+                `The following change(s) have been declined on the ${escapeHtml(agreementName)} agreement.\n\n` +
                 `<strong>Changes Declined:</strong>\n` +
                 `${changeMsg}`;
         }
@@ -122,7 +123,7 @@ const useChangeRequest = () => {
             alertType = "success";
             alertHeading = "Changes Approved";
             alertMsg =
-                `The following change(s) have been updated on the ${agreementName} agreement. \n\n` +
+                `The following change(s) have been updated on the ${escapeHtml(agreementName)} agreement. \n\n` +
                 `<strong>Changes Approved:</strong>\n` +
                 `${changeMsg}`;
         }
@@ -132,7 +133,7 @@ const useChangeRequest = () => {
             alertType = "error";
             alertHeading = "Changes Declined";
             alertMsg =
-                `The following change(s) have been declined on the ${agreementName} agreement. \n\n` +
+                `The following change(s) have been declined on the ${escapeHtml(agreementName)} agreement. \n\n` +
                 `<strong>Changes Declined:</strong>\n` +
                 `${changeMsg}`;
         }

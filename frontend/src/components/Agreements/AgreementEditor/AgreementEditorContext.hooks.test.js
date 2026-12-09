@@ -1,8 +1,13 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 import { EditAgreementProvider } from "./AgreementEditorContext";
-import { defaultState, editAgreementReducer, useEditAgreement } from "./AgreementEditorContext.hooks";
+import {
+    defaultState,
+    editAgreementReducer,
+    useEditAgreement,
+    useEditAgreementDispatch
+} from "./AgreementEditorContext.hooks";
 
 describe("editAgreementReducer - RESEED_GRANT_NUMBERS", () => {
     it("reseeds grant_numbers and clears deleted_grant_numbers_ids in the same dispatch", () => {
@@ -283,6 +288,169 @@ describe("EditAgreementProvider - officer reseed effects", () => {
     });
 });
 
+describe("EditAgreementProvider - per-instance initial state", () => {
+    const agreementA = {
+        id: 1,
+        name: "Agreement A",
+        agreement_type: "CONTRACT",
+        team_members: [],
+        budget_line_items: []
+    };
+    const agreementB = {
+        id: 2,
+        name: "Agreement B",
+        agreement_type: "CONTRACT",
+        team_members: [],
+        budget_line_items: []
+    };
+
+    it("does not leak a previous provider's officer into the next provider", () => {
+        const officer = { id: 10, full_name: "Jane Smith" };
+        const { result: firstResult, unmount: unmountFirst } = renderHook(() => useEditAgreement(), {
+            wrapper: ({ children }) => (
+                <EditAgreementProvider
+                    agreement={agreementA}
+                    projectOfficer={officer}
+                    alternateProjectOfficer={officer}
+                >
+                    {children}
+                </EditAgreementProvider>
+            )
+        });
+        expect(firstResult.current.selected_project_officer).toEqual(officer);
+        unmountFirst();
+
+        // e.g. AgreementBudgetLines mounts the provider without officers
+        const { result: secondResult } = renderHook(() => useEditAgreement(), {
+            wrapper: ({ children }) => (
+                <EditAgreementProvider
+                    agreement={agreementB}
+                    projectOfficer={""}
+                    alternateProjectOfficer={""}
+                >
+                    {children}
+                </EditAgreementProvider>
+            )
+        });
+        expect(secondResult.current.selected_project_officer).toEqual({});
+        expect(secondResult.current.selected_alternate_project_officer).toEqual({});
+    });
+
+    it("keeps simultaneously mounted providers independent", () => {
+        const seen = {};
+        const Probe = ({ name }) => {
+            seen[name] = useEditAgreement();
+            return null;
+        };
+        render(
+            <>
+                <EditAgreementProvider agreement={agreementA}>
+                    <Probe name="a" />
+                </EditAgreementProvider>
+                <EditAgreementProvider agreement={agreementB}>
+                    <Probe name="b" />
+                </EditAgreementProvider>
+            </>
+        );
+        expect(seen.a.agreement.id).toBe(1);
+        expect(seen.b.agreement.id).toBe(2);
+        expect(seen.a).not.toBe(seen.b);
+    });
+
+    it("seeds the draft once at mount; later prop changes don't rewrite it before a dispatch", () => {
+        const bli = { id: 100, services_component_id: 5 };
+        const sc = { id: 5, number: 3 };
+        let setProps;
+        const Wrapper = ({ children }) => {
+            const [props, setP] = useState({ servicesComponents: [], budgetLines: [bli] });
+            setProps = setP;
+            return (
+                <EditAgreementProvider
+                    agreement={agreementA}
+                    {...props}
+                >
+                    {children}
+                </EditAgreementProvider>
+            );
+        };
+        const { result } = renderHook(() => useEditAgreement(), { wrapper: Wrapper });
+        expect(result.current.budget_line_items[0].services_component_number).toBe(0);
+
+        act(() => setProps({ servicesComponents: [sc], budgetLines: [bli] }));
+
+        // Reseeding is the reseed-key effects' job, not a side effect of re-rendering.
+        expect(result.current.services_components).toEqual([]);
+        expect(result.current.budget_line_items[0].services_component_number).toBe(0);
+    });
+
+    it("seeds the draft from the agreement: strips nested fields and decorates grant budget lines", () => {
+        const grantAgreement = {
+            id: 3,
+            name: "Grant Agreement",
+            agreement_type: "GRANT",
+            team_members: [],
+            project: { id: 7, title: "Project X" },
+            product_service_code: { id: 8, name: "PSC" },
+            procurement_shop: { id: 9, abbr: "PSC-SHOP" },
+            status: "DRAFT",
+            budget_line_items: []
+        };
+        const { result } = renderHook(() => useEditAgreement(), {
+            wrapper: ({ children }) => (
+                <EditAgreementProvider
+                    agreement={grantAgreement}
+                    grantNumbers={[{ id: 70, number: 2 }]}
+                    budgetLines={[{ id: 1, grant_number_id: 70 }]}
+                >
+                    {children}
+                </EditAgreementProvider>
+            )
+        });
+
+        const state = result.current;
+        expect(state.agreement).toMatchObject({ id: 3, agreement_type: "GRANT" });
+        expect(state.agreement).not.toHaveProperty("project");
+        expect(state.agreement).not.toHaveProperty("product_service_code");
+        expect(state.agreement).not.toHaveProperty("status");
+        expect(state.selected_project).toEqual(grantAgreement.project);
+        expect(state.selected_product_service_code).toEqual(grantAgreement.product_service_code);
+        expect(state.selected_procurement_shop).toEqual(grantAgreement.procurement_shop);
+        expect(state.grant_numbers).toEqual([{ id: 70, number: 2 }]);
+        expect(state.budget_line_items[0]).toMatchObject({ id: 1, grant_number_id: 70, grant_number_number: 2 });
+        // The agreement prop (RTK Query cache data) is left untouched.
+        expect(grantAgreement).toHaveProperty("project");
+        expect(grantAgreement).toHaveProperty("status", "DRAFT");
+    });
+
+    it("starts the create flow from defaults after an edit provider unmounts, without touching defaultState", () => {
+        const snapshot = structuredClone(defaultState);
+        const officer = { id: 10, full_name: "Jane Smith" };
+        const { unmount: unmountEdit } = renderHook(() => useEditAgreement(), {
+            wrapper: ({ children }) => (
+                <EditAgreementProvider
+                    agreement={agreementA}
+                    projectOfficer={officer}
+                    budgetLines={[{ id: 100 }]}
+                >
+                    {children}
+                </EditAgreementProvider>
+            )
+        });
+        unmountEdit();
+
+        // CreateAgreement mounts the provider with no agreement.
+        const { result } = renderHook(() => ({ state: useEditAgreement(), dispatch: useEditAgreementDispatch() }), {
+            wrapper: ({ children }) => <EditAgreementProvider budgetLines={[]}>{children}</EditAgreementProvider>
+        });
+        expect(result.current.state).toEqual(defaultState);
+
+        act(() => result.current.dispatch({ type: "ADD_TEAM_MEMBER", payload: { id: 5 } }));
+
+        expect(result.current.state.agreement.team_members).toEqual([{ id: 5 }]);
+        expect(defaultState).toEqual(snapshot);
+    });
+});
+
 describe("editAgreementReducer - budget line items", () => {
     it("ADD_BUDGET_LINE_ITEM appends to budget_line_items", () => {
         const state = { ...defaultState, budget_line_items: [{ id: "a", amount: 100 }] };
@@ -329,29 +497,29 @@ describe("editAgreementReducer - budget line items", () => {
         expect(next.budget_line_items).toEqual([{ id: "a", amount: 100 }]);
     });
 
-    it("DELETE_BUDGET_LINE_ITEM filters by id and appends the bare id to deleted_budget_line_items_ids", () => {
+    it("DELETE_BUDGET_LINE_ITEM filters by id and appends a persisted line's id to deleted_budget_line_items_ids", () => {
         const state = {
             ...defaultState,
             budget_line_items: [
-                { id: "a", amount: 100 },
-                { id: "b", amount: 200 }
+                { id: "a", amount: 100, created_on: "2026-01-01T00:00:00Z" },
+                { id: "b", amount: 200, created_on: "2026-01-01T00:00:00Z" }
             ],
             deleted_budget_line_items_ids: []
         };
 
         const next = editAgreementReducer(state, {
             type: "DELETE_BUDGET_LINE_ITEM",
-            payload: { id: "a", amount: 100 }
+            payload: { id: "a", amount: 100, created_on: "2026-01-01T00:00:00Z" }
         });
 
-        expect(next.budget_line_items).toEqual([{ id: "b", amount: 200 }]);
+        expect(next.budget_line_items).toEqual([{ id: "b", amount: 200, created_on: "2026-01-01T00:00:00Z" }]);
         expect(next.deleted_budget_line_items_ids).toEqual(["a"]);
     });
 
     it("DELETE_BUDGET_LINE_ITEM does not append to deleted_budget_line_items_ids when payload has no id", () => {
         const state = {
             ...defaultState,
-            budget_line_items: [{ id: "a", amount: 100 }],
+            budget_line_items: [{ id: "a", amount: 100, created_on: "2026-01-01T00:00:00Z" }],
             deleted_budget_line_items_ids: []
         };
 
@@ -360,6 +528,24 @@ describe("editAgreementReducer - budget line items", () => {
             payload: { amount: 100 }
         });
 
+        expect(next.deleted_budget_line_items_ids).toEqual([]);
+    });
+
+    it("DELETE_BUDGET_LINE_ITEM removes but does not queue a not-yet-saved line, even with a truthy temp id (OPS-3268)", () => {
+        // buildNewBudgetLineItem stamps a cryptoRandomString id on a brand-new line before it's ever
+        // saved -- always truthy, and with no created_on (the API hasn't returned one yet).
+        const state = {
+            ...defaultState,
+            budget_line_items: [{ id: "tempId123abc", amount: 100 }],
+            deleted_budget_line_items_ids: []
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "DELETE_BUDGET_LINE_ITEM",
+            payload: { id: "tempId123abc", amount: 100 }
+        });
+
+        expect(next.budget_line_items).toEqual([]);
         expect(next.deleted_budget_line_items_ids).toEqual([]);
     });
 
@@ -394,6 +580,92 @@ describe("editAgreementReducer - budget line items", () => {
 
         expect(next.budget_line_items).toEqual([]);
         expect(next.deleted_budget_line_items_ids).toEqual([]);
+    });
+});
+
+describe("editAgreementReducer - DELETE_SERVICE_COMPONENT", () => {
+    it("filters the SC out and appends a persisted SC's id to deleted_services_components_ids", () => {
+        const state = {
+            ...defaultState,
+            services_components: [
+                { id: 10, number: 1 },
+                { id: 11, number: 2 }
+            ],
+            deleted_services_components_ids: []
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "DELETE_SERVICE_COMPONENT",
+            payload: { id: 10, number: 1 }
+        });
+
+        expect(next.services_components).toEqual([{ id: 11, number: 2 }]);
+        expect(next.deleted_services_components_ids).toEqual([10]);
+    });
+
+    it("unassigns a budget line linked to the deleted SC, but leaves one linked to a surviving SC untouched", () => {
+        const state = {
+            ...defaultState,
+            services_components: [
+                { id: 10, number: 1 },
+                { id: 11, number: 2 }
+            ],
+            budget_line_items: [
+                { id: 1, services_component_id: 10, services_component_number: 1 },
+                { id: 2, services_component_id: 11, services_component_number: 2 }
+            ]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "DELETE_SERVICE_COMPONENT",
+            payload: { id: 10, number: 1 }
+        });
+
+        expect(next.budget_line_items[0]).toMatchObject({ services_component_id: null, services_component_number: 0 });
+        expect(next.budget_line_items[1]).toEqual(state.budget_line_items[1]);
+    });
+
+    // OPS-3268: performDelete dispatches DELETE_BUDGET_LINE_ITEM for every chosen Draft/Planned
+    // line BEFORE dispatching DELETE_SERVICE_COMPONENT, relying on this composed sequence --
+    // through the real reducer, not a mocked dispatch -- to leave only the kept (OBE/locked)
+    // lines for DELETE_SERVICE_COMPONENT's own reconciliation to unassign. Neither action's own
+    // isolated test proves this composition actually produces the right final state.
+    it("composed with DELETE_BUDGET_LINE_ITEM: chosen lines are removed and queued, the kept OBE line survives unassigned (OPS-3268)", () => {
+        const draftLine = { id: 1, status: "DRAFT", services_component_id: 10, created_on: "2026-01-01T00:00:00Z" };
+        const plannedLine = {
+            id: 2,
+            status: "PLANNED",
+            services_component_id: 10,
+            created_on: "2026-01-01T00:00:00Z"
+        };
+        const obeLine = { id: 3, is_obe: true, services_component_id: 10, created_on: "2026-01-01T00:00:00Z" };
+        const state = {
+            ...defaultState,
+            services_components: [{ id: 10, number: 1 }],
+            budget_line_items: [draftLine, plannedLine, obeLine],
+            deleted_budget_line_items_ids: []
+        };
+
+        const afterBudgetLineDeletes = [draftLine, plannedLine].reduce(
+            (currentState, bli) =>
+                editAgreementReducer(currentState, { type: "DELETE_BUDGET_LINE_ITEM", payload: bli }),
+            state
+        );
+        const final = editAgreementReducer(afterBudgetLineDeletes, {
+            type: "DELETE_SERVICE_COMPONENT",
+            payload: { id: 10, number: 1 }
+        });
+
+        expect(final.budget_line_items).toHaveLength(1);
+        expect(final.budget_line_items[0]).toMatchObject({
+            id: 3,
+            is_obe: true,
+            services_component_id: null,
+            services_component_number: 0,
+            serviceComponentGroupingLabel: "0"
+        });
+        expect(final.deleted_budget_line_items_ids).toEqual([1, 2]);
+        expect(final.deleted_services_components_ids).toEqual([10]);
     });
 });
 

@@ -162,4 +162,46 @@ describe("CurrencyInput", () => {
 
         expect(screen.getByRole("textbox")).toHaveDisplayValue("");
     });
+
+    describe("aria-describedby", () => {
+        it("has no aria-describedby with neither a hint nor an error", () => {
+            render(<CurrencyInput name="amount" />);
+
+            expect(screen.getByRole("textbox")).not.toHaveAttribute("aria-describedby");
+        });
+
+        it("points only at the hint when there is a hint and no error", () => {
+            render(
+                <CurrencyInput
+                    name="amount"
+                    hint="$0 up to $500,000.00"
+                />
+            );
+
+            expect(screen.getByRole("textbox")).toHaveAttribute("aria-describedby", "amount-hint");
+        });
+
+        it("points only at the error when there is an error and no hint", () => {
+            render(
+                <CurrencyInput
+                    name="amount"
+                    messages={["Amount is required"]}
+                />
+            );
+
+            expect(screen.getByRole("textbox")).toHaveAttribute("aria-describedby", "amount-error");
+        });
+
+        it("points at both the hint and the error when both are present", () => {
+            render(
+                <CurrencyInput
+                    name="amount"
+                    hint="$0 up to $500,000.00"
+                    messages={["Amount is required"]}
+                />
+            );
+
+            expect(screen.getByRole("textbox")).toHaveAttribute("aria-describedby", "amount-hint amount-error");
+        });
+    });
 });

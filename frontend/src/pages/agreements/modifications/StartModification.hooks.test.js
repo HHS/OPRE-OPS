@@ -153,6 +153,20 @@ describe("useStartModification", () => {
         expect(result.current.awardRecord).toBe(award);
     });
 
+    it("gives the agreement details the original award, not a Pending de-obligation record that sorts first (OPS-6489 follow-up)", () => {
+        // The API's own oldest-first sort puts an undated record last; a real award with no
+        // date_awarded_obligated (a legitimate, tested scenario -- see
+        // test_undated_cycle_sorts_last) sorts AFTER a Pending record, which always has a real
+        // date. awardHistory[0] would then be the Pending record, not the award.
+        const pending = { fiscal_year_label: "Pending", is_modification: true };
+        const award = { fiscal_year_label: "FY 2044 Award", is_modification: false, award_amount: "1500000.00" };
+        setQueries({ awardHistory: [pending, award] });
+
+        const { result } = renderHook(() => useStartModification(42));
+
+        expect(result.current.awardRecord).toBe(award);
+    });
+
     it("gives the Award Total the Agreement Total card's total: non-Draft budget lines plus fees (#3269)", () => {
         setQueries();
         queries.agreement = {
@@ -193,5 +207,21 @@ describe("useStartModification", () => {
         const { result } = renderHook(() => useStartModification(42));
 
         expect(result.current.canStartModification).toBe(false);
+    });
+
+    it("can't start once the contract mod in procurement is sent for Pre-Award approval (OPS-6513)", () => {
+        setQueries();
+        queries.agreement = { data: { ...AGREEMENT, is_active_contract_mod_locked: true }, isLoading: false };
+        const { result } = renderHook(() => useStartModification(42));
+
+        expect(result.current.canStartModification).toBe(false);
+    });
+
+    it("can start while a contract mod is in procurement but not yet at Pre-Award (OPS-6513)", () => {
+        setQueries({ requests: [{ id: 9, status: "APPROVED" }] });
+        queries.agreement = { data: { ...AGREEMENT, is_active_contract_mod_locked: false }, isLoading: false };
+        const { result } = renderHook(() => useStartModification(42));
+
+        expect(result.current.canStartModification).toBe(true);
     });
 });

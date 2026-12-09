@@ -56,13 +56,17 @@ const useStartModification = (agreementId) => {
         });
     const [submitContractModification, { isLoading: isSubmitting }] = useSubmitContractModificationMutation();
 
-    // The original award (the first record; modifications follow) for the agreement details. With
-    // no award record yet the award fields still show, as TBD, so they don't silently go missing.
+    // The original award (not a modification) for the agreement details. With no award record
+    // yet the award fields still show, as TBD, so they don't silently go missing. Not
+    // awardHistory[0]: the API's own oldest-first sort puts an undated record last (OPS-6489's
+    // synthesized Pending de-obligation record always has a real date, so it would otherwise sort
+    // before an undated initial award), so index 0 isn't reliably the award (OPS-6489 follow-up
+    // review finding).
     const { data: awardHistory = [], isLoading: isLoadingAwardHistory } = useGetAgreementAwardHistoryByIdQuery(
         agreementId,
         { skip: !agreementId }
     );
-    const awardRecord = awardHistory[0] ?? EMPTY_AWARD_RECORD;
+    const awardRecord = awardHistory.find((record) => !record.is_modification) ?? EMPTY_AWARD_RECORD;
 
     const projectOfficerName = useGetUserFullNameFromId(agreement?.project_officer_id);
     const alternateProjectOfficerName = useGetUserFullNameFromId(agreement?.alternate_project_officer_id);
@@ -78,9 +82,13 @@ const useStartModification = (agreementId) => {
     }, [agreement, servicesComponents]);
 
     const isInReview = modificationRequests.some((request) => request.status === "IN_REVIEW");
-    // Only an Awarded agreement with the capability on and no modification in review can start one.
+    // Only an Awarded agreement with the capability on, no modification in review, and no contract
+    // mod in procurement past its Pre-Award request (OPS-6513) can start one.
     const canStartModification =
-        Boolean(agreement?.is_awarded) && Boolean(versionData?.enable_modified_loe_edits) && !isInReview;
+        Boolean(agreement?.is_awarded) &&
+        Boolean(versionData?.enable_modified_loe_edits) &&
+        !isInReview &&
+        !agreement?.is_active_contract_mod_locked;
     // Wait for the award history too, so the award fields don't shift the details in after it loads.
     const isPageReady = !isLoadingAgreement && !isLoadingVersion && !isLoadingRequests && !isLoadingAwardHistory;
 

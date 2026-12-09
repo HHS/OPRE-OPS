@@ -254,7 +254,7 @@ export const opsApi = createApi({
                     body: data
                 };
             },
-            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory"]
+            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory", "GrantNumbers"]
         }),
         updateAgreement: builder.mutation({
             query: ({ id, data }) => {
@@ -279,7 +279,8 @@ export const opsApi = createApi({
                 "BudgetLineItems",
                 "AgreementHistory",
                 "ServicesComponents",
-                "ChangeRequests"
+                "ChangeRequests",
+                "GrantNumbers"
             ]
         }),
         deleteAgreement: builder.mutation({
@@ -287,7 +288,7 @@ export const opsApi = createApi({
                 url: `/agreements/${id}`,
                 method: "DELETE"
             }),
-            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory", "ServicesComponents"]
+            invalidatesTags: ["Agreements", "BudgetLineItems", "AgreementHistory", "ServicesComponents", "GrantNumbers"]
         }),
         getAgreementAgencies: builder.query({
             query: ({ requesting, servicing, simulatedError, page, limit }) => {
@@ -707,8 +708,15 @@ export const opsApi = createApi({
                 headers: { "Content-Type": "application/json" },
                 body: { budget_line_item_ids: budgetLineItemIds, requestor_notes: requestorNotes || null }
             }),
-            // The submitted edits lock their Services Components (in_review_modification, OPS-3268).
-            invalidatesTags: ["ContractModifications", "BudgetLineItems", "ServicesComponents", "Notifications"]
+            // The submitted edits lock their budget lines and Services Components (OPS-3268): the
+            // agreement's budget line _meta and the SCs' in_review_modification both change.
+            invalidatesTags: [
+                "ContractModifications",
+                "Agreements",
+                "BudgetLineItems",
+                "ServicesComponents",
+                "Notifications"
+            ]
         }),
         submitDeObligation: builder.mutation({
             query: ({ id, requestedAmount, lineDescription }) => ({
@@ -739,6 +747,7 @@ export const opsApi = createApi({
                 "ContractModifications",
                 "Agreements",
                 "BudgetLineItems",
+                "ServicesComponents",
                 "Notifications",
                 "AgreementHistory"
             ]

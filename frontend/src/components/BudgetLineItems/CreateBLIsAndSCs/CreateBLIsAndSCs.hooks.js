@@ -28,7 +28,7 @@ import {
 } from "../../../helpers/budgetLines.helpers";
 import { AGREEMENT_TYPES } from "../../ServicesComponents/ServicesComponents.constants";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
-import { extractBackendErrorMessage, formatDateForScreen } from "../../../helpers/utils";
+import { escapeHtml, extractBackendErrorMessage, formatDateForScreen } from "../../../helpers/utils";
 import useAlert from "../../../hooks/use-alert.hooks";
 import { useGetAllCans } from "../../../hooks/useGetAllCans";
 import { useGetLoggedInUserFullName, useIsUserBudgetTeam } from "../../../hooks/user.hooks";
@@ -88,6 +88,23 @@ const persistPartitionedEntities = async (items, addMutation, updateMutation) =>
     );
     const [createdItems] = await Promise.all([createPromise, updatePromise]);
     return { createdItems, existingItems };
+};
+
+/**
+ * Waits for every promise to settle, then rejects with the first failure, if any. Unlike Promise.all,
+ * a failure doesn't end the save while sibling requests are still running: leaving edit mode then
+ * would let the budget-lines page read the API as idle while RTK Query still holds those requests'
+ * cache invalidations, and reopening the editor could seed it with stale data.
+ * @param {Promise<any>[]} promises
+ * @returns {Promise<any[]>} The fulfilled values, in order.
+ */
+const settleAllOrThrow = async (promises) => {
+    const results = await Promise.allSettled(promises);
+    const rejected = results.find((result) => result.status === "rejected");
+    if (rejected) {
+        throw rejected.reason;
+    }
+    return results.map((result) => result.value);
 };
 
 /**
@@ -391,9 +408,9 @@ const useCreateBLIsAndSCs = (
         try {
             // BLIs first so a grant number / SC with a SET NULL FK isn't deleted out from under a BLI still
             // referencing it. Each group starts only after the previous one finishes.
-            await Promise.all(deletedBudgetLines.map((id) => deleteBudgetLineItem(id).unwrap()));
-            await Promise.all(deletedServicesComponentsIds.map((id) => deleteServicesComponent(id).unwrap()));
-            await Promise.all((deletedGrantNumbersIds ?? []).map((id) => deleteGrantNumber(id).unwrap()));
+            await settleAllOrThrow(deletedBudgetLines.map((id) => deleteBudgetLineItem(id).unwrap()));
+            await settleAllOrThrow(deletedServicesComponentsIds.map((id) => deleteServicesComponent(id).unwrap()));
+            await settleAllOrThrow((deletedGrantNumbersIds ?? []).map((id) => deleteGrantNumber(id).unwrap()));
         } catch (error) {
             console.error("Error deleting budget lines:", error);
             // e.g. an SC delete blocked on an Awarded agreement (OPS-6440) returns its reason in errors
@@ -401,7 +418,10 @@ const useCreateBLIsAndSCs = (
             setAlert({
                 type: "error",
                 heading: "Error",
-                message: backendMessage ?? "An error occurred while deleting budget lines. Please try again."
+                message:
+                    backendMessage === undefined
+                        ? "An error occurred while deleting budget lines. Please try again."
+                        : escapeHtml(backendMessage)
             });
             // Rethrow so handleSave doesn't follow up with a success alert. RTK Query errors are frozen,
             // so wrap the error instead of marking it.
@@ -1046,7 +1066,7 @@ const useCreateBLIsAndSCs = (
                 const backendMessage = extractBackendErrorMessage(error);
                 setAlert(
                     backendMessage
-                        ? { type: "error", heading: "Error", message: backendMessage }
+                        ? { type: "error", heading: "Error", message: escapeHtml(backendMessage) }
                         : {
                               type: "error",
                               heading: "Error",
@@ -1171,6 +1191,7 @@ const useCreateBLIsAndSCs = (
         requiresFinancialApproval,
         requiresContractModification,
         tracksContractModifications,
+        isSuperUser,
         // On an Awarded agreement a non-superuser can't change a saved SC's number or Optional
         // flag (OPS-3268); the backend rejects it too.
         locksServicesComponentNumbers: awardedEditAppliesDirectly,

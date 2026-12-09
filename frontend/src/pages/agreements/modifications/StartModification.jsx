@@ -5,10 +5,12 @@ import AgreementBLIAccordion from "../../../components/Agreements/AgreementBLIAc
 import AgreementCANReviewAccordion from "../../../components/Agreements/AgreementCANReviewAccordion";
 import AgreementMetaAccordion from "../../../components/Agreements/AgreementMetaAccordion";
 import ContractModificationEditCard from "../../../components/Agreements/ContractModificationEdits/ContractModificationEditCard";
+import ExecuteBudgetLineModCard from "../../../components/Agreements/ContractModificationEdits/ExecuteBudgetLineModCard";
 import ModificationDocumentUploads from "../../../components/Agreements/ModificationDocumentUploads";
 import AgreementBLIReviewTable from "../../../components/BudgetLineItems/BLIReviewTable";
 import ServicesComponentAccordion from "../../../components/ServicesComponents/ServicesComponentAccordion";
 import Accordion from "../../../components/UI/Accordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TextArea from "../../../components/UI/Form/TextArea";
 import ConfirmationModal from "../../../components/UI/Modals/ConfirmationModal";
 import PageHeader from "../../../components/UI/PageHeader";
@@ -21,39 +23,12 @@ import {
 } from "../../../helpers/servicesComponent.helpers";
 import { convertCodeForDisplay } from "../../../helpers/utils";
 import { useGetLoggedInUserFullName } from "../../../hooks/user.hooks";
-import { AgreementType } from "../agreements.constants";
+import { AgreementType, MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
 import { actionOptions, selectedAction } from "../review/ReviewAgreement.constants";
-import useStartModification, { PLANNED_TO_EXECUTING } from "./StartModification.hooks";
+import useStartModification from "./StartModification.hooks";
 
 const CAN_REVIEW_INSTRUCTIONS =
     "The budget lines you are executing are using funds from the CANs displayed below. If you have not selected any budget lines, there will be no CANs to review.";
-
-/**
-/**
- * One selected-to-execute budget line, rendered as a (display-only) ContractModificationEditCard.
- * "Requested by" is whoever is starting this modification right now, not the budget line's own
- * `created_by` -- selecting a line to execute is a request made at submission time, by the
- * current user, not an edit the line's original author made in the past.
- * @component
- * @param {Object} props
- * @param {import("../../../types/BudgetLineTypes").BudgetLine} props.budgetLine
- * @param {string} props.requestedByName
- * @returns {React.ReactElement}
- */
-const SelectedBudgetLineModCard = ({ budgetLine, requestedByName }) => (
-    <ContractModificationEditCard
-        edit={{
-            id: `execute-${budgetLine.id}`,
-            budget_line_item_id: budgetLine.id,
-            amount: budgetLine.total,
-            field: "status",
-            old_value: PLANNED_TO_EXECUTING.status.old,
-            new_value: PLANNED_TO_EXECUTING.status.new,
-            requested_by: { full_name: requestedByName },
-            requested_on: budgetLine.date_needed
-        }}
-    />
-);
 
 /**
  * @component - Start a Contract Modification (#3268, #3269): review the edits that require a
@@ -128,6 +103,13 @@ export const StartModification = () => {
                 title="Start Modification"
                 subTitle={agreement?.name}
             />
+            <SimpleAlert
+                type="warning"
+                heading={MODIFICATION_TRACKER_INCOMPLETE_ALERT.heading}
+                message={MODIFICATION_TRACKER_INCOMPLETE_ALERT.message}
+                isClosable={false}
+                headingLevel={2}
+            />
             <Accordion
                 heading="Review Contract Modifications"
                 level={2}
@@ -149,9 +131,19 @@ export const StartModification = () => {
                     ))}
                     {selectedBudgetLines.map((budgetLine) => (
                         <li key={`execute-${budgetLine.id}`}>
-                            <SelectedBudgetLineModCard
-                                budgetLine={budgetLine}
+                            {/* "Requested by" is whoever is starting this modification right now, not the budget
+                                line's own `created_by` -- selecting a line to execute is a request made at
+                                submission time, by the current user, not an edit the line's original author made. */}
+                            {/* amount, not total: the post-submission cards on the Award & Modifications
+                                tab only ever have the fee-exclusive amount available (no fees field on
+                                ContractModificationBudgetLineSummarySchema), so this preview must match
+                                that, not the fee-inclusive total, or the figure would change between here
+                                and the request being in review for the same budget line. */}
+                            <ExecuteBudgetLineModCard
+                                budgetLineId={budgetLine.id}
+                                amount={budgetLine.amount}
                                 requestedByName={requestedByName}
+                                requestedOn={budgetLine.date_needed}
                             />
                         </li>
                     ))}

@@ -85,11 +85,12 @@ const Agreement = () => {
         }
     }, [location.pathname]);
 
-    /** @type {{data?: import("../../../types/AgreementTypes").Agreement | undefined, error?: Object, isLoading: boolean, isSuccess: boolean}} */
+    /** @type {{data?: import("../../../types/AgreementTypes").Agreement | undefined, error?: Object, isLoading: boolean, isFetching: boolean, isSuccess: boolean}} */
     const {
         data: agreement,
         error: errorAgreement,
         isLoading: isLoadingAgreement,
+        isFetching: isFetchingAgreement,
         isSuccess
     } = useGetAgreementByIdQuery(agreementId, {
         refetchOnMountOrArgChange: true,
@@ -125,7 +126,12 @@ const Agreement = () => {
     // Modifications tab) so a submitter/reviewer sees it from any sub-tab (OPS-3268). Only
     // Contract/AA agreements support contract modifications. The Division Director who can
     // review it sees the review card instead (Award & Modifications tab), not this warning.
+    // Refetch on mount for the same reason as the procurement tracker query above: without it, a
+    // stale cached IN_REVIEW request keeps this banner visible after a decline/approve on the Mod
+    // Approval page (a separate route), since this query had no active subscriber to pick up the
+    // mutation's tag invalidation while that page was open.
     const { data: contractModificationRequests = [] } = useGetAgreementContractModificationsByIdQuery(agreementId, {
+        refetchOnMountOrArgChange: true,
         skip: !agreementId || !isContractOrAaAgreement(agreement?.agreement_type)
     });
     const inReviewContractModRequest = contractModificationRequests.find((request) => request.status === "IN_REVIEW");
@@ -386,6 +392,7 @@ const Agreement = () => {
                                 isPreAwardInReview={isPreAwardInReview}
                                 isAwardInReview={isAwardInReview}
                                 isPostPreAwardLocked={isAgreementPostPreAwardLocked}
+                                isAgreementFetching={isFetchingAgreement}
                             />
                         }
                     />
@@ -401,6 +408,7 @@ const Agreement = () => {
                                 isPreAwardInReview={isPreAwardInReview}
                                 isAwardInReview={isAwardInReview}
                                 isPostPreAwardLocked={isPostPreAwardLocked}
+                                isAgreementFetching={isFetchingAgreement}
                             />
                         }
                     />

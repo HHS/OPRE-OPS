@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
     DEFAULT_MODIFICATION_NUMBER,
+    getModificationNumberOptions,
     getSeededAwardFields,
     hasAwardFieldChanges,
+    hasMissingClins,
     MODIFICATION_NUMBER_OPTIONS
 } from "./awardForm.helpers";
 
@@ -21,7 +23,24 @@ describe("MODIFICATION_NUMBER_OPTIONS", () => {
     });
 });
 
+describe("getModificationNumberOptions", () => {
+    it("offers Base and every P number for the initial award", () => {
+        expect(getModificationNumberOptions(false)).toEqual(MODIFICATION_NUMBER_OPTIONS);
+    });
+
+    it("leaves out Base for a contract mod's award (OPS-6513)", () => {
+        expect(getModificationNumberOptions(true)).toEqual(MODIFICATION_NUMBER_OPTIONS.slice(1));
+        expect(getModificationNumberOptions(true)).not.toContain("Base");
+    });
+});
+
 describe("getSeededAwardFields", () => {
+    it("starts on the given default Modification # when none is stored (a contract mod, OPS-6513)", () => {
+        expect(getSeededAwardFields(undefined, { name: "Title" }, "P00002").modificationNumber).toBe("P00002");
+        expect(getSeededAwardFields({ modification_number: "" }, { name: "Title" }, "").modificationNumber).toBe("");
+        expect(getSeededAwardFields({ modification_number: "P00004" }, {}, "P00002").modificationNumber).toBe("P00004");
+    });
+
     it("prefers step 6 values over the agreement name", () => {
         const seeded = getSeededAwardFields(
             {
@@ -94,5 +113,27 @@ describe("hasAwardFieldChanges", () => {
         ["taskOrderNumber", "TO-99"]
     ])("is true when %s changes", (field, value) => {
         expect(hasAwardFieldChanges({ ...seeded, [field]: value }, seeded)).toBe(true);
+    });
+});
+
+describe("hasMissingClins", () => {
+    it("is true when a non-Draft line has no saved or picked CLIN", () => {
+        expect(hasMissingClins([{ id: 1, status: "IN_EXECUTION", clin_id: null }], {})).toBe(true);
+    });
+
+    it("counts a CLIN picked on the form but not saved yet", () => {
+        expect(hasMissingClins([{ id: 1, status: "IN_EXECUTION", clin_id: null }], { 1: 5 })).toBe(false);
+    });
+
+    it("counts a CLIN already saved on the line", () => {
+        expect(hasMissingClins([{ id: 1, status: "PLANNED", clin_id: 5 }], {})).toBe(false);
+    });
+
+    it("ignores Draft lines", () => {
+        expect(hasMissingClins([{ id: 1, status: "DRAFT", clin_id: null }], {})).toBe(false);
+    });
+
+    it("is false when there are no lines", () => {
+        expect(hasMissingClins([], {})).toBe(false);
     });
 });

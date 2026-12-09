@@ -39,3 +39,68 @@ describe("ContractModificationEditCard — Services Component period of performa
         expect(screen.getByText("January 31, 2044")).toBeInTheDocument();
     });
 });
+
+describe("ContractModificationEditCard — De-obligation (OPS-6489)", () => {
+    const deObligationEdit = {
+        id: 2,
+        modification_type: "DE_OBLIGATION",
+        budget_line_item_id: 123,
+        field: "requested_de_obligation_amount",
+        old_value: 500000.0,
+        new_value: 100000.0,
+        requested_by: { id: 521, full_name: "Basic User" },
+        requested_on: "2026-11-18T12:00:00Z"
+    };
+
+    it("shows the generic BL ID/Change To/From/To card, from the original to the net amount (per Figma)", () => {
+        render(<ContractModificationEditCard edit={deObligationEdit} />);
+
+        expect(screen.getByText("De-obligation")).toBeInTheDocument();
+        expect(screen.getByText("BL ID")).toBeInTheDocument();
+        expect(screen.getByText("123")).toBeInTheDocument();
+        expect(screen.getByText("Change To")).toBeInTheDocument();
+        expect(screen.getByText("Amount")).toBeInTheDocument();
+        expect(screen.getByText("From")).toBeInTheDocument();
+        expect(screen.getByText("To")).toBeInTheDocument();
+        expect(screen.getByText("$500,000.00")).toBeInTheDocument();
+        expect(screen.getByText("$400,000.00")).toBeInTheDocument();
+    });
+
+    it("on a second de-obligation, From is only the amount remaining after the first round, not the line's true original -- a known gap of matching Figma's generic card", () => {
+        // old_value here is only what was left after an earlier approved round, not the line's
+        // lifetime original -- the generic From/To card has no way to show the true original.
+        const repeatRoundEdit = {
+            ...deObligationEdit,
+            old_value: 400000.0,
+            new_value: 50000.0
+        };
+        render(<ContractModificationEditCard edit={repeatRoundEdit} />);
+
+        expect(screen.getByText("$400,000.00")).toBeInTheDocument(); // "From" -- not the true $500,000 original
+        expect(screen.getByText("$350,000.00")).toBeInTheDocument(); // "To": 400,000 - 50,000
+    });
+});
+
+describe("ContractModificationEditCard — execute selection (Planned -> Executing, OPS-1008)", () => {
+    it("labels the dollar field Amount, not Total, since no fee data is available here", () => {
+        render(
+            <ContractModificationEditCard
+                edit={{
+                    id: "execute-15003",
+                    budget_line_item_id: 15003,
+                    amount: 1000000.0,
+                    field: "status",
+                    old_value: "PLANNED",
+                    new_value: "EXECUTING",
+                    requested_by: { full_name: "Basic User" },
+                    requested_on: "2026-11-18T12:00:00Z"
+                }}
+            />
+        );
+
+        expect(screen.getByText("Amount")).toBeInTheDocument();
+        expect(screen.queryByText("Total")).not.toBeInTheDocument();
+        expect(screen.getByText("$1,000,000.00")).toBeInTheDocument();
+        expect(screen.queryByText("Modification Type")).not.toBeInTheDocument();
+    });
+});

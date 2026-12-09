@@ -115,13 +115,16 @@ describe("StartModification", () => {
         expect(screen.getByText("123456789")).toBeInTheDocument();
     });
 
-    it("shows a selected budget line's fee-inclusive total, not its pre-fee amount", () => {
+    it("shows a selected budget line's gross amount, not its fee-inclusive total (OPS-1008)", () => {
+        // Fee-exclusive, matching what the Award & Modifications tab's execute card shows post-submission
+        // for the same line (its ContractModificationBudgetLineSummarySchema carries no fee data) -- the
+        // wizard preview must agree, or the figure would change between here and the request being in review.
         renderPage({
             selectedBudgetLines: [{ id: 15003, amount: 1000000.0, total: 1048000.0, date_needed: "2026-10-01" }]
         });
 
-        expect(screen.getByText("$1,048,000.00")).toBeInTheDocument();
-        expect(screen.queryByText("$1,000,000.00")).not.toBeInTheDocument();
+        expect(screen.getByText("$1,000,000.00")).toBeInTheDocument();
+        expect(screen.queryByText("$1,048,000.00")).not.toBeInTheDocument();
     });
 
     it("shows the empty-state message, not a table, for a services component with no budget lines", () => {
@@ -158,5 +161,14 @@ describe("StartModification", () => {
         renderPage({ canStartModification: false });
 
         expect(screen.getByText("Award & Modifications tab")).toBeInTheDocument();
+    });
+
+    it("warns that procurement steps can't be completed for a modification yet", () => {
+        renderPage();
+
+        expect(screen.getByRole("heading", { name: "Procurement Tracker Support Is Incomplete" })).toBeInTheDocument();
+        expect(
+            screen.getByText(/you can’t complete procurement steps until the Procurement Tracker for Modifications/)
+        ).toBeInTheDocument();
     });
 });

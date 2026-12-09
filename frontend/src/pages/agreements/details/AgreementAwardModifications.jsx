@@ -1,8 +1,10 @@
 import { useGetAgreementAwardHistoryByIdQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ContractModificationEdits from "../../../components/Agreements/ContractModificationEdits";
 import Accordion from "../../../components/UI/Accordion/Accordion";
+import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import TermTag from "../../../components/UI/Term/TermTag";
 import { getAwardModificationSections } from "../../../helpers/awardModificationHistory.helpers";
+import { MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
 
 /**
  * @typedef {Object} AgreementAwardModificationsProps
@@ -12,7 +14,8 @@ import { getAwardModificationSections } from "../../../helpers/awardModification
 /**
  * Award & Modification History tab for Contract and AA agreements. Renders one
  * accordion per completed procurement action (initial award + each completed
- * modification), each showing a fixed grid of award/mod fields.
+ * modification), newest first, each showing a fixed grid of award/mod fields.
+ * A lone entry starts expanded; otherwise all start collapsed.
  *
  * @component
  * @param {AgreementAwardModificationsProps} props
@@ -37,11 +40,25 @@ const AgreementAwardModifications = ({ agreement }) => {
         <ContractModificationEdits
             agreementId={agreementId}
             isAgreementEditable={Boolean(agreement?._meta?.isEditable)}
+            isActiveContractModLocked={Boolean(agreement?.is_active_contract_mod_locked)}
         />
     ) : null;
 
     const heading = (
         <>
+            {showContractModifications && (
+                // Flex wrapper stops the alert's bottom margin collapsing into the next heading's
+                // top margin, so the gap matches the Procurement Tracker tab's.
+                <div className="display-flex flex-column">
+                    <SimpleAlert
+                        type="warning"
+                        heading={MODIFICATION_TRACKER_INCOMPLETE_ALERT.heading}
+                        message={MODIFICATION_TRACKER_INCOMPLETE_ALERT.message}
+                        isClosable={false}
+                        headingLevel={2}
+                    />
+                </div>
+            )}
             {contractModifications}
             <h2 className="font-sans-lg">Award &amp; Modification History</h2>
         </>
@@ -65,7 +82,9 @@ const AgreementAwardModifications = ({ agreement }) => {
         );
     }
 
-    const awardHistory = records ?? [];
+    // API order is oldest-first and StartModification.hooks.js reads the original award as [0] from the same
+    // cached query, so reverse a copy.
+    const awardHistory = [...(records ?? [])].reverse();
 
     return (
         <>
@@ -88,7 +107,7 @@ const AgreementAwardModifications = ({ agreement }) => {
                             key={`${record.fiscal_year_label}-${index}`}
                             heading={record.fiscal_year_label}
                             level={3}
-                            isClosed={true}
+                            isClosed={awardHistory.length > 1}
                             dataCy={`award-mod-accordion-${index}`}
                         >
                             <div

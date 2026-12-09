@@ -771,12 +771,13 @@ paths:
       operationId: getAgreementAwardHistory
       summary: Get award & modification history for a Contract or AA agreement
       description: |
-        Returns one flat record per completed procurement action (the initial
-        award plus each completed modification) for a Contract or AA agreement.
-        Data is aggregated from the procurement action, its completed
+        Returns one flat record per procurement action for a Contract or AA
+        agreement: the initial award once the Budget Team approves it, and each
+        contract modification from the Division Director's approval, with the
+        edits it batched. Data is aggregated from the procurement action, its
         procurement tracker's AWARD and PRE_AWARD steps, the linked vendor and
-        agreement modification, and the agreement's own PO/task order/contract
-        numbers.
+        agreement modification, the mod's edits, and the agreement's own
+        PO/task order/contract numbers.
 
         Only Contract and AA agreements are supported; any other agreement type
         returns 400. Fields with no underlying data are returned as null; the
@@ -981,11 +982,13 @@ paths:
                           properties:
                             modification_type:
                               type: string
-                              enum: [MODIFIED_LOE, ADMIN, AS_IS]
+                              enum: [MODIFIED_LOE, ADMIN, AS_IS, DE_OBLIGATION]
                               description: |
-                                Derived from the request's edits (no Modified LOE edits and only
-                                Admin Changes -> ADMIN; no edits at all -> AS_IS; otherwise
-                                MODIFIED_LOE). For display only.
+                                Derived from the request's edits, ignoring de-obligation edits
+                                (only Admin Changes -> ADMIN; none -> AS_IS; otherwise
+                                MODIFIED_LOE), except that a request whose only edits are
+                                de-obligations and that executes no budget lines -> DE_OBLIGATION.
+                                For display only.
                               example: MODIFIED_LOE
         "401":
           description: Unauthorized
@@ -996,13 +999,16 @@ paths:
       operationId: reviewContractModificationRequest
       summary: Approve or decline a contract modification
       description: |
-        Division Director review. Approval creates an agreement modification (type
-        MODIFIED_LOE when any Modified LOE edit is included, ADMIN when only Admin Changes
-        such as a COR change are, AS_IS when there are no edits), attaches the request's
-        edits to it, and changes the selected budget lines to Executing. A decline leaves
-        Modified LOE edits pending and undoes a COR change: the COR goes back to the COR on the
-        contract, a cleared Alternate COR is restored, and the COR card is removed. The submitter
-        is notified either way.
+        Division Director review. Approval creates an agreement modification, typed the same
+        way as `modification_type` on the pending-review list: de-obligation edits are ignored
+        (only Admin Changes such as a COR change -> ADMIN; none -> AS_IS; otherwise
+        MODIFIED_LOE), except that a request whose only edits are de-obligations and that
+        executes no budget lines -> DE_OBLIGATION. Approval attaches the request's edits to
+        the modification, changes the selected budget lines to Executing, and applies each
+        approved de-obligation by reducing its budget line's amount (the line stays Obligated).
+        A decline leaves Modified LOE and de-obligation edits pending and undoes a COR change:
+        the COR goes back to the COR on the contract, a cleared Alternate COR is restored, and
+        the COR card is removed. The submitter is notified either way.
       parameters:
         - in: path
           name: id
@@ -1574,7 +1580,7 @@ paths:
         - Procurement Trackers
       operationId: Get Procurement Trackers
       summary: Get a list of procurement trackers
-      description: Get a paginated list of procurement trackers with optional filtering
+      description: Get a paginated list of procurement trackers with optional filtering, newest first (so an agreement's first tracker is its latest procurement cycle).
       parameters:
         - in: query
           name: agreement_id
@@ -5267,8 +5273,7 @@ paths:
         Submit (or clear) a de-obligation request on an Obligated budget line (OPS-6488). A
         `requested_amount` of 0 or omitted clears a pending de-obligation instead of submitting
         one. Never touches `amount` -- only the pending `requested_de_obligation_amount` the
-        Agreement's totals net against. Approving the resulting modification isn't supported yet
-        (OPS-6489).
+        Agreement's totals net against.
       requestBody:
         required: false
         content:
@@ -7647,7 +7652,7 @@ components:
           example: 15
         modification_type:
           type: string
-          enum: [MODIFIED_LOE, ADMIN_CHANGE]
+          enum: [MODIFIED_LOE, ADMIN_CHANGE, DE_OBLIGATION]
           example: MODIFIED_LOE
         budget_line_item_id:
           type: integer
@@ -7724,6 +7729,24 @@ components:
           type: boolean
           description: True when the edit is part of the contract modification that is in review.
           example: false
+        budget_line_original_obligated_amount:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            DE_OBLIGATION edits only: the budget line's true lifetime original obligated amount
+            (OPS-6489) -- unlike old_value, this stays correct across a second or later
+            de-obligation of the same line. Null for other modification types, and on a line's
+            first de-obligation (use old_value then).
+          example: 600000.0
+        budget_line_total_de_obligated_to_date:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            DE_OBLIGATION edits only: the budget line's cumulative total de-obligated across
+            every approved de-obligation to date. Null for other modification types.
+          example: 100000.0
     ContractModificationRequest:
       type: object
       description: A contract modification sent to the Division Director for approval.
@@ -7816,8 +7839,17 @@ components:
       properties:
         fiscal_year_label:
           type: string
-          description: Accordion header, e.g. "FY 2024 Award" or "FY 2025 Mod 1"
-          example: FY 2024 Award
+          description: >-
+            Accordion header, e.g. "FY 2024 Award" or "FY 2025 Contract Modification (03/01/2025)".
+            A contract mod's date is its award date once awarded, otherwise the date the Division
+            Director approved it.
+          example: FY 2025 Contract Modification (03/01/2025)
+        is_modification:
+          type: boolean
+          description: >-
+            True for a contract modification's entry, false for the initial award. A modification's
+            award_date and award_amount are its modification date and amount.
+          example: true
         award_date:
           type: string
           format: date
@@ -7830,6 +7862,27 @@ components:
           type: string
           nullable: true
           description: Cumulative agreement total as string for precision
+        obligated_to_date:
+          type: string
+          nullable: true
+          description: >-
+            Total obligated on the agreement through this award, fees included, as a string for
+            precision: the initial award's budget lines plus those of every modification (contract
+            mod or imported legacy cycle) awarded up to and including this one. Null until the award
+            is approved.
+          example: "7000000.00"
+        original_obligated_amount:
+          type: string
+          nullable: true
+          description: >-
+            Summed across this mod's own de-obligation edits (AC27); null for a mod with no
+            de-obligation edits, or for the initial award.
+        total_de_obligated_to_date:
+          type: string
+          nullable: true
+          description: >-
+            Summed across this mod's own de-obligation edits (AC27); null for a mod with no
+            de-obligation edits, or for the initial award.
         contract_number:
           type: string
           nullable: true
@@ -7868,6 +7921,14 @@ components:
           description: >-
             The Task Order # entered on the award step for this cycle; falls back to the
             agreement-level task_order_number when the step has none
+        edits:
+          type: array
+          description: >-
+            A contract modification's edits, collapsed to one per budget line (or Services
+            Component, or COR) and field, from the first From to the latest To; empty for the
+            initial award
+          items:
+            $ref: "#/components/schemas/ContractModificationEdit"
     AgreementName:
       description: Agreement identifier with ID and name (nick_name preferred over title)
       type: object
@@ -8420,6 +8481,21 @@ components:
           description: >-
             `amount` minus `requested_de_obligation_amount`; equals `amount` when there is no
             pending de-obligation request.
+        original_obligated_amount:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            The line's lifetime obligated amount (OPS-6489): its current amount plus everything
+            de-obligated from it by approved de-obligations. Null until a de-obligation has been
+            approved on this line.
+        total_de_obligated_to_date:
+          type: number
+          format: float
+          description: >-
+            How much has been de-obligated from this line across every approved de-obligation to
+            date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
+            `original_obligated_amount` is null.
         comments:
           type: string
         date_needed:
@@ -8526,6 +8602,21 @@ components:
           description: >-
             `amount` minus `requested_de_obligation_amount`; equals `amount` when there is no
             pending de-obligation request.
+        original_obligated_amount:
+          type: number
+          format: float
+          nullable: true
+          description: >-
+            The line's lifetime obligated amount (OPS-6489): its current amount plus everything
+            de-obligated from it by approved de-obligations. Null until a de-obligation has been
+            approved on this line.
+        total_de_obligated_to_date:
+          type: number
+          format: float
+          description: >-
+            How much has been de-obligated from this line across every approved de-obligation to
+            date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
+            `original_obligated_amount` is null.
         comments:
           type: string
         date_needed:
@@ -9048,8 +9139,8 @@ components:
           example: false
           description: >-
             True while the services component's own edits (e.g. its period of performance) are in
-            a contract modification that is in review. Until the modification is approved or
-            declined, its period of performance can't be changed and it can't be deleted.
+            a contract modification that is in review. It can't be changed or deleted until the
+            modification is approved or declined.
     ServicesComponentRequest:
       type: object
       properties:
@@ -9470,6 +9561,8 @@ components:
         - AMOUNT_TBD
         - AS_IS
         - REPLACEMENT_AMOUNT_FINAL
+        - MODIFIED_LOE
+        - DE_OBLIGATION
       description: Type of modification for the procurement action
     ProcurementActionStatus:
       type: string
@@ -10242,6 +10335,35 @@ components:
           type: integer
           nullable: true
           description: The currently active step number in the workflow. Initialized to 1 for new trackers.
+        created_on:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the tracker was created. Trackers are listed newest first.
+        award_type:
+          type: string
+          nullable: true
+          description: The award type of the tracker's procurement action, e.g. NEW_AWARD, or MODIFICATION for a contract mod's own procurement cycle.
+          example: MODIFICATION
+        agreement_mod_id:
+          type: integer
+          nullable: true
+          description: The contract mod (AgreementMod) this tracker belongs to; null for the initial award.
+        mod_type:
+          type: string
+          nullable: true
+          description: The contract mod's type (e.g. AS_IS, ADMIN, MODIFIED_LOE). An AS_IS mod's tracker has steps 2-4 SKIPPED.
+          example: AS_IS
+        mod_number:
+          type: string
+          nullable: true
+          description: The contract mod's number, taken from its Award step's Modification # at award approval.
+          example: P00001
+        budget_line_item_ids:
+          type: array
+          items:
+            type: integer
+          description: Budget lines linked to the tracker's procurement action. A contract mod's tracker only covers (and locks) these.
         steps:
           type: array
           items:
@@ -10761,6 +10883,14 @@ components:
             is_post_pre_award_locked:
               type: boolean
               description: Whether BLI editing is permanently locked after full pre-award approval
+            is_active_contract_mod_locked:
+              type: boolean
+              description: >-
+                Whether a new contract modification can't start yet: the contract modification in
+                procurement has had its Pre-Award approval requested, a contract modification's award
+                is still waiting on the Budget Team, or another procurement tracker (the initial
+                award's, or an imported modification cycle's) is still active. It can start once that
+                tracker is complete and its award is approved.
             authorized_user_ids:
               type: array
               items:

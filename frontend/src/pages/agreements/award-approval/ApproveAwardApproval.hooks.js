@@ -7,7 +7,7 @@ import useAlert from "../../../hooks/use-alert.hooks";
 import useUnsavedChangesBlocker from "../../../hooks/useUnsavedChangesBlocker.hooks";
 import usePreAwardApprovalData from "../pre-award-approval/usePreAwardApprovalData";
 import DatePicker from "../../../components/UI/USWDS/DatePicker";
-import { formatDateForApi } from "../../../helpers/utils";
+import { escapeHtml, formatDateForApi } from "../../../helpers/utils";
 import suite from "./ApproveAwardApproval.suite";
 
 const MemoizedDatePicker = DatePicker; // DatePicker is already React.memo'd at source
@@ -148,7 +148,7 @@ export default function useApproveAwardApproval(agreementId) {
                     setAlert({
                         type: "success",
                         heading: "Agreement Approved for Award",
-                        message: `Agreement "${agreement?.display_name}" has been successfully approved for Award.`,
+                        message: `Agreement "${escapeHtml(agreement?.display_name)}" has been successfully approved for Award.`,
                         redirectUrl: "/agreements?filter=change-requests"
                     });
                 } catch (error) {

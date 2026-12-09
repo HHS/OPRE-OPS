@@ -87,7 +87,13 @@ const BLIRow = ({
         budgetLine?.status === "OBLIGATED" &&
         !budgetLine?._meta?.inReviewModification;
     const pendingDeObligationAmount = budgetLine?.requested_de_obligation_amount;
-    const hasPendingDeObligation = pendingDeObligationAmount != null;
+    // A staged (unsaved) amount of exactly 0 means the user is undoing a pending de-obligation
+    // (OPS-6488 $0 undo), not requesting a new one -- show the normal expanded data for it.
+    const hasPendingDeObligation = pendingDeObligationAmount != null && pendingDeObligationAmount !== 0;
+    // Set once a de-obligation has ever been approved on this line (OPS-6489) -- stays true
+    // after the pending request above is resolved, so the original amount and the running total
+    // de-obligated to date remain viewable on the line's details even once nothing is pending.
+    const hasApprovedDeObligation = budgetLine?.original_obligated_amount != null;
 
     const changeIcons = (
         <ChangeIcons
@@ -223,8 +229,31 @@ const BLIRow = ({
         </>
     );
 
-    // A pending de-obligation adds a second row of details. The modification number and date stay
-    // TBD until a Division Director approves the modification and it's created (OPS-6489).
+    // The second details row for a de-obligation, pending or already approved (OPS-6489): the
+    // amount shown differs (the current request vs. the running total to date), everything else
+    // -- including the modification #/date, which stay TBD until a Division Director approves a
+    // modification and it's created through the Procurement Tracker -- is the same in both cases.
+    const modificationDetailsRow = (deObligatedAmount) => (
+        <div className="grid-row grid-gap-4 margin-top-1">
+            <dl className="grid-col-2 grid-offset-5 margin-y-0 font-12px">
+                <dt className="margin-0 text-base-dark">Modification #</dt>
+                <dd className="margin-0">{NO_DATA}</dd>
+            </dl>
+            <dl className="grid-col-2 margin-y-0 font-12px">
+                <dt className="margin-0 text-base-dark">Modification Date</dt>
+                <dd className="margin-0">{NO_DATA}</dd>
+            </dl>
+            <dl className="grid-col-2 margin-y-0 font-12px">
+                <dt className="margin-0 text-base-dark">De-obligated Amount</dt>
+                <dd className="margin-0">{`-${formatCurrency(deObligatedAmount)}`}</dd>
+            </dl>
+            <div className="grid-col-1 display-flex flex-justify-end flex-align-end margin-bottom-1">
+                {!readOnly && (canDeObligate ? deObligateButton : changeIcons)}
+            </div>
+        </div>
+    );
+
+    // A pending de-obligation adds a second row of details.
     const DeObligationExpandedData = (
         <td
             colSpan={isGrant ? 7 : showClinColumn ? 10 : 9}
@@ -243,26 +272,13 @@ const BLIRow = ({
                 </dl>
                 <dl className="grid-col-3 margin-top-0 font-12px">
                     <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                    <dd className="margin-0">{formatCurrency(budgetLine.amount)}</dd>
+                    {/* `amount` is already reduced after an earlier approved de-obligation. */}
+                    <dd className="margin-0">
+                        {formatCurrency(budgetLine?.original_obligated_amount ?? budgetLine?.amount)}
+                    </dd>
                 </dl>
             </div>
-            <div className="grid-row grid-gap-4 margin-top-1">
-                <dl className="grid-col-2 grid-offset-5 margin-y-0 font-12px">
-                    <dt className="margin-0 text-base-dark">Modification #</dt>
-                    <dd className="margin-0">TBD</dd>
-                </dl>
-                <dl className="grid-col-2 margin-y-0 font-12px">
-                    <dt className="margin-0 text-base-dark">Modification Date</dt>
-                    <dd className="margin-0">TBD</dd>
-                </dl>
-                <dl className="grid-col-2 margin-y-0 font-12px">
-                    <dt className="margin-0 text-base-dark">De-obligated Amount</dt>
-                    <dd className="margin-0">{`-${formatCurrency(pendingDeObligationAmount)}`}</dd>
-                </dl>
-                <div className="grid-col-1 display-flex flex-justify-end flex-align-end margin-bottom-1">
-                    {!readOnly && (canDeObligate ? deObligateButton : changeIcons)}
-                </div>
-            </div>
+            {modificationDetailsRow(pendingDeObligationAmount)}
         </td>
     );
 
@@ -273,22 +289,36 @@ const BLIRow = ({
             style={expandedRowBGColor}
         >
             <div className="grid-row grid-gap-4">
-                <dl className="grid-col-auto margin-top-0 font-12px">{createdByDetails}</dl>
-                <dl className="grid-col-4 margin-top-0 font-12px">
+                <dl className="grid-col-2 margin-top-0 font-12px">{createdByDetails}</dl>
+                <dl className="grid-col-5 margin-top-0 font-12px">
                     <dt className="margin-0 text-base-dark">Description</dt>
                     <dd className="margin-0 wrap-text">{budgetLine?.line_description}</dd>
                 </dl>
                 {/* Grants have no procurement shop. */}
                 {!isGrant && (
-                    <dl className="grid-col-auto margin-top-0 font-12px">
+                    <dl className="grid-col-2 margin-top-0 font-12px">
                         <dt className="margin-0 text-base-dark">Procurement Shop</dt>
                         <dd className="margin-0">{getProcurementShopLabel(budgetLine)}</dd>
                     </dl>
                 )}
-                <div className="grid-col display-flex flex-justify-end flex-align-end margin-bottom-1">
-                    {!readOnly && (canDeObligate ? deObligateButton : changeIcons)}
-                </div>
+                {/* Kept viewable once a de-obligation has been approved, even after the pending
+                    request above is resolved (OPS-6489 AC10). Fixed proportional columns, same as
+                    DeObligationExpandedData above (per Figma), rather than auto-sized ones: those
+                    compete for leftover flex space and wrap unpredictably. */}
+                {hasApprovedDeObligation && (
+                    <dl className="grid-col-3 margin-top-0 font-12px">
+                        <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
+                        <dd className="margin-0">{formatCurrency(budgetLine?.original_obligated_amount)}</dd>
+                    </dl>
+                )}
+                {!hasApprovedDeObligation && (
+                    <div className="grid-col display-flex flex-justify-end flex-align-end margin-bottom-1">
+                        {!readOnly && (canDeObligate ? deObligateButton : changeIcons)}
+                    </div>
+                )}
             </div>
+            {/* Same fields and positions as the pending row above (Figma). */}
+            {hasApprovedDeObligation && modificationDetailsRow(budgetLine?.total_de_obligated_to_date)}
         </td>
     );
     return (

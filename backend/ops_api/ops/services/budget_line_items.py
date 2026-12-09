@@ -1084,6 +1084,13 @@ class BudgetLineItemService:
                     )
                 }
             )
+        # amount and total_de_obligated_amount each round to cents on save, so a sub-cent request
+        # would round differently on each side at approval and shift the CAN's funded total.
+        # After the range check, so quantize never sees a value too large for Decimal's precision.
+        if requested_amount and requested_amount != requested_amount.quantize(Decimal("0.01")):
+            raise ValidationError(
+                {"requested_de_obligation_amount": "The de-obligated amount can't include fractions of a cent."}
+            )
 
         edit_service = ContractModificationEditService(self.db_session)
         # Checked last among validations, like ContractModificationRequestService.submit(): the
@@ -1102,9 +1109,8 @@ class BudgetLineItemService:
         return budget_line_item
 
     def _validate_not_in_review_modification(self, budget_line_item: BudgetLineItem) -> None:
-        if tracks_contract_modifications(budget_line_item) and ContractModificationEditService(
-            self.db_session
-        ).budget_line_in_review_modification(budget_line_item.id):
+        # Not gated by ENABLE_MODIFIED_LOE_EDITS: a request already in review stays locked (#6585).
+        if ContractModificationEditService(self.db_session).budget_line_in_review_modification(budget_line_item.id):
             raise ValidationError({"status": [BLI_IN_REVIEW_MODIFICATION_MESSAGE]})
 
     @staticmethod

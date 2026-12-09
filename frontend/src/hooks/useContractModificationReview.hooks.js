@@ -1,7 +1,6 @@
 import * as React from "react";
 import { useReviewContractModificationMutation } from "../api/opsAPI";
-import { scrollToTop } from "../helpers/scrollToTop.helper";
-import { extractBackendErrorMessage } from "../helpers/utils";
+import { escapeHtml, extractBackendErrorMessage } from "../helpers/utils";
 import { useGetAgreementName } from "./lookup.hooks";
 import useAlert from "./use-alert.hooks";
 
@@ -20,16 +19,17 @@ const approveConfirmationHeading = (request) =>
 /**
  * Shared Approve/Decline confirmation flow for a Contract Modification request (#6546): the
  * confirmation-modal props, the `useReviewContractModificationMutation` call, the success/error
- * alert, and submit-disabling-after-success. Extracted out of `ContractModificationRequestReviewCard`
- * so the For Review list's quick-icon card (`ContractModificationReviewCard`) reuses the exact
- * same approve/decline behavior and alert copy instead of duplicating it.
+ * alert, and submit-disabling-after-success. Shared by the Mod Approval review page
+ * (`ApproveModApproval`, OPS-6489) so every review surface reuses the exact same approve/decline
+ * behavior and alert copy instead of duplicating it.
  *
  * @param {Object} request - The contract modification request (needs at least `id`,
  *   `agreement_id`, and `budget_line_items` for the confirmation heading and success message).
  * @returns {{
  *   showModal: boolean,
  *   setShowModal: Function,
- *   modalProps: {heading: string, actionButtonText: string, handleConfirm: Function} | null,
+ *   modalProps: {heading: string, actionButtonText: string, secondaryButtonText?: string, handleConfirm: Function} | null,
+ *   setModalProps: Function,
  *   handleReview: (action: "APPROVE" | "DECLINE", reviewerNotes?: string | null) => void,
  *   isSubmitDisabled: boolean,
  *   submitError: string
@@ -64,7 +64,10 @@ const useContractModificationReview = (request) => {
                         setJustSucceeded(true);
                         // The card/row unmounts once the request leaves IN_REVIEW, so feedback goes
                         // through the page-level alert (role="status"/"alert", announced regardless)
-                        // rather than local state.
+                        // rather than local state. redirectUrl sends the Director back to the list
+                        // instead of leaving them on this now-empty review page (OPS-6489) --
+                        // Alert.jsx navigates immediately, so no separate scrollToTop() is needed
+                        // (see "scrollToTop After Success Alerts" in frontend/CLAUDE.md).
                         setAlert({
                             // "error" (not "warning") so Alert.jsx's handleRole() gives this a
                             // role="alert" live region — "warning" gets no role and is never
@@ -72,12 +75,13 @@ const useContractModificationReview = (request) => {
                             type: isApprove ? "success" : "error",
                             heading: isApprove
                                 ? "Agreement Approved for Contract Modification"
-                                : "Contract Modification Declined",
+                                : "Agreement Declined for Contract Modification",
+                            // Alert.jsx renders `message` as HTML, and agreement names are user-entered.
                             message: isApprove
-                                ? `Agreement "${agreementName}" has been successfully approved for Contract Modification.`
-                                : "This Contract Modification has been declined and returned to the submitter."
+                                ? `Agreement "${escapeHtml(agreementName)}" has been successfully approved for Contract Modification.`
+                                : `Agreement "${escapeHtml(agreementName)}" has been declined for Contract Modification.`,
+                            redirectUrl: "/agreements?filter=change-requests"
                         });
-                        scrollToTop();
                     })
                     .catch((error) => {
                         // e.g. a bundled budget line changed after this request was sent; the backend's reason
@@ -91,7 +95,7 @@ const useContractModificationReview = (request) => {
         setShowModal(true);
     };
 
-    return { showModal, setShowModal, modalProps, handleReview, isSubmitDisabled, submitError };
+    return { showModal, setShowModal, modalProps, setModalProps, handleReview, isSubmitDisabled, submitError };
 };
 
 export default useContractModificationReview;

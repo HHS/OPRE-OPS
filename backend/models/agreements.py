@@ -93,6 +93,9 @@ class ModType(Enum):
     AS_IS = auto()
     REPLACEMENT_AMOUNT_FINAL = auto()
     MODIFIED_LOE = auto()
+    # A modification whose edits are only de-obligation (OPS-6489). Not rendered in the frontend
+    # today; added so a pure de-obligation request isn't mis-classified as AS_IS.
+    DE_OBLIGATION = auto()
 
 
 class AgreementClassification(Enum):
@@ -335,6 +338,28 @@ class Agreement(BaseModel):
         return self.agreement_subtotal + self.total_agreement_fees
 
     @property
+    def applied_agreement_total(self) -> Decimal:
+        """Like ``agreement_total``, but never nets a pending, unapproved de-obligation
+        request (``BudgetLineItem.net_amount``) -- only an approved change ever touches
+        ``amount`` itself. Used by the Award & Modifications tab's synthesized Pending
+        de-obligation record (OPS-6489 follow-up), so merely submitting (not yet approving) a
+        later de-obligation request doesn't retroactively change an earlier, already-decided
+        record's displayed contract total."""
+        from models.budget_line_items import BudgetLineItemStatus
+
+        if not self.budget_line_items:
+            return Decimal("0")
+        subtotal = sum(
+            (
+                (bli.amount or Decimal("0"))
+                for bli in self.budget_line_items
+                if bli.is_obe or bli.status != BudgetLineItemStatus.DRAFT
+            ),
+            Decimal("0"),
+        )
+        return subtotal + self.total_agreement_fees
+
+    @property
     def lifetime_obligated(self) -> Decimal:
         """Sum of (net amount + fees) for all OBLIGATED budget line items, net of any pending,
         unapproved de-obligation request (OPS-6488; see BudgetLineItem.net_amount)."""
@@ -490,6 +515,27 @@ class Agreement(BaseModel):
         from ops_api.ops.utils.budget_line_items_helpers import is_post_pre_award_locked
 
         return is_post_pre_award_locked(self)
+
+    @property
+    def is_active_contract_mod_locked(self) -> bool:
+        """Whether a new contract modification can't start yet (OPS-6513): the contract mod in
+        procurement has been sent for Pre-Award approval, a contract mod's award is still waiting on
+        the Budget Team, or another procurement tracker (the initial award's, or an imported
+        modification cycle's) is still active. It can start again once that tracker is complete and
+        its award is approved."""
+        from models.procurement_workflow import (
+            active_contract_mod,
+            contract_mod_award_unapproved,
+            contract_mod_is_frozen,
+            other_procurement_cycle_active,
+        )
+
+        active = active_contract_mod(self)
+        return (
+            (active is not None and contract_mod_is_frozen(active[1]))
+            or contract_mod_award_unapproved(self)
+            or other_procurement_cycle_active(self)
+        )
 
     @override
     def to_dict(self) -> dict[str, Any]:  # type: ignore[override]

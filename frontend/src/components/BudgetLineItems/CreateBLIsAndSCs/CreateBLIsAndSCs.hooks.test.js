@@ -93,7 +93,8 @@ vi.mock("../../../helpers/scrollToTop.helper", () => ({
     scrollToTop: vi.fn()
 }));
 
-vi.mock("../../../helpers/utils", () => ({
+vi.mock("../../../helpers/utils", async (importOriginal) => ({
+    escapeHtml: (await importOriginal()).escapeHtml,
     extractBackendErrorMessage: vi.fn((error) =>
         Object.values(error?.data?.errors ?? {})
             .flat()
@@ -864,6 +865,47 @@ describe("useCreateBLIsAndSCs", () => {
                 expect(setAlertMock).toHaveBeenCalledWith({ type: "error", heading: "Error", message: reason });
             });
 
+            it("escapes backend error text shown in the delete-failure alert", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [{ id: 11, number: 1 }],
+                    deleted_services_components_ids: [21]
+                });
+                const rtkError = { status: 400, data: { errors: { services_component: ["Name <b>x</b> & y"] } } };
+                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                const { result } = renderAwarded();
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(setAlertMock).toHaveBeenCalledWith({
+                    type: "error",
+                    heading: "Error",
+                    message: "Name &lt;b&gt;x&lt;/b&gt; &amp; y"
+                });
+            });
+
+            it("escapes backend error text shown in the save-failure alert", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
+                });
+                const rtkError = { status: 400, data: { errors: { services_component: ["Name <b>x</b> & y"] } } };
+                updateServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                const { result } = renderAwarded();
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(setAlertMock).toHaveBeenLastCalledWith({
+                    type: "error",
+                    heading: "Error",
+                    message: "Name &lt;b&gt;x&lt;/b&gt; &amp; y"
+                });
+            });
+
             it.each([
                 [
                     "shows the backend's reason, with no error-page redirect, when an SC update is rejected",
@@ -921,6 +963,44 @@ describe("useCreateBLIsAndSCs", () => {
                     await save;
                 });
                 expect(deleteServicesComponentMock).toHaveBeenCalledWith(21);
+            });
+
+            // A rejected delete must not end the save (and leave edit mode) while a sibling delete is
+            // still in flight: the page would then read the API as idle while RTK still holds that
+            // delete's cache invalidation, and reopening the editor could seed it with stale data.
+            it("waits for every delete in a group to finish before reporting a failed delete", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [],
+                    deleted_services_components_ids: [21, 22]
+                });
+                let finishSecondDelete;
+                deleteServicesComponentMock.mockImplementation((id) => ({
+                    unwrap: () =>
+                        id === 21
+                            ? Promise.reject(Object.freeze({ status: 400, data: { message: "blocked" } }))
+                            : new Promise((resolve) => (finishSecondDelete = resolve))
+                }));
+                const { result } = renderAwarded();
+
+                let save;
+                await act(async () => {
+                    save = result.current.handleSave(false);
+                    // Let the save run up to the pending delete.
+                    await new Promise((resolve) => setTimeout(resolve, 0));
+                });
+                expect(finishSecondDelete).toBeTypeOf("function");
+                expect(deleteServicesComponentMock).toHaveBeenCalledWith(21);
+                expect(deleteServicesComponentMock).toHaveBeenCalledWith(22);
+                expect(setIsEditModeMock).not.toHaveBeenCalled();
+                expect(setAlertMock).not.toHaveBeenCalled();
+
+                await act(async () => {
+                    finishSecondDelete({});
+                    await save;
+                });
+                expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
+                expect(setIsEditModeMock).toHaveBeenCalledWith(false);
             });
 
             // Regression: deleting an SC with a non-Draft BL (OPS-3268) clears that BL's SC link
