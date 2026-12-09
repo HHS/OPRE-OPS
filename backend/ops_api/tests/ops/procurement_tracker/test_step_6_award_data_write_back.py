@@ -19,7 +19,6 @@ from models.procurement_tracker import (
     ProcurementTrackerStepStatus,
     ProcurementTrackerStepType,
 )
-from models.services_components import CLIN
 from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerStepService
 
 OBLIGATED_DATE = date(2024, 9, 30)
@@ -47,8 +46,6 @@ def award_step_awaiting_approval(app_ctx, loaded_db):
     )
     loaded_db.add(agreement)
     loaded_db.flush()
-
-    loaded_db.add(CLIN(agreement_id=agreement.id, number=2101, name="CLIN for write-back tests"))
 
     procurement_action = ProcurementAction(
         agreement_id=agreement.id,
