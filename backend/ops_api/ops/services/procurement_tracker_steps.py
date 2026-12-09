@@ -65,6 +65,13 @@ def escape_markdown(text: str) -> str:
 # mod's own procurement cycle (OPS-6513).
 _AWARDABLE_ACTION_TYPES = frozenset({AwardType.NEW_AWARD, AwardType.MODIFICATION})
 
+# (agreement column, AWARD step column) pairs copied onto the agreement on award approval.
+_AWARD_STEP_FIELDS_COPIED_TO_AGREEMENT = (
+    ("contract_number", "award_contract_number"),
+    ("po_number", "award_purchase_order_number"),
+    ("task_order_number", "award_task_order_number"),
+)
+
 
 def _is_contract_mod_action(procurement_action: ProcurementAction | None) -> bool:
     """A MODIFICATION action created by a Division Director's contract mod approval."""
@@ -1071,6 +1078,26 @@ class ProcurementTrackerStepService:
             agreement.name = proposed_title.strip()
             logger.debug(f"Applied proposed award title to agreement {agreement.id} via award approval")
 
+    @staticmethod
+    def _apply_award_data_to_agreement(step, agreement, procurement_action):
+        """Copy the approved AWARD step's contract #, PO #, task order # and vendor onto the agreement.
+
+        Called on award approval (initial award and contract mods), so the agreement-level fields that
+        the details page, agreements list, ODN filter and search read match what the Budget Team
+        approved. Blank step values are skipped: they never clear an existing agreement value (a
+        contract mod's step 6 often leaves PO # / Task Order # empty). The vendor is only written by
+        the initial award: it is locked once awarded, and a contract mod must not change it. Written
+        directly for the same reasons as ``_apply_proposed_agreement_title`` (single approval
+        transaction; ``vendor`` is an immutable awarded field that ``AgreementsService.update()``
+        would reject).
+        """
+        for agreement_field, step_field in _AWARD_STEP_FIELDS_COPIED_TO_AGREEMENT:
+            value = getattr(step, step_field)
+            if value and value.strip():
+                setattr(agreement, agreement_field, value.strip())
+        if step.award_vendor_id and not _is_contract_mod_action(procurement_action):
+            agreement.vendor_id = step.award_vendor_id
+
     # Numeric(12, 2) → 10 integer digits. BudgetLineItem.amount is itself Numeric(12, 2),
     # so a handful of large lines can exceed the column. Exceeding it must cost us the
     # snapshot, never the award (see _snapshot_agreement_total).
@@ -1231,6 +1258,8 @@ class ProcurementTrackerStepService:
         procurement_action = None
         if step.procurement_tracker.procurement_action:
             procurement_action = self.db_session.get(ProcurementAction, step.procurement_tracker.procurement_action)
+
+        self._apply_award_data_to_agreement(step, agreement, procurement_action)
 
         for bli in self._budget_lines_awarded_by(procurement_action, agreement):
             if bli.status == BudgetLineItemStatus.IN_EXECUTION:
