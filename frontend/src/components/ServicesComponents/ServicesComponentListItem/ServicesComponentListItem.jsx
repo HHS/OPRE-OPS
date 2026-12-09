@@ -59,15 +59,15 @@ function ServicesComponentListItem({
 
     // A change in review takes precedence: it's the reason the user can act on.
     const disabledEditMsg = isLocked ? lockedMessage : SUB_COMPONENT_DISABLED_MSG;
-    const disabledDeleteMsg = isLocked
-        ? lockedMessage
-        : hasObligatedBudgetLines
-          ? OBLIGATED_BUDGET_LINES_DISABLED_MSG
-          : hasExecutingBudgetLines
-            ? EXECUTING_BUDGET_LINES_DISABLED_MSG
-            : isSubComponent
-              ? SUB_COMPONENT_DISABLED_MSG
-              : FIRST_SERVICE_COMPONENT_DISABLED_MSG;
+    // Checked in this order -- the first matching reason is the one shown.
+    const disabledDeleteReasons = [
+        { when: isLocked, message: lockedMessage },
+        { when: hasObligatedBudgetLines, message: OBLIGATED_BUDGET_LINES_DISABLED_MSG },
+        { when: hasExecutingBudgetLines, message: EXECUTING_BUDGET_LINES_DISABLED_MSG },
+        { when: isSubComponent, message: SUB_COMPONENT_DISABLED_MSG },
+        { when: true, message: FIRST_SERVICE_COMPONENT_DISABLED_MSG }
+    ];
+    const disabledDeleteMsg = disabledDeleteReasons.find((reason) => reason.when).message;
 
     return (
         <div

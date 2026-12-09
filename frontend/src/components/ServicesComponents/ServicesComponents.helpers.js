@@ -102,6 +102,22 @@ const isOnServicesComponent = (budgetLine, servicesComponent) =>
         : budgetLine.services_component_id === servicesComponent.id;
 
 /**
+ * Whether a Services Component has any budget line in the given status. Shared by
+ * hasObligatedBudgetLines and hasExecutingBudgetLines below -- they differ only in which status
+ * disables the delete icon and why.
+ *
+ * @param {object} servicesComponent - A services component as returned by the API.
+ * @param {import('../../types/BudgetLineTypes').BudgetLine[]} allBudgetLines - Every BLI on the agreement.
+ * @param {string} status - A BLI_STATUS value.
+ * @returns {boolean}
+ */
+const hasBudgetLineWithStatus = (servicesComponent, allBudgetLines, status) =>
+    servicesComponent?.id != null &&
+    allBudgetLines.some(
+        (budgetLine) => isOnServicesComponent(budgetLine, servicesComponent) && budgetLine.status === status
+    );
+
+/**
  * Whether a Services Component has any Obligated budget line (OPS-3268 UX feedback item): if so,
  * it can't be deleted at all, so the delete icon should be disabled rather than reactively blocked
  * after a click.
@@ -111,13 +127,7 @@ const isOnServicesComponent = (budgetLine, servicesComponent) =>
  * @returns {boolean}
  */
 export function hasObligatedBudgetLines(servicesComponent, allBudgetLines = []) {
-    return (
-        servicesComponent?.id != null &&
-        allBudgetLines.some(
-            (budgetLine) =>
-                isOnServicesComponent(budgetLine, servicesComponent) && budgetLine.status === BLI_STATUS.OBLIGATED
-        )
-    );
+    return hasBudgetLineWithStatus(servicesComponent, allBudgetLines, BLI_STATUS.OBLIGATED);
 }
 
 /**
@@ -131,13 +141,7 @@ export function hasObligatedBudgetLines(servicesComponent, allBudgetLines = []) 
  * @returns {boolean}
  */
 export function hasExecutingBudgetLines(servicesComponent, allBudgetLines = []) {
-    return (
-        servicesComponent?.id != null &&
-        allBudgetLines.some(
-            (budgetLine) =>
-                isOnServicesComponent(budgetLine, servicesComponent) && budgetLine.status === BLI_STATUS.EXECUTING
-        )
-    );
+    return hasBudgetLineWithStatus(servicesComponent, allBudgetLines, BLI_STATUS.EXECUTING);
 }
 
 export function getServicesComponentLockedMessage(servicesComponent) {
