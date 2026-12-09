@@ -182,7 +182,7 @@ describe("AgreementAwardModifications", () => {
         ]);
     });
 
-    it("expands a lone entry by default, and the user can collapse it", async () => {
+    it("expands the first entry by default, and the user can collapse it", async () => {
         const user = userEvent.setup();
         useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
             data: [CONTRACT_RECORD],
@@ -196,16 +196,16 @@ describe("AgreementAwardModifications", () => {
         expect(button).toHaveAttribute("aria-expanded", "false");
     });
 
-    it("collapses every entry by default when there are two or more", () => {
+    it("expands only the first (newest) entry and collapses the rest", () => {
         useGetAgreementAwardHistoryByIdQuery.mockReturnValue({
-            data: [CONTRACT_RECORD, MOD_RECORD],
+            data: [CONTRACT_RECORD, MOD_RECORD, MOD_2_RECORD],
             isLoading: false,
             isError: false
         });
         render(<AgreementAwardModifications agreement={agreement} />);
-        const buttons = screen.getAllByRole("button");
-        expect(buttons).toHaveLength(2);
-        buttons.forEach((b) => expect(b).toHaveAttribute("aria-expanded", "false"));
+        expect(screen.getByRole("button", { name: "FY 2026 Mod 2" })).toHaveAttribute("aria-expanded", "true");
+        expect(screen.getByRole("button", { name: "FY 2025 Mod 1" })).toHaveAttribute("aria-expanded", "false");
+        expect(screen.getByRole("button", { name: "FY 2024 Award" })).toHaveAttribute("aria-expanded", "false");
     });
 
     it("renders a loading state", () => {
