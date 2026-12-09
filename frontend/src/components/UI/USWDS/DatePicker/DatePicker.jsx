@@ -123,7 +123,7 @@ function DatePicker({
         >
             <label
                 htmlFor={id}
-                className={`usa-label ${messages.length ? "usa-label--error" : ""} `}
+                className={`usa-label ${messages.length ? "usa-label--error margin-top-3" : ""} `}
                 id={`${id}-label`}
             >
                 {label}
