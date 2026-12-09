@@ -154,13 +154,13 @@ def test_blank_award_data_leaves_agreement_values_unchanged(loaded_db, award_ste
     assert agreement.vendor_id == award_step_awaiting_approval["old_vendor"].id
 
 
-def test_contract_mod_approval_copies_numbers_but_not_vendor(loaded_db, award_step_awaiting_approval):
-    """A contract mod's approval writes the non-blank numbers, never the awarded agreement's vendor.
+def test_contract_mod_approval_copies_filled_numbers_but_not_vendor(loaded_db, award_step_awaiting_approval):
+    """A contract mod's approval copies the non-blank numbers, never the awarded agreement's vendor.
 
-    ``vendor`` is locked after award, and the mod step-6 form doesn't pre-fill it, so a different
-    pick on a mod must not change the agreement. A blank number on the step doesn't clear the
-    agreement's value. Driven through ``_handle_award_approval`` so the tracker's mod action is
-    what reaches the helper.
+    A blank number (PO #) is skipped without stopping the numbers after it (task order #), and never
+    clears the agreement's value. ``vendor`` is locked after award, and the mod step-6 form doesn't
+    pre-fill it, so a different pick on a mod must not change the agreement. Driven through
+    ``_handle_award_approval`` so the tracker's mod action is what reaches the helper.
     """
     step = award_step_awaiting_approval["step"]
     tracker = award_step_awaiting_approval["tracker"]
@@ -178,7 +178,6 @@ def test_contract_mod_approval_copies_numbers_but_not_vendor(loaded_db, award_st
     loaded_db.flush()
     tracker.procurement_action = mod_action.id
     step.award_purchase_order_number = None
-    step.award_task_order_number = ""
     loaded_db.flush()
 
     ProcurementTrackerStepService(loaded_db)._handle_award_approval(
@@ -187,5 +186,5 @@ def test_contract_mod_approval_copies_numbers_but_not_vendor(loaded_db, award_st
 
     assert agreement.contract_number == "NEW-CONTRACT"
     assert agreement.po_number == "OLD-PO"
-    assert agreement.task_order_number == "OLD-TO"
+    assert agreement.task_order_number == "NEW-TO"
     assert agreement.vendor_id == award_step_awaiting_approval["old_vendor"].id
