@@ -18,13 +18,8 @@ import {
     CONTINUE_EDITING_BUTTON_TEXT,
     CONTRACT_MODIFICATION_NOTICE_HEADING,
     createNewAgreementDraft,
-    EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
-    EXIT_CREATING_AGREEMENT_HEADING,
-    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
     formatTeamMember,
-    isCorChangeTrackedAsContractModification,
-    SAVE_DRAFT_BEFORE_LEAVING_HEADING,
-    SAVE_DRAFT_BUTTON_TEXT
+    isCorChangeTrackedAsContractModification
 } from "../../../helpers/agreement.helpers.js";
 import { scrollToCenter } from "../../../helpers/scrollToCenter.helper";
 import { scrollToTop } from "../../../helpers/scrollToTop.helper";
@@ -75,8 +70,7 @@ const useAgreementEditForm = (
     isEditMode,
     setIsEditMode,
     selectedAgreementId,
-    cancelHeading,
-    exitHeading
+    cancelHeading
 ) => {
     const location = useLocation();
     const isCreatingAgreement = location.pathname === "/agreements/create";
@@ -587,17 +581,6 @@ const useAgreementEditForm = (
         ]
     );
 
-    // OPS-1081: saveAgreement only PATCHes an existing agreement (it returns false, doing
-    // nothing, when agreement.id isn't set yet) — so for a brand-new agreement that was never
-    // explicitly Save-Drafted, this used to silently do nothing at all when confirmed from the
-    // "Save changes before leaving?" prompt. Mirrors handleDraft's own new-agreement fallback.
-    const blockerSaveChanges = React.useCallback(async () => {
-        const result = await saveAgreement(null);
-        if (result === false && !agreement.id) {
-            setAlert(await createNewAgreementDraft(agreement, addAgreement));
-        }
-    }, [saveAgreement, agreement, addAgreement, setAlert]);
-
     const blockerOnExit = React.useCallback(() => {
         setHasAgreementChanged(false);
         if (isEditMode && setIsEditMode) setIsEditMode(false);
@@ -647,27 +630,23 @@ const useAgreementEditForm = (
     // page's own in-page Back button (goBack, passed down from CreateAgreementFlow) never
     // reaches this guard at all — it's a plain local state change between wizard steps, not a
     // react-router navigation, so useBlocker's predicate never runs for it. Only an actual
-    // browser Back/Forward press or a real navigation away from this page triggers this. When no
-    // title has been entered, there's nothing meaningful to offer to save, so it shows the same
-    // "are you sure you want to exit" treatment as step 1 instead of the Save-changes modal. In
-    // create mode this must fire on every attempt to leave the page — not just once
-    // hasAgreementChanged flips true — because arriving at step 2 with nothing yet typed (the
-    // exact case the Exit wording is for) would otherwise never block at all: hasAgreementChanged
-    // only tracks edits made on step 2 itself, not the fact that a project was already selected
-    // on step 1. In review mode (EditAgreementAndBudgetLines) the page registers its own blocker
-    // covering both agreement and BLI changes. Disable the form-level blocker there so only one
-    // blocker is live at a time — React Router supports only one per router.
+    // browser Back/Forward press or a real navigation away from this page triggers this. Per UX,
+    // the creation wizard never offers to save on browser-Back -- only warns (warnOnly) -- so this
+    // must fire on every attempt to leave the page, not just once hasAgreementChanged flips true:
+    // arriving at step 2 with nothing yet typed would otherwise never block at all, since
+    // hasAgreementChanged only tracks edits made on step 2 itself, not the fact that a project was
+    // already selected on step 1. In review mode (EditAgreementAndBudgetLines) the page registers
+    // its own blocker covering both agreement and BLI changes. Disable the form-level blocker
+    // there so only one blocker is live at a time — React Router supports only one per router.
     const { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBlocked } =
         useNavigationBlocker({
             hasChanged: isCreateMode || (!isReviewMode && hasAgreementChanged),
-            saveChanges: blockerSaveChanges,
+            saveChanges: saveAgreement,
             onExit: blockerOnExit,
-            // OPS-1081: blockerSaveChanges can now actually hit the network (createNewAgreementDraft,
-            // for a brand-new agreement), so a rejection needs to be surfaced — without this, the
-            // hook's own catch block only logs to the console and silently resets the blocker,
-            // leaving the user on the page with no sign anything went wrong. No redirectUrl: stay put
-            // so the user can fix whatever caused the failure (e.g. a duplicate title) and retry,
-            // matching StepSelectProject.jsx's handleSaveBeforeLeaving for the same helper.
+            // Only reachable outside create mode (warnOnly never calls saveChanges): a rejected
+            // PATCH needs to be surfaced -- without this, the hook's own catch block only logs to
+            // the console and silently resets the blocker, leaving the user on the page with no
+            // sign anything went wrong.
             onSaveError: () => {
                 setAlert({
                     type: "error",
@@ -676,23 +655,7 @@ const useAgreementEditForm = (
                 });
             },
             requiresCorModification,
-            exitConfig: {
-                enabled: isCreateMode && !agreementTitle,
-                heading: exitHeading ?? EXIT_CREATING_AGREEMENT_HEADING,
-                actionButtonText: EXIT_AGREEMENT_CREATION_BUTTON_TEXT,
-                onConfirm: cancelAgreementCreation
-            },
-            // OPS-1081: once a title is entered, browser-back offers to save a draft of the brand-new
-            // agreement rather than framing it as "changes" -- isCreateMode is never true alongside
-            // requiresApproval/requiresCorModification (neither applies to a not-yet-saved agreement),
-            // so this never collides with those variants in useNavigationBlocker's default branch.
-            saveConfig: {
-                enabled: isCreateMode,
-                heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
-                description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
-                actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
-                tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
-            }
+            warnOnly: isCreateMode
         });
 
     // showModal (opened directly by handleCancel/the procurement-shop-change confirmation above)
@@ -748,6 +711,14 @@ const useAgreementEditForm = (
         }
 
         const saveAndContinue = async () => {
+            // Bypass the navigation blocker: saving and continuing is an intentional, saved
+            // exit, so the "Save changes before leaving?" modal must not re-intercept goToNext's
+            // own navigate (e.g. AgreementDetailsEdit's goToNext, which navigates to the
+            // agreement's detail page on an existing agreement) just because this hook's local
+            // hasAgreementChanged -- derived from useHasStateChanged(agreement), not reset by a
+            // save -- is still true at that instant. The await below gives React a chance to
+            // re-render with the update before goToNext's navigate runs, same as handleDraft.
+            setIsCancelling(true);
             try {
                 await saveAgreement();
                 setHasAgreementChanged(false);
@@ -756,7 +727,9 @@ const useAgreementEditForm = (
                 // eslint-disable-next-line no-unused-vars
             } catch (error) {
                 // saveAgreement already showed the alert (and redirected to /error unless it was a
-                // refused COR change); stay put instead of leaving edit mode or moving on
+                // refused COR change); stay put instead of leaving edit mode or moving on. Undo
+                // the bypass above so a subsequent browser-Back attempt is still guarded.
+                setIsCancelling(false);
                 return;
             }
         };

@@ -546,26 +546,20 @@ export const EDIT_DISABLED_TOOLTIPS = {
 export const CONTRACT_MODIFICATION_NOTICE_HEADING =
     "This agreement has already been awarded and any changes will require a contract modification. Changes on Awarded Agreements will be tracked on the Award & Modifications Tab where you can take further action.";
 
-// OPS-1081: shared copy for the agreement-creation wizard's browser-Back guards. Steps 1 and 2
-// each build their own version of this content (step 1 directly, step 2 via its exitConfig/
-// useNavigationBlocker plumbing), so these constants are what keep the wording from drifting
-// between them.
-export const EXIT_CREATING_AGREEMENT_HEADING =
-    "Are you sure you want to exit creating a new agreement? Your progress will not be saved.";
-export const EXIT_AGREEMENT_CREATION_BUTTON_TEXT = "Exit";
 export const CONTINUE_EDITING_BUTTON_TEXT = "Continue Editing";
 export const SAVE_CHANGES_BEFORE_LEAVING_HEADING = "Save changes before leaving?";
 export const UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE =
     "You have unsaved changes. If you leave without saving, these changes will be lost.";
-// OPS-1081: the new-agreement creation wizard's own wording for its save-before-leaving modal
-// (steps 1-3, title already entered) -- distinct from the shared SAVE_CHANGES_BEFORE_LEAVING_HEADING/
-// UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE above, which stay unchanged for every other caller (CAN
-// Funding, Project Detail, editing an existing agreement's budget lines).
-export const SAVE_DRAFT_BEFORE_LEAVING_HEADING = "Save a draft before leaving?";
-export const EXIT_CREATING_AGREEMENT_SAVE_MESSAGE =
-    "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost.";
-export const SAVE_DRAFT_BUTTON_TEXT = "Save Draft";
 export const LEAVE_WITHOUT_SAVING_BUTTON_TEXT = "Leave without saving";
+// Per UX: the agreement-creation wizard (steps 1-3) never offers to save on browser-Back -- only
+// warns, since the user must take an explicit, intentional Save/Save Draft/Create Agreement
+// action elsewhere on the page to persist anything. Distinct wording from
+// SAVE_CHANGES_BEFORE_LEAVING_HEADING/UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE above, which stay
+// unchanged for every other caller (CAN Funding, Project Detail, editing an existing agreement).
+export const CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING = "Save changes before leaving";
+export const CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE =
+    "You have unsaved changes for creating a new agreement. If you leave, these changes will be lost.";
+export const GO_BACK_BUTTON_TEXT = "Go back";
 
 /**
  * Whether a COR change on an agreement will be tracked as an "Edit That Requires a Contract

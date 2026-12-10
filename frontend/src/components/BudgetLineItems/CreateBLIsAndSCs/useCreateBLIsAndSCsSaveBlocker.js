@@ -1,12 +1,11 @@
 import React from "react";
 import { proceedIfBlocked } from "../../../hooks/proceedIfBlocked";
 import {
-    CONTINUE_EDITING_BUTTON_TEXT,
-    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
+    CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING,
+    CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE,
+    GO_BACK_BUTTON_TEXT,
     LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
     SAVE_CHANGES_BEFORE_LEAVING_HEADING,
-    SAVE_DRAFT_BEFORE_LEAVING_HEADING,
-    SAVE_DRAFT_BUTTON_TEXT,
     UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
 } from "../../../helpers/agreement.helpers";
 import useAlert from "../../../hooks/use-alert.hooks";
@@ -20,10 +19,11 @@ import { extractBackendErrorMessage } from "../../../helpers/utils";
  * @param {import("react-router-dom").Blocker} args.blocker
  * @param {Function} args.handleSave
  * @param {boolean} [args.isCreateMode] - True on step 3 of the new-agreement creation wizard
- *   (OPS-1081): overrides the default Save-changes copy with wording specific to saving a draft
- *   of a brand-new, never-yet-saved agreement, and adds a "Continue Editing" tertiary button.
- *   Never true alongside requiresFinancialApproval/requiresContractModification -- neither applies
- *   before an agreement has ever been saved -- so this never collides with those variants below.
+ *   (OPS-1081): shows a fixed "Save changes before leaving" / "Go back" / "Leave without saving"
+ *   warning instead of the generic save-prompt content, and never calls `handleSave` -- the user
+ *   must take an explicit, intentional Create Agreement action elsewhere on the page. Never true
+ *   alongside requiresFinancialApproval/requiresContractModification -- neither applies before an
+ *   agreement has ever been saved -- so this never collides with those variants below.
  * @param {boolean} args.requiresFinancialApproval - Whether unsaved changes require Division Director approval.
  * @param {boolean} args.requiresContractModification - Whether unsaved changes on an Awarded agreement require a contract modification (OPS-3072).
  * @param {Function} args.navigate
@@ -73,35 +73,56 @@ const useCreateBLIsAndSCsSaveBlocker = ({
     React.useEffect(() => {
         if (blocker.state === "blocked") {
             const destination = blocker.location?.pathname;
+
+            // Per UX, the creation wizard never offers to save on browser-Back -- only warns.
+            // "Go back" stays put; "Leave without saving" discards and proceeds. handleSave is
+            // never called on this path.
+            if (isCreateMode) {
+                setShowSaveChangesModal(true);
+                setSaveModalProps({
+                    heading: CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING,
+                    description: CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE,
+                    actionButtonText: GO_BACK_BUTTON_TEXT,
+                    secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+                    handleConfirm: () => {
+                        setShowSaveChangesModal(false);
+                        blockerRef.current.reset();
+                    },
+                    handleSecondary: async () => {
+                        setHasUnsavedChanges(false);
+                        setShowSaveChangesModal(false);
+                        setIsEditMode(false);
+                        await proceedIfBlocked(blockerRef.current);
+                    },
+                    closeModal: () => {
+                        blockerRef.current.reset();
+                    }
+                });
+                return;
+            }
+
             // Only surface the "require approval" wording when the changes actually route for
             // review. With the capability ON (and the edits in the flag's scope) they apply
             // immediately, so fall through to the neutral "Save Changes" copy.
             // An Awarded agreement's changes (e.g. deleting a Planned BL) apply directly and are
             // tracked for the next contract modification, with no Division Director approval of
             // any kind — informational copy, not an approval prompt.
-            const variantContent = isCreateMode
+            const variantContent = requiresContractModification
                 ? {
-                      heading: SAVE_DRAFT_BEFORE_LEAVING_HEADING,
-                      description: EXIT_CREATING_AGREEMENT_SAVE_MESSAGE,
-                      actionButtonText: SAVE_DRAFT_BUTTON_TEXT,
-                      tertiaryButtonText: CONTINUE_EDITING_BUTTON_TEXT
+                      description:
+                          "You have unsaved changes on an awarded agreement. If you save, they will require a contract modification and will be tracked on the Award & Modifications Tab. If you leave without saving, these changes will be lost.",
+                      actionButtonText: "Save Changes"
                   }
-                : requiresContractModification
+                : requiresFinancialApproval
                   ? {
                         description:
-                            "You have unsaved changes on an awarded agreement. If you save, they will require a contract modification and will be tracked on the Award & Modifications Tab. If you leave without saving, these changes will be lost.",
-                        actionButtonText: "Save Changes"
+                            "You have unsaved changes and some will require approval from your Division Director if you save. If you leave without saving, these changes will be lost.",
+                        actionButtonText: "Save & Send to Approval"
                     }
-                  : requiresFinancialApproval
-                    ? {
-                          description:
-                              "You have unsaved changes and some will require approval from your Division Director if you save. If you leave without saving, these changes will be lost.",
-                          actionButtonText: "Save & Send to Approval"
-                      }
-                    : {
-                          description: UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE,
-                          actionButtonText: "Save Changes"
-                      };
+                  : {
+                        description: UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE,
+                        actionButtonText: "Save Changes"
+                    };
             setShowSaveChangesModal(true);
             setSaveModalProps({
                 heading: SAVE_CHANGES_BEFORE_LEAVING_HEADING,

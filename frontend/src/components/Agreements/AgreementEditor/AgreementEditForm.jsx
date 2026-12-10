@@ -52,7 +52,6 @@ const NOOP = () => {};
  * @param {function} props.setIsEditMode - The function to set the edit mode (in the Agreement details page) - optional.
  * @param {number} [props.selectedAgreementId] - The ID of the selected agreement. - optional
  * @param {string} [props.cancelHeading] - The heading for the cancel modal. - optional
- * @param {string} [props.exitHeading] - The heading for the browser-Back exit modal (create mode only). - optional
  * @param {boolean} [props.isAgreementAwarded] - Whether any budget lines are obligated. - optional
  * @param {boolean} [props.areAnyBudgetLinesPlanned] - Whether any budget lines are planned. - optional
  * @param {boolean} [props.hideFooterButtons] - Whether to hide the bottom action row (Cancel / Save Draft / Save Changes). - optional
@@ -73,7 +72,6 @@ const AgreementEditForm = ({
     setIsEditMode,
     selectedAgreementId,
     cancelHeading,
-    exitHeading,
     isAgreementAwarded = false,
     areAnyBudgetLinesPlanned = false,
     hideFooterButtons = false,
@@ -181,8 +179,7 @@ const AgreementEditForm = ({
         isEditMode,
         setIsEditMode,
         selectedAgreementId,
-        cancelHeading,
-        exitHeading
+        cancelHeading
     );
 
     const awardedImmutableFieldsTooltipMsg = "This information cannot be edited on awarded agreements";

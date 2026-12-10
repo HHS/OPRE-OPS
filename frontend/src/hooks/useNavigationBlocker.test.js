@@ -266,97 +266,66 @@ describe("useNavigationBlocker", () => {
         expect(result.current.blockerModalProps).toBe(firstProps);
     });
 
-    // OPS-1081: exitConfig lets a caller (the agreement creation wizard) show an "are you sure
-    // you want to exit" confirmation instead of the Save-changes content when blocked.
-    describe("exitConfig", () => {
-        const exitConfig = {
-            enabled: true,
-            heading: "Are you sure you want to exit creating a new agreement?",
-            actionButtonText: "Exit Agreement Creation",
-            onConfirm: vi.fn().mockResolvedValue(undefined)
-        };
-
-        it("shows the exit content instead of the save content when enabled and blocked", () => {
+    // OPS-1081: warnOnly (the agreement-creation wizard) always shows a fixed "Save changes
+    // before leaving" / "Go back" / "Leave without saving" warning instead of the generic
+    // save-prompt content, and never calls saveChanges.
+    describe("warnOnly", () => {
+        it("shows the fixed warning content instead of the save content when enabled and blocked", () => {
             blockerState = "blocked";
 
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
 
             expect(result.current.showBlockerModal).toBe(true);
-            expect(result.current.blockerModalProps.heading).toBe(exitConfig.heading);
-            expect(result.current.blockerModalProps.actionButtonText).toBe("Exit Agreement Creation");
-            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Continue Editing");
-        });
-
-        it("defaults secondaryButtonText to Continue Editing when not provided", () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
-
-            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Continue Editing");
-        });
-
-        it("still shows the save content when exitConfig.enabled is false", () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() =>
-                useNavigationBlocker({ ...defaultProps, exitConfig: { ...exitConfig, enabled: false } })
+            expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving");
+            expect(result.current.blockerModalProps.description).toBe(
+                "You have unsaved changes for creating a new agreement. If you leave, these changes will be lost."
             );
+            expect(result.current.blockerModalProps.actionButtonText).toBe("Go back");
+            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Leave without saving");
+        });
+
+        it("still shows the save content when warnOnly is false", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: false }));
 
             expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving?");
             expect(result.current.blockerModalProps.actionButtonText).toBe("Save");
         });
 
-        it("calls onConfirm and onExit (not saveChanges) when the exit primary action is confirmed", async () => {
+        it("resets the blocker (stays put) without calling saveChanges when the primary (Go back) action is confirmed", () => {
             blockerState = "blocked";
 
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
-
-            await act(async () => {
-                await result.current.blockerModalProps.handleConfirm();
-            });
-
-            expect(exitConfig.onConfirm).toHaveBeenCalled();
-            expect(defaultProps.saveChanges).not.toHaveBeenCalled();
-            expect(defaultProps.onExit).toHaveBeenCalled();
-            expect(result.current.showBlockerModal).toBe(false);
-        });
-
-        // OPS-1081 regression: onConfirm (e.g. cancelAgreementCreation) issues its own independent
-        // navigate via Alert's redirectUrl rather than resuming this blocked transition. Without
-        // bypassing first, react-router's still-"blocked" predicate (only cleared by an effect,
-        // not synchronously) can silently re-block that redirect.
-        it("bypasses the blocker before calling onConfirm, so a subsequent navigate isn't re-blocked", async () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
-
-            expect(result.current.isBypassingRef.current).toBe(false);
-
-            await act(async () => {
-                await result.current.blockerModalProps.handleConfirm();
-            });
-
-            expect(result.current.isBypassingRef.current).toBe(true);
-        });
-
-        it("resets the blocker (stays put) instead of proceeding when the secondary action is clicked", () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
 
             act(() => {
-                result.current.blockerModalProps.handleSecondary();
+                result.current.blockerModalProps.handleConfirm();
             });
 
             expect(mockReset).toHaveBeenCalled();
-            expect(mockProceed).not.toHaveBeenCalled();
+            expect(defaultProps.saveChanges).not.toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
+
+        it("discards and proceeds without calling saveChanges when the secondary (Leave without saving) action is clicked", async () => {
+            blockerState = "blocked";
+            mockProceed.mockResolvedValue(undefined);
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
+
+            await act(async () => {
+                await result.current.blockerModalProps.handleSecondary();
+            });
+
+            expect(defaultProps.saveChanges).not.toHaveBeenCalled();
+            expect(defaultProps.onExit).toHaveBeenCalled();
             expect(result.current.showBlockerModal).toBe(false);
         });
 
         it("resets the blocker on closeModal", () => {
             blockerState = "blocked";
 
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, exitConfig }));
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
 
             act(() => {
                 result.current.blockerModalProps.closeModal();
@@ -364,68 +333,6 @@ describe("useNavigationBlocker", () => {
 
             expect(mockReset).toHaveBeenCalled();
             expect(result.current.showBlockerModal).toBe(false);
-        });
-    });
-
-    // OPS-1081: saveConfig overrides the default Save-changes content for a caller (the agreement
-    // creation wizard) that needs its own wording once a title has been entered, without affecting
-    // any other useNavigationBlocker caller that never passes it.
-    describe("saveConfig", () => {
-        const saveConfig = {
-            enabled: true,
-            heading: "Save a draft before leaving?",
-            description:
-                "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost.",
-            actionButtonText: "Save Draft",
-            tertiaryButtonText: "Continue Editing"
-        };
-
-        it("overrides the default save content when enabled and blocked", () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, saveConfig }));
-
-            expect(result.current.showBlockerModal).toBe(true);
-            expect(result.current.blockerModalProps.heading).toBe(saveConfig.heading);
-            expect(result.current.blockerModalProps.description).toBe(saveConfig.description);
-            expect(result.current.blockerModalProps.actionButtonText).toBe(saveConfig.actionButtonText);
-            expect(result.current.blockerModalProps.tertiaryButtonText).toBe(saveConfig.tertiaryButtonText);
-            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Leave without saving");
-        });
-
-        it("keeps the default save content when saveConfig.enabled is false", () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() =>
-                useNavigationBlocker({ ...defaultProps, saveConfig: { ...saveConfig, enabled: false } })
-            );
-
-            expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving?");
-            expect(result.current.blockerModalProps.actionButtonText).toBe("Save");
-            expect(result.current.blockerModalProps.tertiaryButtonText).toBeUndefined();
-        });
-
-        it("still saves and proceeds on confirm, same as the default path", async () => {
-            blockerState = "blocked";
-            mockProceed.mockResolvedValue(undefined);
-
-            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, saveConfig }));
-
-            await act(async () => {
-                await result.current.blockerModalProps.handleConfirm();
-            });
-
-            expect(defaultProps.saveChanges).toHaveBeenCalled();
-            expect(defaultProps.onExit).toHaveBeenCalled();
-            expect(result.current.showBlockerModal).toBe(false);
-        });
-
-        it("does not render a tertiary button when no caller enables saveConfig or exitConfig", () => {
-            blockerState = "blocked";
-
-            const { result } = renderHook(() => useNavigationBlocker(defaultProps));
-
-            expect(result.current.blockerModalProps.tertiaryButtonText).toBeUndefined();
         });
     });
 });

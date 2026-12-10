@@ -361,10 +361,20 @@ const useCreateBLIsAndSCs = (
         }
     }, [currentStep]);
 
+    // Ref-based bypass (not state) so an intentional exit's own Alert redirectUrl -- fired
+    // synchronously once rendered, before a state update would propagate to this predicate --
+    // isn't re-blocked by isCreateMode's unconditional "always block" in create mode. Mirrors
+    // useBlockerWithBypassRef.hooks.js's identical pattern for the same reason (OPS-1081): every
+    // other caller of this component gates on hasUnsavedChanges alone, which a successful save or
+    // cancel/delete already clears before its own navigation -- only isCreateMode's unconditional
+    // block needs an explicit bypass here.
+    const isBypassingRef = React.useRef(false);
+
     // Memoized so react-router doesn't see a new predicate function (and re-register the
     // blocker) on every render — an inline arrow function here is a new reference every render.
     const shouldBlockNavigation = React.useCallback(
         ({ currentLocation, nextLocation }) =>
+            !isBypassingRef.current &&
             !blockerDisabledForReviewScreen &&
             (hasUnsavedChanges || isCreateMode) &&
             currentLocation.pathname !== nextLocation.pathname,
@@ -698,6 +708,12 @@ const useCreateBLIsAndSCs = (
     const showSuccessMessage = React.useCallback(
         (isThereAnyBLIsFinancialSnapshotChanged, savedViaModal) => {
             if (continueOverRide) {
+                // Bypass the blocker: this is an intentional, already-completed save, and
+                // continueOverRide's own Alert redirectUrl issues an independent navigate once
+                // rendered -- react-router only re-registers an unblocked predicate inside an
+                // effect, so without this, isCreateMode's unconditional block would otherwise
+                // immediately re-intercept that redirect right after a successful save (OPS-1081).
+                isBypassingRef.current = true;
                 continueOverRide();
                 return;
             }
@@ -956,6 +972,11 @@ const useCreateBLIsAndSCs = (
             secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: () => {
                 if (isCreatingNewAgreement) {
+                    // Bypass the blocker: this is an intentional, confirmed cancel, and the
+                    // success/error alert set below issues its own independent navigate via its
+                    // redirectUrl once rendered -- without this, isCreateMode's unconditional
+                    // block would otherwise immediately re-intercept that redirect (OPS-1081).
+                    isBypassingRef.current = true;
                     // The agreement is only persisted once the user clicks "Create Agreement" on
                     // this step, so at this point selectedAgreement.id may not exist yet — only
                     // call deleteAgreement when there's an actual persisted agreement to remove.

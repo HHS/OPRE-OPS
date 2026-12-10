@@ -88,11 +88,11 @@ vi.mock("../../../helpers/agreement.helpers", () => ({
     formatTeamMember: vi.fn((tm) => tm),
     isNotDevelopedYet: vi.fn((agreementType) => ["IAA", "DIRECT_OBLIGATION"].includes(agreementType)),
     CONTINUE_EDITING_BUTTON_TEXT: "Continue Editing",
-    EXIT_CREATING_AGREEMENT_SAVE_MESSAGE: "Exit creating agreement save message",
+    CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING: "Save changes before leaving",
+    CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE: "Create agreement unsaved changes message",
+    GO_BACK_BUTTON_TEXT: "Go back",
     LEAVE_WITHOUT_SAVING_BUTTON_TEXT: "Leave Without Saving",
     SAVE_CHANGES_BEFORE_LEAVING_HEADING: "Save changes before leaving?",
-    SAVE_DRAFT_BEFORE_LEAVING_HEADING: "Save a draft before leaving?",
-    SAVE_DRAFT_BUTTON_TEXT: "Save Draft",
     UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE: "Unsaved changes will be lost"
 }));
 
@@ -2661,7 +2661,7 @@ describe("useCreateBLIsAndSCs", () => {
                     overrides.budgetLines ?? [],
                     vi.fn(),
                     goBackMock,
-                    vi.fn(),
+                    overrides.continueOverRide ?? vi.fn(),
                     { id: 1, agreement_type: "GRANT", display_name: "AGR-1", ...overrides.selectedAgreement },
                     { fee_percentage: 5, abbr: "PSC" },
                     setIsEditModeMock,
@@ -2736,6 +2736,39 @@ describe("useCreateBLIsAndSCs", () => {
             rerender();
 
             expect(result.current.showModal).toBe(true);
+        });
+
+        // [S0] fix (OPS-1081): isCreateMode forces this predicate to block every attempted
+        // navigation unconditionally, with no hasUnsavedChanges-style reset after a successful
+        // save -- so without an explicit bypass, the final "Create Agreement" submit's own
+        // success redirect (via continueOverRide) was immediately re-intercepted, popping the
+        // "unsaved changes" warning right after a successful save. Same bug class in the
+        // Cancel-confirmation's own redirect, covered below.
+        describe("bypasses its own unconditional create-mode block for an intentional exit", () => {
+            it("bypasses the blocker before calling continueOverRide on a successful save", async () => {
+                const continueOverRide = vi.fn();
+                const { result } = renderBlockerSubject({ currentStep: 3, continueOverRide });
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(continueOverRide).toHaveBeenCalled();
+                expect(invokePredicate()).toBe(false);
+            });
+
+            it("bypasses the blocker before the Cancel confirmation's own redirect fires", () => {
+                const { result } = renderBlockerSubject({ currentStep: 3 });
+
+                act(() => {
+                    result.current.handleCancel();
+                });
+                act(() => {
+                    result.current.modalProps.handleConfirm();
+                });
+
+                expect(invokePredicate()).toBe(false);
+            });
         });
     });
 });

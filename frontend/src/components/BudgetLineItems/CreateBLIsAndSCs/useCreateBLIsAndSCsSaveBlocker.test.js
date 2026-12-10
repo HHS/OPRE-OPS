@@ -67,23 +67,78 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
         expect(modalProps.actionButtonText).toBe("Save Changes");
     });
 
-    // OPS-1081: step 3 of the new-agreement creation wizard gets its own "Save a draft" wording
-    // and a Continue Editing tertiary button, regardless of requiresFinancialApproval/
-    // requiresContractModification -- neither is reachable before an agreement has ever been
-    // saved, so isCreateMode always wins when it's true.
-    it("uses the save-a-draft copy and a Continue Editing tertiary button in create mode", () => {
+    // Per UX, step 3 of the new-agreement creation wizard never offers to save on browser-Back --
+    // only warns, regardless of requiresFinancialApproval/requiresContractModification (neither
+    // is reachable before an agreement has ever been saved, so isCreateMode always wins).
+    it("uses the fixed Go-back/Leave-without-saving copy in create mode, with no save action", () => {
         const modalProps = getBlockerModalProps({ isCreateMode: true });
-        expect(modalProps.heading).toBe("Save a draft before leaving?");
+        expect(modalProps.heading).toBe("Save changes before leaving");
         expect(modalProps.description).toBe(
-            "Are you sure you want to exit creating a new agreement? If you leave without saving, this information will be lost."
+            "You have unsaved changes for creating a new agreement. If you leave, these changes will be lost."
         );
-        expect(modalProps.actionButtonText).toBe("Save Draft");
-        expect(modalProps.tertiaryButtonText).toBe("Continue Editing");
+        expect(modalProps.actionButtonText).toBe("Go back");
+        expect(modalProps.secondaryButtonText).toBe("Leave without saving");
+        expect(modalProps.tertiaryButtonText).toBeUndefined();
     });
 
-    it("does not render a tertiary button outside create mode", () => {
-        const modalProps = getBlockerModalProps();
-        expect(modalProps.tertiaryButtonText).toBeUndefined();
+    it("confirming Go back in create mode resets the blocker without calling handleSave", () => {
+        const reset = vi.fn();
+        const handleSave = vi.fn();
+        const setSaveModalProps = vi.fn();
+        renderHook(() =>
+            useCreateBLIsAndSCsSaveBlocker({
+                blocker: { state: "blocked", location: { pathname: "/agreements/create" }, reset },
+                handleSave,
+                isCreateMode: true,
+                requiresFinancialApproval: false,
+                requiresContractModification: false,
+                navigate: vi.fn(),
+                setIsEditMode: vi.fn(),
+                setHasUnsavedChanges: vi.fn(),
+                setShowSaveChangesModal: vi.fn(),
+                setSaveModalProps
+            })
+        );
+        const { handleConfirm } = setSaveModalProps.mock.calls.at(-1)[0];
+
+        act(() => {
+            handleConfirm();
+        });
+
+        expect(reset).toHaveBeenCalled();
+        expect(handleSave).not.toHaveBeenCalled();
+    });
+
+    it("confirming Leave without saving in create mode proceeds without calling handleSave", async () => {
+        const proceed = vi.fn().mockResolvedValue(undefined);
+        const handleSave = vi.fn();
+        const setHasUnsavedChanges = vi.fn();
+        const setIsEditMode = vi.fn();
+        const setSaveModalProps = vi.fn();
+        renderHook(() =>
+            useCreateBLIsAndSCsSaveBlocker({
+                blocker: { state: "blocked", location: { pathname: "/agreements/create" }, reset: vi.fn(), proceed },
+                handleSave,
+                isCreateMode: true,
+                requiresFinancialApproval: false,
+                requiresContractModification: false,
+                navigate: vi.fn(),
+                setIsEditMode,
+                setHasUnsavedChanges,
+                setShowSaveChangesModal: vi.fn(),
+                setSaveModalProps
+            })
+        );
+        const { handleSecondary } = setSaveModalProps.mock.calls.at(-1)[0];
+
+        await act(async () => {
+            await handleSecondary();
+        });
+
+        expect(handleSave).not.toHaveBeenCalled();
+        expect(setHasUnsavedChanges).toHaveBeenCalledWith(false);
+        expect(setIsEditMode).toHaveBeenCalledWith(false);
+        expect(proceed).toHaveBeenCalled();
     });
 
     // OPS-1081 regression: useBlocker returns a new object reference on every render regardless

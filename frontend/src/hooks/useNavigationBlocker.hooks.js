@@ -1,8 +1,10 @@
 import React from "react";
 import { useBlocker } from "react-router-dom";
 import {
-    CONTINUE_EDITING_BUTTON_TEXT,
     CONTRACT_MODIFICATION_NOTICE_HEADING,
+    CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING,
+    CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE,
+    GO_BACK_BUTTON_TEXT,
     LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
     SAVE_CHANGES_BEFORE_LEAVING_HEADING,
     UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE
@@ -14,7 +16,8 @@ import { proceedIfBlocked } from "./proceedIfBlocked";
  * @param {boolean} options.hasChanged - Whether the form has unsaved changes
  * @param {(destination: string | null) => Promise<void>} options.saveChanges - Async function to
  *   save changes (should throw on failure). Receives the destination pathname the user was
- *   navigating to, so the save can redirect there instead of a fixed returnTo URL.
+ *   navigating to, so the save can redirect there instead of a fixed returnTo URL. Unused when
+ *   `warnOnly` is true.
  * @param {() => void} options.onExit - Function to call when exiting edit mode
  * @param {(error: unknown) => void} [options.onSaveError] - Optional error handler for save failures
  * @param {boolean} [options.requiresApproval=false] - When true, shows the approval-variant modal
@@ -22,28 +25,12 @@ import { proceedIfBlocked } from "./proceedIfBlocked";
  * @param {boolean} [options.requiresCorModification=false] - When true (and no approval is needed),
  *   the description says the changes will be tracked as a contract modification: a COR change on an
  *   Awarded agreement (OPS-3153).
- * @param {Object|null} [options.exitConfig=null] - When `enabled` is true at block time, shows this
- *   "are you sure you want to exit" content instead of the save-changes content, and treats the
- *   primary action as a confirmed exit (calls `onConfirm`, then `onExit`) rather than a save. Used
- *   by the agreement creation wizard (OPS-1081) when no title has been entered yet, so there's
- *   nothing meaningful to offer to save.
- * @param {boolean} [options.exitConfig.enabled]
- * @param {string} [options.exitConfig.heading]
- * @param {string} [options.exitConfig.actionButtonText]
- * @param {string} [options.exitConfig.secondaryButtonText]
- * @param {() => void|Promise<void>} [options.exitConfig.onConfirm]
- * @param {Object|null} [options.saveConfig=null] - When `enabled` is true at block time, overrides
- *   the default Save-changes heading/description/actionButtonText and adds a third
- *   `tertiaryButtonText` button (styled like the secondary button) that cancels out of the modal
- *   instead of saving or discarding. Used by the agreement creation wizard (OPS-1081) once a title
- *   has been entered, so leaving still offers to save, but with wording specific to a brand-new,
- *   never-yet-saved agreement rather than the generic "Save changes" copy every other caller
- *   (CAN Funding, Project Detail, editing an existing agreement) keeps using.
- * @param {boolean} [options.saveConfig.enabled]
- * @param {string} [options.saveConfig.heading]
- * @param {string} [options.saveConfig.description]
- * @param {string} [options.saveConfig.actionButtonText]
- * @param {string} [options.saveConfig.tertiaryButtonText]
+ * @param {boolean} [options.warnOnly=false] - When true, every blocked navigation shows a fixed
+ *   "Save changes before leaving" / "Go back" / "Leave without saving" warning instead of the
+ *   generic save-prompt content, and `saveChanges` is never called -- "Go back" just stays put,
+ *   "Leave without saving" discards and proceeds. Used by the agreement-creation wizard
+ *   (OPS-1081), which never offers to save on browser-Back: the user must take an explicit,
+ *   intentional Save/Save Draft/Create Agreement action elsewhere on the page.
  */
 export default function useNavigationBlocker({
     hasChanged,
@@ -52,8 +39,7 @@ export default function useNavigationBlocker({
     onSaveError,
     requiresApproval = false,
     requiresCorModification = false,
-    exitConfig = null,
-    saveConfig = null
+    warnOnly = false
 }) {
     const [showBlockerModal, setShowBlockerModal] = React.useState(false);
     const [blockerModalProps, setBlockerModalProps] = React.useState({});
@@ -96,16 +82,6 @@ export default function useNavigationBlocker({
         onSaveErrorRef.current = onSaveError;
     }, [onSaveError]);
 
-    const exitConfigRef = React.useRef(exitConfig);
-    React.useEffect(() => {
-        exitConfigRef.current = exitConfig;
-    }, [exitConfig]);
-
-    const saveConfigRef = React.useRef(saveConfig);
-    React.useEffect(() => {
-        saveConfigRef.current = saveConfig;
-    }, [saveConfig]);
-
     const blockerRef = React.useRef(blocker);
     React.useEffect(() => {
         blockerRef.current = blocker;
@@ -137,30 +113,24 @@ export default function useNavigationBlocker({
             const loc = blocker.location;
             nextLocationRef.current = loc ? `${loc.pathname}${loc.search ?? ""}${loc.hash ?? ""}` : null;
 
-            const activeExitConfig = exitConfigRef.current;
-            if (activeExitConfig?.enabled) {
+            // warnOnly (the agreement-creation wizard) never offers to save: "Go back" just
+            // stays put, "Leave without saving" discards and proceeds. saveChanges is never
+            // called on this path.
+            if (warnOnly) {
                 setShowBlockerModal(true);
                 setBlockerModalProps({
-                    heading: activeExitConfig.heading,
-                    actionButtonText: activeExitConfig.actionButtonText,
-                    secondaryButtonText: activeExitConfig.secondaryButtonText ?? CONTINUE_EDITING_BUTTON_TEXT,
-                    handleConfirm: async () => {
-                        // Bypass the blocker before onConfirm's redirect fires: onConfirm (e.g.
-                        // cancelAgreementCreation) issues its own independent navigate via
-                        // Alert's redirectUrl rather than resuming this blocked transition, and
-                        // react-router only re-registers an unblocked predicate inside an
-                        // effect — without this, that redirect can land before the registration
-                        // effect commits and get silently re-blocked by the still-"blocked"
-                        // predicate (OPS-1081). isBypassingRef is read synchronously by the
-                        // predicate, so setting it here takes effect immediately.
-                        isBypassingRef.current = true;
-                        await activeExitConfig.onConfirm();
-                        setShowBlockerModal(false);
-                        onExitRef.current();
-                    },
-                    handleSecondary: () => {
+                    heading: CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING,
+                    description: CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE,
+                    actionButtonText: GO_BACK_BUTTON_TEXT,
+                    secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
+                    handleConfirm: () => {
                         setShowBlockerModal(false);
                         blockerRef.current.reset();
+                    },
+                    handleSecondary: async () => {
+                        setShowBlockerModal(false);
+                        onExitRef.current();
+                        await proceedIfBlockedLocal();
                     },
                     closeModal: () => {
                         setShowBlockerModal(false);
@@ -170,7 +140,6 @@ export default function useNavigationBlocker({
                 return;
             }
 
-            const activeSaveConfig = saveConfigRef.current;
             const approvalVariant = requiresApproval;
             let heading = SAVE_CHANGES_BEFORE_LEAVING_HEADING;
             let description = UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE;
@@ -180,17 +149,7 @@ export default function useNavigationBlocker({
             } else if (requiresCorModification) {
                 description = `You have unsaved changes. ${CONTRACT_MODIFICATION_NOTICE_HEADING} If you leave without saving, these changes will be lost.`;
             }
-            let actionButtonText = approvalVariant ? "Save & send to approval" : "Save";
-            let tertiaryButtonText;
-            // activeSaveConfig is only ever enabled in create mode, where neither approval nor a
-            // contract modification is possible for a not-yet-saved agreement -- so overriding
-            // unconditionally here never clobbers the variants above.
-            if (activeSaveConfig?.enabled) {
-                heading = activeSaveConfig.heading ?? heading;
-                description = activeSaveConfig.description ?? description;
-                actionButtonText = activeSaveConfig.actionButtonText ?? actionButtonText;
-                tertiaryButtonText = activeSaveConfig.tertiaryButtonText;
-            }
+            const actionButtonText = approvalVariant ? "Save & send to approval" : "Save";
 
             setShowBlockerModal(true);
             setBlockerModalProps({
@@ -198,7 +157,6 @@ export default function useNavigationBlocker({
                 description,
                 actionButtonText,
                 secondaryButtonText: LEAVE_WITHOUT_SAVING_BUTTON_TEXT,
-                tertiaryButtonText,
                 handleConfirm: async () => {
                     try {
                         await saveChangesRef.current(nextLocationRef.current);
@@ -225,12 +183,9 @@ export default function useNavigationBlocker({
             });
         }
         // blockerLocationKey stands in for blocker.location (read above via the closed-over
-        // `blocker`) on purpose — see the comment where it's computed. saveConfig?.enabled stands
-        // in for the whole saveConfig object for the same reason exitConfig isn't a dep: the rest
-        // of saveConfig is read from saveConfigRef, not the closed-over variable, so it's current
-        // without needing to be a dependency.
+        // `blocker`) on purpose — see the comment where it's computed.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [blocker.state, blockerLocationKey, requiresApproval, requiresCorModification, saveConfig?.enabled]);
+    }, [blocker.state, blockerLocationKey, requiresApproval, requiresCorModification, warnOnly]);
 
     // Derived directly from blocker.state in this same render (not a separate piece of state set
     // by the effect above) -- callers that need to hide their OWN modal exactly when this hook's

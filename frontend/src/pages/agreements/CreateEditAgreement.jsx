@@ -2,7 +2,7 @@ import React from "react";
 import { useLocation } from "react-router-dom";
 import { useEditAgreement } from "../../components/Agreements/AgreementEditor/AgreementEditorContext.hooks";
 import StepCreateBudgetLinesAndSCs from "../../components/BudgetLineItems/CreateBLIsAndSCs";
-import { EXIT_CREATING_AGREEMENT_HEADING, getAgreementDisplayName } from "../../helpers/agreement.helpers";
+import { getAgreementDisplayName } from "../../helpers/agreement.helpers";
 import { escapeHtml } from "../../helpers/utils";
 import useAlert from "../../hooks/use-alert.hooks";
 import CreateAgreementFlow from "./CreateAgreementFlow";
@@ -85,10 +85,6 @@ export const CreateEditAgreement = ({ budgetLines, setAgreementId = NOOP }) => {
             break;
     }
 
-    // OPS-1081: shown instead of cancelMsg when browser Back (rather than the Cancel button)
-    // triggers the confirmation — create mode only, consumed by StepSelectProject and
-    // StepCreateAgreement/AgreementEditForm.
-    const exitMsg = EXIT_CREATING_AGREEMENT_HEADING;
     const handleFinish = (formData) => {
         console.log("Finished!", formData);
     };
@@ -100,14 +96,12 @@ export const CreateEditAgreement = ({ budgetLines, setAgreementId = NOOP }) => {
                 isReviewMode={isReviewMode}
                 selectedAgreementId={selectedAgreement?.id}
                 cancelHeading={cancelMsg}
-                exitHeading={exitMsg}
             />
             <StepCreateAgreement
                 isEditMode={isEditMode}
                 isReviewMode={isReviewMode}
                 selectedAgreementId={selectedAgreement?.id}
                 cancelHeading={cancelMsg}
-                exitHeading={exitMsg}
             />
             <StepCreateBudgetLinesAndSCs
                 selectedResearchProject={selectedResearchProject}
