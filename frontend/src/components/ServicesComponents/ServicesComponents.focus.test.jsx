@@ -205,7 +205,7 @@ describe("ServicesComponents — AC4 disabled delete icon, wired end-to-end (OPS
         const deleteButton = screen.getByRole("button", { name: "Delete Services Component 2" });
         expect(deleteButton).toHaveAttribute("aria-disabled", "true");
         expect(deleteButton).toHaveAccessibleDescription(
-            "Services Components with Executing Budget Lines cannot be deleted"
+            "This services component has an Executing budget line and can't be deleted."
         );
     });
 

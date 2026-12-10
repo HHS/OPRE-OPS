@@ -55,7 +55,8 @@ function ServicesComponentListItem({
     const FIRST_SERVICE_COMPONENT_DISABLED_MSG = "All agreements must start with an SC1 or Base Period";
     const OBLIGATED_BUDGET_LINES_DISABLED_MSG =
         "This services component has an Obligated budget line and can't be deleted.";
-    const EXECUTING_BUDGET_LINES_DISABLED_MSG = "Services Components with Executing Budget Lines cannot be deleted";
+    const EXECUTING_BUDGET_LINES_DISABLED_MSG =
+        "This services component has an Executing budget line and can't be deleted.";
 
     // A change in review takes precedence: it's the reason the user can act on.
     const disabledEditMsg = isLocked ? lockedMessage : SUB_COMPONENT_DISABLED_MSG;

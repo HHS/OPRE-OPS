@@ -95,7 +95,7 @@ describe("ServicesComponentListItem", () => {
         expect(editButton).toHaveAttribute("aria-disabled", "false");
         expect(deleteButton).toHaveAttribute("aria-disabled", "true");
         expect(deleteButton).toHaveAccessibleDescription(
-            "Services Components with Executing Budget Lines cannot be deleted"
+            "This services component has an Executing budget line and can't be deleted."
         );
     });
 
