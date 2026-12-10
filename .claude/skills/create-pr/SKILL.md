@@ -2,7 +2,7 @@
 name: create-pr
 description: Create a GitHub pull request with the project's PR template fully populated. Analyzes the branch diff, fills in "What changed", "Issue", "How to test", "A11y impact", "Definition of Done", and other sections. Use this skill whenever the user wants to create a PR, open a pull request, submit their branch for review, or says things like "make a PR", "open a PR", "submit this for review", or "I'm ready to create a pull request" — even if they don't use the exact phrase "pull request".
 argument-hint: "[base-branch]"
-allowed-tools: Read, Grep, Glob, Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
+allowed-tools: Read, Grep, Glob, Bash(git remote -v), Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
 ---
 
 # Create Pull Request
@@ -15,12 +15,18 @@ Before writing the PR body, collect information about what changed on this branc
 
 Base branch argument (blank if none was given): $ARGUMENTS
 
-If that is blank, the base branch is `main`; otherwise it is the value above. Write it literally into each command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next.
+If that is blank, the base branch is `main`; otherwise it is the value above.
 
-Diff and log against `origin/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `--base` later, when creating the PR, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the `origin/` prefix.
+Diff and log against `<remote>/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `<remote>` is usually `origin`, but not always: on a fork (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)'s "fork the repository" step), `origin` is the contributor's own fork, not this repository — diffing against the fork's `main` would miss upstream commits merged since the fork was last synced. Resolve it once:
 
 ```bash
-# Make sure the remote-tracking ref is current before diffing against it (same <base> as below)
+git remote -v
+```
+
+Find the remote name on a line tagged `(fetch)` whose URL's owner/repo is exactly `HHS/OPRE-OPS` (an optional trailing `.git` is fine) — not merely a same-prefixed repo like `HHS/OPRE-OPS-Data`. If none match, no remote points at this repository — this is normal on a fork whose owner never added an `upstream` remote (CONTRIBUTING.md's fork step doesn't tell them to). Don't guess: tell the user, and suggest `git remote add upstream https://github.com/HHS/OPRE-OPS.git && git fetch upstream` so `upstream` becomes the remote to use, unless they'd rather proceed against their fork's `origin` as-is. Otherwise write the matched remote's name (shown as `origin`) and the base branch (shown as `main`) literally into every command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next. `--base`, when creating the PR later, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the remote prefix.
+
+```bash
+# Make sure the remote-tracking ref is current before diffing against it (same <remote>/<base> as below)
 git fetch origin main
 
 # All commits on this branch
@@ -177,7 +183,7 @@ If there's no user to confirm with (e.g. running as a subagent or headless), don
 
 Use a HEREDOC for the body to preserve formatting, with one `--attach` per screenshot (none when there are no screenshots). The body is the filled-in template from above; if you're including the optional decisions section, it goes between `What changed` and `Issue`.
 
-Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main` — the plain branch name GitHub expects, not the `origin/` form used above for diffing). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
+Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main` — the plain branch name GitHub expects, not the `<remote>/` form used above for diffing). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
 
 Also pass `--assignee @me` so the PR is assigned to whoever is running this skill — `@me` resolves to the account `gh` is authenticated as, so this needs no lookup. Skip it only if `gh pr create` rejects the flag (for example, no write access to assign issues):
 
