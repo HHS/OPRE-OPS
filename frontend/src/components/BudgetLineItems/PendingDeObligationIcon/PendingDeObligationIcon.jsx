@@ -22,6 +22,7 @@ const PendingDeObligationIcon = ({ budgetLine }) => {
     return (
         <Tooltip
             position="right"
+            maxWidth="mobile"
             label={`Original obligated amount was ${formatCurrency(originalAmount)} with ${formatCurrency(
                 pendingAmount
             )} de-obligated in a modification`}

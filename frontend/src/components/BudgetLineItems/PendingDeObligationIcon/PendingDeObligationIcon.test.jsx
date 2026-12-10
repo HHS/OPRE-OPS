@@ -49,4 +49,12 @@ describe("PendingDeObligationIcon", () => {
             "Original obligated amount was $500,000.00 with $50,000.00 de-obligated in a modification"
         );
     });
+
+    it("wraps the tooltip text in a fixed-width bubble instead of one long line (matches Figma)", () => {
+        render(<PendingDeObligationIcon budgetLine={{ amount: 500000, requested_de_obligation_amount: 100000 }} />);
+
+        const tooltipBody = document.querySelector(".usa-tooltip__body");
+        expect(tooltipBody).toHaveClass("width-mobile");
+        expect(tooltipBody).toHaveClass("text-wrap");
+    });
 });
