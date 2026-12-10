@@ -2,7 +2,7 @@
 name: bug-gap-analysis
 description: After a QA-found bug on a story is fixed, work out what let it through (origin) and what test/process layer could have caught it, then post a short structured comment on the story issue so these gaps accumulate into queryable data over time. Use when someone says "post the gap analysis for bug #N", "run the gap analysis on this bug", "why did we miss this", or a process requires a gap-analysis comment after fixing a QA-found bug. This is for bugs QA found by testing a built/deployed story — not for findings raised in PR review (QA never reviews PRs, so there's nothing to reconcile there).
 argument-hint: "[bug-issue-number] [fix-pr-number]"
-allowed-tools: Read, Bash(gh issue view:*), Bash(gh issue comment:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh pr list:*), Bash(gh search issues:*), Bash(git log:*), Bash(git blame:*), Bash(git diff:*), Bash(git show:*)
+allowed-tools: Read, Bash(gh issue view:*), Bash(gh issue comment:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh pr list:*), Bash(git log:*), Bash(git blame:*)
 ---
 
 # Bug Gap Analysis
@@ -50,7 +50,7 @@ Read, in order:
 4. **Whether a test was added in the fix**, and what kind (unit / integration / E2E / none). Note this is evidence for the *mechanism* field, not a substitute for judgment — the fix might not add the ideal test even when one clearly should exist.
 5. **Whether the touched area has a Figma reference** (check the story issue and PR body for a Figma link). Relevant only when the diff is UI-shaped; skip for backend/business-logic bugs — Figma has no bearing on a vendor-required validation rule.
 
-Don't speculate beyond what steps 1-4 actually show. If the evidence is genuinely ambiguous between two origins, say so to the user in step 5 instead of silently picking one.
+Don't speculate beyond what steps 1-3 actually show. If the evidence is genuinely ambiguous between two origins, say so to the user in step 5 instead of silently picking one.
 
 ## 4. Categorize — origin and mechanism are two separate fields
 

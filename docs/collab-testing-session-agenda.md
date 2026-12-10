@@ -49,7 +49,7 @@
 - Every acceptance criterion checked off against the live app.
 - No open S0/S1 findings (per [`docs/REVIEW.md`](REVIEW.md)'s definitions).
 - Accessibility pass is clean, or any defect found is ticketed separately with a severity.
-- Any new bugs found are filed (`/create-issue`), and gap-analysis comments are posted (`/bug-gap-analysis`) once their fixes land — this is what turns the session into data instead of a one-off exercise.
+- Any new bugs found via exploratory/human testing are filed (`/create-issue`), and gap-analysis comments are posted (`/bug-gap-analysis`) once their fixes land — this is what turns the session into data instead of a one-off exercise. (`/ops-pr-review` findings are handled through the PR itself, not this pipeline — `/bug-gap-analysis` explicitly excludes them.)
 
 ## After the session
 
