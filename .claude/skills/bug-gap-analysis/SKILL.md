@@ -1,6 +1,6 @@
 ---
 name: bug-gap-analysis
-description: After a QA-found bug on a story is fixed, work out what let it through (origin) and what test/process layer could have caught it, then post a short structured comment on the story issue so these gaps accumulate into queryable data over time. Use when someone says "post the gap analysis for bug #N", "run the gap analysis on this bug", "why did we miss this", or a process requires a gap-analysis comment after fixing a QA-found bug. This is for bugs QA found by testing a built/deployed story — not for findings raised in PR review (QA never reviews PRs, so there's nothing to reconcile there).
+description: After a QA-found bug on a story is fixed, work out what let it through (origin) and what test/process layer could have caught it, then post a short structured comment on the story issue so these gaps accumulate into queryable data over time. Use when someone says "post the gap analysis for bug number N", "run the gap analysis on this bug", "why did we miss this", or a process requires a gap-analysis comment after fixing a QA-found bug. This is for bugs QA found by testing a built/deployed story — not for findings raised in PR review (QA never reviews PRs, so there's nothing to reconcile there).
 argument-hint: "[bug-issue-number] [fix-pr-number]"
 allowed-tools: Read, Bash(gh issue view:*), Bash(gh issue comment:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(gh pr list:*), Bash(git log:*), Bash(git blame:*)
 ---
@@ -16,10 +16,10 @@ Posts one structured comment per QA-found bug onto the *story* issue it belongs 
 Bug issue number: $ARGUMENTS (first token). If missing, ask for it — don't guess which issue the user means.
 
 ```bash
-gh issue view <bug-n> --repo HHS/OPRE-OPS --json number,title,body,labels,url,state
+gh issue view <bug-n> --repo HHS/OPRE-OPS --json number,title,body,comments,labels,url,state
 ```
 
-Find the story this bug belongs to: look in the bug's title/body for an `OPS-NNNN` reference, a "relates to #N" / "found while testing #N" link, or a feature-area name that matches an open/closed story issue. If the bug issue *is* the story (QA commented directly on the original feature issue rather than filing a separate bug), the story is that same issue — just post there.
+Find the story this bug belongs to: look in the bug's title/body for an `OPS-NNNN` reference, a "relates to #N" / "found while testing #N" link, or a feature-area name that matches an open/closed story issue. If the bug issue *is* the story (QA commented directly on the original feature issue rather than filing a separate bug), the story is that same issue — just post there, and read the comments above for QA's actual repro/symptom, since the issue `body` in that case is the original feature description, not QA's finding.
 
 If no story can be identified with reasonable confidence, **ask the user which issue is the story** rather than guessing. Posting a gap-analysis comment on the wrong issue is worse than asking once.
 
@@ -87,6 +87,8 @@ Show the draft — bug, story, origin, mechanism, why — and let the dev accept
 If origin 3/4/5/6 are all superficially plausible (a UI diff that also touches a validation rule, say), make sure the dev picks the one that matches what actually went wrong — these four point at very different fixes (visual regression, flagging-discipline, richer Figma specs, and requirements clarity, respectively), so getting this wrong quietly corrupts the data.
 
 ## 6. Post the comment
+
+Before posting, check the story issue's existing comments (already fetched in step 1 if it's the same issue, otherwise `gh issue view <story-n> --repo HHS/OPRE-OPS --json comments`) for a `<!-- gap-analysis bug=#<bug-n>` marker already present. If one exists, tell the user and ask whether to skip, post an intentional second entry (e.g. the bug reopened and got refixed), or update instead.
 
 Post on the **story** issue (identified in step 1), not the bug issue, unless they're the same issue. Wrap the structured fields in an HTML comment marker so a future audit can `grep`/parse these without re-reading every issue body by hand:
 
