@@ -109,6 +109,7 @@ const BLIDiffRow = ({ budgetLine, changeType, statusChangeTo = "" }) => {
                             lockedMessage ? lockedMessage : "This budget line is not inlcuded in this Change Request"
                         }
                         position="left"
+                        className="tooltip-text-left"
                     >
                         <TableTag
                             status={budgetLine?.status}

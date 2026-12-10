@@ -22,10 +22,11 @@ const PendingDeObligationIcon = ({ budgetLine }) => {
     return (
         <Tooltip
             position="right"
-            maxWidth="mobile"
-            label={`Original obligated amount was ${formatCurrency(originalAmount)} with ${formatCurrency(
+            // Line breaks placed as in Figma; the bubble shrinks to fit, so it never splits
+            // "de-obligated" whatever the amounts' lengths.
+            label={`Original obligated amount was\n${formatCurrency(originalAmount)} with ${formatCurrency(
                 pendingAmount
-            )} de-obligated in a modification`}
+            )}\nde-obligated in a modification`}
         >
             <img
                 src={deObligationIcon}

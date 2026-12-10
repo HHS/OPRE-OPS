@@ -25,6 +25,7 @@ const TableTag = ({ status, inReview = false, lockedMessage, isObe = false }) =>
             <Tooltip
                 label={lockedMessage}
                 position="left"
+                className="tooltip-text-left"
             >
                 <Tag
                     className="bg-brand-data-viz-primary-9 text-white"

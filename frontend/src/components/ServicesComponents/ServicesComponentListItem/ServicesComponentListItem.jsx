@@ -89,7 +89,7 @@ function ServicesComponentListItem({
                     <Tooltip
                         label={isEditDisabled ? disabledEditMsg : "Edit"}
                         position="top"
-                        className="line-height-body-1"
+                        className="line-height-body-1 tooltip-text-left"
                     >
                         <button
                             type="button"
@@ -118,7 +118,7 @@ function ServicesComponentListItem({
                     <Tooltip
                         label={`${isDeleteDisabled ? disabledDeleteMsg : "Delete"}`}
                         position="top"
-                        className="line-height-body-1"
+                        className="line-height-body-1 tooltip-text-left"
                     >
                         <button
                             type="button"

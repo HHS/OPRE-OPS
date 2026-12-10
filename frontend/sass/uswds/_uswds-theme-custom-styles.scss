@@ -131,3 +131,19 @@ $ops-p-excluded-ancestors: list.join(
 :where(main p:not(#{$ops-p-resized}):not(:is(#{$ops-p-excluded-ancestors}) p)) {
     line-height: line-height("body", 4);
 }
+
+// Figma's tooltip (e.g. the de-obligation "D" icon, node 38707:47148): 16px text
+// ($theme-tooltip-font-size in _uswds-theme.scss), a normal ~1.2 line height and
+// centered lines. Centering only shows on multi-line tooltips -- ones whose label has
+// "\n" breaks (USWDS keeps them via white-space: pre) or a maxWidth that wraps.
+.usa-tooltip__body {
+    line-height: line-height("sans", 2);
+    text-align: center;
+}
+
+// Opt-out for tooltips whose label is a bulleted list (the "pending edits" messages built as
+// "heading\n • change" lines): centered, the bullets wouldn't line up. Put the class on the
+// <Tooltip className>, whose span wraps the .usa-tooltip USWDS creates.
+.tooltip-text-left .usa-tooltip__body {
+    text-align: left;
+}
