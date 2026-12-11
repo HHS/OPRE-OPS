@@ -1,4 +1,5 @@
 import {
+    buildNewAgreementPayload,
     calculateAgreementTotal,
     calculateFeeTotal,
     cleanAgreementForApi,
@@ -741,6 +742,40 @@ describe("cleanAgreementForApi", () => {
         };
         const { cleanData } = cleanAgreementForApi(data);
         expect(cleanData).not.toHaveProperty("services_components");
+    });
+});
+
+// OPS-1081: shared by the Save Draft button (step 2) and the "Save changes before leaving?"
+// prompt on step 1 — both must build the exact same payload for a brand-new agreement.
+describe("buildNewAgreementPayload", () => {
+    it("formats team members and derives the requesting/servicing agency ids", () => {
+        const payload = buildNewAgreementPayload({
+            name: "My New Agreement",
+            agreement_type: "AA",
+            team_members: [{ id: 5, full_name: "Jane Doe", email: "jane@example.com", extra: "dropped" }],
+            requesting_agency: { id: 7, name: "Requesting Agency" },
+            servicing_agency: { id: 9, name: "Servicing Agency" }
+        });
+
+        expect(payload.team_members).toEqual([{ id: 5, full_name: "Jane Doe", email: "jane@example.com" }]);
+        expect(payload.requesting_agency_id).toBe(7);
+        expect(payload.servicing_agency_id).toBe(9);
+        expect(payload).not.toHaveProperty("requesting_agency");
+        expect(payload).not.toHaveProperty("servicing_agency");
+    });
+
+    it("defaults to an empty team and null agency ids when none are set", () => {
+        const payload = buildNewAgreementPayload({ name: "My New Agreement", agreement_type: "CONTRACT" });
+
+        expect(payload.team_members).toEqual([]);
+        expect(payload.requesting_agency_id).toBeNull();
+        expect(payload.servicing_agency_id).toBeNull();
+    });
+
+    it("strips the id field, since this always builds a create payload", () => {
+        const payload = buildNewAgreementPayload({ id: 42, name: "My New Agreement", team_members: [] });
+
+        expect(payload).not.toHaveProperty("id");
     });
 });
 

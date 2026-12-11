@@ -15,7 +15,9 @@ import {
 import {
     buildProcurementShopChangeAlert,
     cleanAgreementForApi,
+    CONTINUE_EDITING_BUTTON_TEXT,
     CONTRACT_MODIFICATION_NOTICE_HEADING,
+    createNewAgreementDraft,
     formatTeamMember,
     isCorChangeTrackedAsContractModification
 } from "../../../helpers/agreement.helpers.js";
@@ -74,6 +76,10 @@ const useAgreementEditForm = (
     const isCreatingAgreement = location.pathname === "/agreements/create";
     const isEditingAgreement = location.pathname.startsWith("/agreements/edit");
     const isWizardMode = isCreatingAgreement || isEditingAgreement;
+    // OPS-1081: the "are you sure you want to exit" treatment only applies to the actual
+    // new-agreement creation wizard (not /agreements/edit, and not edit/review mode reached via
+    // ?mode= on /agreements/create).
+    const isCreateMode = isCreatingAgreement && !isEditMode && !isReviewMode;
     const isSuperUser = useSelector((state) => state.auth?.activeUser?.is_superuser) ?? false;
 
     // SETTERS
@@ -575,24 +581,106 @@ const useAgreementEditForm = (
         ]
     );
 
-    const blockerSaveChanges = React.useCallback(async () => {
-        await saveAgreement(null);
-    }, [saveAgreement]);
-
     const blockerOnExit = React.useCallback(() => {
         setHasAgreementChanged(false);
         if (isEditMode && setIsEditMode) setIsEditMode(false);
     }, [setHasAgreementChanged, isEditMode, setIsEditMode]);
 
-    // In review mode (EditAgreementAndBudgetLines) the page registers its own blocker
-    // covering both agreement and BLI changes. Disable the form-level blocker there so
-    // only one blocker is live at a time — React Router supports only one per router.
-    const { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling } = useNavigationBlocker({
-        hasChanged: !isReviewMode && hasAgreementChanged,
-        saveChanges: blockerSaveChanges,
-        onExit: blockerOnExit,
-        requiresCorModification
-    });
+    // Shared by the Cancel button's modal and the browser-Back exit modal below — only the
+    // heading/button copy of the modal that triggers it differs.
+    const cancelAgreementCreation = () => {
+        setIsCancelling(true);
+        setHasAgreementChanged(false);
+
+        if (selectedAgreementId && !isEditMode && !isReviewMode) {
+            deleteAgreement(selectedAgreementId)
+                .unwrap()
+                .then(() => {
+                    setAlert({
+                        type: "success",
+                        heading: "Agreement Edits Cancelled",
+                        message: "Your agreement edits have been cancelled.",
+                        redirectUrl: "/agreements"
+                    });
+                })
+                .catch(() => {
+                    setAlert({
+                        type: "error",
+                        heading: "Error",
+                        message: "An error occurred while deleting the agreement.",
+                        redirectUrl: "/error"
+                    });
+                });
+        } else if (isWizardMode) {
+            setAlert({
+                type: "success",
+                heading: "Create New Agreement Cancelled",
+                message: "Your agreement has been cancelled.",
+                redirectUrl: "/agreements"
+            });
+        } else if (isEditMode) {
+            setIsEditMode(false);
+            navigate(`/agreements/${agreement.id}`);
+            return;
+        }
+        scrollToTop();
+    };
+
+    // OPS-1081: browser Back on step 2 is a different user intent than clicking Cancel. The
+    // page's own in-page Back button (goBack, passed down from CreateAgreementFlow) never
+    // reaches this guard at all — it's a plain local state change between wizard steps, not a
+    // react-router navigation, so useBlocker's predicate never runs for it. Only an actual
+    // browser Back/Forward press or a real navigation away from this page triggers this. Per UX,
+    // the creation wizard never offers to save on browser-Back -- only warns (warnOnly) -- so this
+    // must fire on every attempt to leave the page, not just once hasAgreementChanged flips true:
+    // arriving at step 2 with nothing yet typed would otherwise never block at all, since
+    // hasAgreementChanged only tracks edits made on step 2 itself, not the fact that a project was
+    // already selected on step 1. In review mode (EditAgreementAndBudgetLines) the page registers
+    // its own blocker covering both agreement and BLI changes. Disable the form-level blocker
+    // there so only one blocker is live at a time — React Router supports only one per router.
+    const { showBlockerModal, setShowBlockerModal, blockerModalProps, setIsCancelling, isBlocked } =
+        useNavigationBlocker({
+            hasChanged: isCreateMode || (!isReviewMode && hasAgreementChanged),
+            saveChanges: saveAgreement,
+            onExit: blockerOnExit,
+            // Only reachable outside create mode (warnOnly never calls saveChanges): a rejected
+            // PATCH needs to be surfaced -- without this, the hook's own catch block only logs to
+            // the console and silently resets the blocker, leaving the user on the page with no
+            // sign anything went wrong.
+            onSaveError: () => {
+                setAlert({
+                    type: "error",
+                    heading: "Error",
+                    message: "An error occurred while saving the agreement."
+                });
+            },
+            requiresCorModification,
+            warnOnly: isCreateMode
+        });
+
+    // showModal (opened directly by handleCancel/the procurement-shop-change confirmation above)
+    // and the blocker's own save-before-leaving/exit modal are independent triggers — pressing
+    // browser Back while a Cancel confirmation from an explicit click is still open would
+    // otherwise layer SaveChangesAndExitModal on top of it, sharing the same hardcoded DOM ids
+    // and each registering its own Tab-trap (OPS-1081, mirrors the identical fix in
+    // CreateBLIsAndSCs.jsx/StepSelectProject.jsx). AgreementEditForm.jsx's render condition
+    // (`showModal && !isBlocked`) is what actually prevents both from being in the DOM at once --
+    // isBlocked comes straight from useNavigationBlocker's own blocker.state in this same render,
+    // not from showBlockerModal, which lags blocker.state by one commit (it's set by a separate
+    // effect inside useNavigationBlocker): keying the render condition off showBlockerModal
+    // instead reintroduces the exact broken-focus-trap bug this fix closes elsewhere (OPS-1081
+    // review round 5 regression, found independently by all four reviewer agents).
+    //
+    // This effect's remaining job is state hygiene only: reset showModal here too, so it doesn't
+    // reappear once the blocker later resets (e.g. the user clicks "Continue Editing" on
+    // SaveChangesAndExitModal). Neither handleCancel's nor the shop-change confirmation's
+    // handleConfirm is awaited by any caller, so there's no pending Promise to settle here, unlike
+    // CreateBLIsAndSCs.hooks.js's financial-approval confirmation.
+    React.useEffect(() => {
+        if (showBlockerModal && showModal) {
+            setShowModal(false);
+        }
+    }, [showBlockerModal, showModal]);
 
     const wasEditModeRef = React.useRef(isEditMode);
     React.useEffect(() => {
@@ -623,6 +711,14 @@ const useAgreementEditForm = (
         }
 
         const saveAndContinue = async () => {
+            // Bypass the navigation blocker: saving and continuing is an intentional, saved
+            // exit, so the "Save changes before leaving?" modal must not re-intercept goToNext's
+            // own navigate (e.g. AgreementDetailsEdit's goToNext, which navigates to the
+            // agreement's detail page on an existing agreement) just because this hook's local
+            // hasAgreementChanged -- derived from useHasStateChanged(agreement), not reset by a
+            // save -- is still true at that instant. The await below gives React a chance to
+            // re-render with the update before goToNext's navigate runs, same as handleDraft.
+            setIsCancelling(true);
             try {
                 await saveAgreement();
                 setHasAgreementChanged(false);
@@ -631,7 +727,9 @@ const useAgreementEditForm = (
                 // eslint-disable-next-line no-unused-vars
             } catch (error) {
                 // saveAgreement already showed the alert (and redirected to /error unless it was a
-                // refused COR change); stay put instead of leaving edit mode or moving on
+                // refused COR change); stay put instead of leaving edit mode or moving on. Undo
+                // the bypass above so a subsequent browser-Back attempt is still guarded.
+                setIsCancelling(false);
                 return;
             }
         };
@@ -656,7 +754,7 @@ const useAgreementEditForm = (
         setShowModal(true);
         setModalProps({
             ...confirmation,
-            secondaryButtonText: "Continue Editing",
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: saveAndContinue
         });
     };
@@ -680,22 +778,8 @@ const useAgreementEditForm = (
             setIsCancelling(true);
             const result = await saveAgreement("/agreements");
             if (result === false && !agreement.id) {
-                const data = {
-                    ...agreement,
-                    team_members: (agreement.team_members ?? []).map((team_member) => {
-                        return formatTeamMember(team_member);
-                    }),
-                    requesting_agency_id: requestingAgency ? requestingAgency.id : null,
-                    servicing_agency_id: servicingAgency ? servicingAgency.id : null
-                };
-                const { cleanData } = cleanAgreementForApi(data);
-                await addAgreement(cleanData).unwrap();
-                setAlert({
-                    type: "success",
-                    heading: "Agreement Draft Saved",
-                    message: `The agreement ${escapeHtml(agreement.name)} has been successfully created.`,
-                    redirectUrl: "/agreements"
-                });
+                const alert = await createNewAgreementDraft(agreement, addAgreement);
+                setAlert({ ...alert, redirectUrl: "/agreements" });
                 scrollToTop();
             } else if (result === false) {
                 // Existing agreement with no changes to save: saveAgreement set no alert and
@@ -723,47 +807,8 @@ const useAgreementEditForm = (
         setModalProps({
             heading: cancelHeading ?? "Are you sure you want to cancel editing? Your changes will not be saved.",
             actionButtonText,
-            secondaryButtonText: "Continue Editing",
-            handleConfirm: () => {
-                // Set cancelling flag to bypass blocker
-                setIsCancelling(true);
-
-                // Also update parent state for consistency
-                setHasAgreementChanged(false);
-
-                if (selectedAgreementId && !isEditMode && !isReviewMode) {
-                    deleteAgreement(selectedAgreementId)
-                        .unwrap()
-                        .then(() => {
-                            setAlert({
-                                type: "success",
-                                heading: "Agreement Edits Cancelled",
-                                message: "Your agreement edits have been cancelled.",
-                                redirectUrl: "/agreements"
-                            });
-                        })
-                        .catch(() => {
-                            setAlert({
-                                type: "error",
-                                heading: "Error",
-                                message: "An error occurred while deleting the agreement.",
-                                redirectUrl: "/error"
-                            });
-                        });
-                } else if (isWizardMode) {
-                    setAlert({
-                        type: "success",
-                        heading: "Create New Agreement Cancelled",
-                        message: "Your agreement has been cancelled.",
-                        redirectUrl: "/agreements"
-                    });
-                } else if (isEditMode) {
-                    setIsEditMode(false);
-                    navigate(`/agreements/${agreement.id}`);
-                    return;
-                }
-                scrollToTop();
-            }
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
+            handleConfirm: cancelAgreementCreation
         });
     };
 
@@ -931,6 +976,7 @@ const useAgreementEditForm = (
         res,
         showBlockerModal,
         setShowBlockerModal,
+        isBlocked,
         blockerModalProps,
         saveAgreement,
         verifyUniquenessBeforeSubmit,

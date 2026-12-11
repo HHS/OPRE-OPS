@@ -10,11 +10,15 @@ let blockerCallback;
 const mockReset = vi.fn();
 const mockProceed = vi.fn();
 let blockerState = "unblocked";
+// A factory (not a fixed object) so each call can return a fresh location object, mirroring
+// real react-router behavior: useBlocker returns a new location reference on every render even
+// when the pending navigation attempt hasn't changed (OPS-1081 regression coverage below).
+let blockerLocationFactory = () => undefined;
 
 vi.mock("react-router-dom", () => ({
     useBlocker: (cb) => {
         blockerCallback = cb;
-        return { state: blockerState, reset: mockReset, proceed: mockProceed };
+        return { state: blockerState, reset: mockReset, proceed: mockProceed, location: blockerLocationFactory() };
     }
 }));
 
@@ -29,6 +33,7 @@ describe("useNavigationBlocker", () => {
     beforeEach(() => {
         vi.clearAllMocks();
         blockerState = "unblocked";
+        blockerLocationFactory = () => undefined;
     });
 
     it("returns initial state with modal hidden", () => {
@@ -36,6 +41,26 @@ describe("useNavigationBlocker", () => {
 
         expect(result.current.showBlockerModal).toBe(false);
         expect(result.current.blockerModalProps).toEqual({});
+    });
+
+    // [S1] fix (OPS-1081, review round 6 accessibility finding): isBlocked must track
+    // blocker.state directly -- callers (AgreementEditForm.jsx) rely on it having no commit
+    // lag, unlike showBlockerModal, which is only set by this hook's own effect one render
+    // after blocker.state actually changes. Asserted on its own, independent of
+    // showBlockerModal, so a future change that makes isBlocked derive from showBlockerModal
+    // instead of blocker.state (reintroducing the lag) fails this test even though it would
+    // leave showBlockerModal's own value unchanged.
+    it("exposes isBlocked tracking blocker.state directly, independent of showBlockerModal", () => {
+        const { result, rerender } = renderHook(() => useNavigationBlocker(defaultProps));
+        expect(result.current.isBlocked).toBe(false);
+
+        blockerState = "blocked";
+        rerender();
+        expect(result.current.isBlocked).toBe(true);
+
+        blockerState = "unblocked";
+        rerender();
+        expect(result.current.isBlocked).toBe(false);
     });
 
     it("blocks navigation when hasChanged is true and not cancelling", () => {
@@ -216,5 +241,98 @@ describe("useNavigationBlocker", () => {
         });
 
         expect(defaultProps.onExit).toHaveBeenCalled();
+    });
+
+    // OPS-1081 regression: useBlocker returns a new blocker.location object on every render even
+    // when the pending navigation attempt hasn't changed. Depending on that object directly (as
+    // opposed to a primitive derived from it) re-runs the blocked-navigation effect — and
+    // therefore setShowBlockerModal/setBlockerModalProps, which always create new values — on
+    // every re-render while blocked, an infinite update loop. This stayed latent until something
+    // repeatedly re-rendered a blocked page for unrelated reasons.
+    it("does not re-trigger the modal setters across rerenders with a new location object at the same pathname", () => {
+        blockerState = "blocked";
+        blockerLocationFactory = () => ({ pathname: "/agreements/1", search: "", hash: "" });
+
+        const { result, rerender } = renderHook(() => useNavigationBlocker(defaultProps));
+
+        expect(result.current.showBlockerModal).toBe(true);
+        const firstProps = result.current.blockerModalProps;
+
+        // A fresh location object literal with the same pathname/search/hash — mirrors what
+        // useBlocker actually returns on an unrelated re-render while still blocked.
+        blockerLocationFactory = () => ({ pathname: "/agreements/1", search: "", hash: "" });
+        rerender();
+
+        expect(result.current.blockerModalProps).toBe(firstProps);
+    });
+
+    // OPS-1081: warnOnly (the agreement-creation wizard) always shows a fixed "Save changes
+    // before leaving" / "Go back" / "Leave without saving" warning instead of the generic
+    // save-prompt content, and never calls saveChanges.
+    describe("warnOnly", () => {
+        it("shows the fixed warning content instead of the save content when enabled and blocked", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
+
+            expect(result.current.showBlockerModal).toBe(true);
+            expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving");
+            expect(result.current.blockerModalProps.description).toBe(
+                "You have unsaved changes for creating a new agreement. If you leave, these changes will be lost."
+            );
+            expect(result.current.blockerModalProps.actionButtonText).toBe("Go back");
+            expect(result.current.blockerModalProps.secondaryButtonText).toBe("Leave without saving");
+        });
+
+        it("still shows the save content when warnOnly is false", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: false }));
+
+            expect(result.current.blockerModalProps.heading).toBe("Save changes before leaving?");
+            expect(result.current.blockerModalProps.actionButtonText).toBe("Save");
+        });
+
+        it("resets the blocker (stays put) without calling saveChanges when the primary (Go back) action is confirmed", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
+
+            act(() => {
+                result.current.blockerModalProps.handleConfirm();
+            });
+
+            expect(mockReset).toHaveBeenCalled();
+            expect(defaultProps.saveChanges).not.toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
+
+        it("discards and proceeds without calling saveChanges when the secondary (Leave without saving) action is clicked", async () => {
+            blockerState = "blocked";
+            mockProceed.mockResolvedValue(undefined);
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
+
+            await act(async () => {
+                await result.current.blockerModalProps.handleSecondary();
+            });
+
+            expect(defaultProps.saveChanges).not.toHaveBeenCalled();
+            expect(defaultProps.onExit).toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
+
+        it("resets the blocker on closeModal", () => {
+            blockerState = "blocked";
+
+            const { result } = renderHook(() => useNavigationBlocker({ ...defaultProps, warnOnly: true }));
+
+            act(() => {
+                result.current.blockerModalProps.closeModal();
+            });
+
+            expect(mockReset).toHaveBeenCalled();
+            expect(result.current.showBlockerModal).toBe(false);
+        });
     });
 });

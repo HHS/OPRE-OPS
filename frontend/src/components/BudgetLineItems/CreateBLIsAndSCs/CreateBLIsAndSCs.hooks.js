@@ -18,7 +18,11 @@ import {
     useUpdateGrantNumberMutation,
     useUpdateServicesComponentMutation
 } from "../../../api/opsAPI";
-import { cleanBudgetLineItemForApi, isNotDevelopedYet } from "../../../helpers/agreement.helpers";
+import {
+    cleanBudgetLineItemForApi,
+    CONTINUE_EDITING_BUTTON_TEXT,
+    isNotDevelopedYet
+} from "../../../helpers/agreement.helpers";
 import {
     BLI_STATUS,
     BLILabel,
@@ -78,16 +82,39 @@ const DIRECT_APPLY_STATUSES = [BLI_STATUS.PLANNED, BLI_STATUS.EXECUTING];
  * @param {T[]} items - Services components or grant numbers.
  * @param {Function} addMutation - The RTK "add" mutation trigger (e.g. addServicesComponent).
  * @param {Function} updateMutation - The RTK "update" mutation trigger (e.g. updateServicesComponent).
+ * @param {Map<string, T>} [alreadyCreatedCache] - Items already created by an earlier call in this
+ *   edit session, keyed by `.number` (OPS-1081 review round 3, S0; re-keyed from `.id` in round 8,
+ *   another S0): a new, not-yet-persisted item has no `id` at all -- neither the add-form hooks
+ *   (ServicesComponents.hooks.js, GrantNumbers.hooks.js) nor AgreementEditorContext's reducers ever
+ *   stamp one, unlike buildNewBudgetLineItem's client-side id for BLIs -- so keying on `.id` collapsed
+ *   every new item of a type onto the single Map key `undefined`, silently dropping all but the last
+ *   one's created response on a retried save and nulling any BLI's link to the lost ones. `.number` is
+ *   the identifier AgreementEditorContext's own update-reducers already match new items on, and is
+ *   unique per agreement for both services components and grant numbers. The editor's local state is
+ *   never updated with server-assigned ids after a successful create, so a second call for the same
+ *   snapshot would otherwise re-POST (and duplicate) them. Skips those, reusing their cached created
+ *   response, and caches any newly-created item for next time.
  * @returns {Promise<{createdItems: T[], existingItems: T[]}>}
  */
-const persistPartitionedEntities = async (items, addMutation, updateMutation) => {
+const persistPartitionedEntities = async (items, addMutation, updateMutation, alreadyCreatedCache) => {
     const { newItems, existingItems, changedItems } = partitionNewAndChanged(items);
-    const createPromise = Promise.all(newItems.map((item) => addMutation(stripFormOnlyFields(item)).unwrap()));
+    const itemsToCreate = alreadyCreatedCache
+        ? newItems.filter((item) => !alreadyCreatedCache.has(item.number))
+        : newItems;
+    const alreadyCreatedItems = alreadyCreatedCache
+        ? newItems
+              .filter((item) => alreadyCreatedCache.has(item.number))
+              .map((item) => alreadyCreatedCache.get(item.number))
+        : [];
+    const createPromise = Promise.all(itemsToCreate.map((item) => addMutation(stripFormOnlyFields(item)).unwrap()));
     const updatePromise = Promise.all(
         changedItems.map((item) => updateMutation({ id: item.id, data: stripFormOnlyFields(item) }).unwrap())
     );
-    const [createdItems] = await Promise.all([createPromise, updatePromise]);
-    return { createdItems, existingItems };
+    const [newlyCreatedItems] = await Promise.all([createPromise, updatePromise]);
+    if (alreadyCreatedCache) {
+        itemsToCreate.forEach((item, index) => alreadyCreatedCache.set(item.number, newlyCreatedItems[index]));
+    }
+    return { createdItems: [...newlyCreatedItems, ...alreadyCreatedItems], existingItems };
 };
 
 /**
@@ -145,6 +172,34 @@ const useCreateBLIsAndSCs = (
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
+    // Holds the "abandon" callback for whichever awaited ConfirmationModal is currently pending
+    // (today, only the financial-approval confirmation in handleFinancialSnapshotChanges awaits
+    // its own resolution) -- so the mutual-exclusion effect below can settle that Promise instead
+    // of discarding it when it force-closes the modal (OPS-1081 review round 3, S0: a discarded
+    // Promise never resolves/rejects, so the handleSave call awaiting it hangs forever and its
+    // `finally` -- which clears hasUnsavedChanges/isEditMode -- never runs). The Delete/Cancel/
+    // De-obligate confirmations above have no caller awaiting them, so simply not calling their
+    // handleConfirm is already the correct "nothing happens" outcome; they never populate this ref.
+    const pendingConfirmationAbandonRef = React.useRef(null);
+    // Budget lines / services components / grant numbers whose create API call has already
+    // succeeded once in this edit session, keyed by their pre-creation client-side id (OPS-1081
+    // review round 3, S0 continued): handleSaveExistingAgreementBudget can run a second time for
+    // the same tempBudgetLines/servicesComponents/grantNumbers snapshot (e.g. the browser-back
+    // save-changes modal re-invoking handleSave after an earlier attempt's financial-approval
+    // confirmation never resolved) without the editor's local state ever being updated with the
+    // server-assigned ids from the first attempt. Without this, a retry would re-POST the same
+    // "new" items and create duplicate server-side rows -- silently for budget_line_items, which
+    // has no unique constraint to catch it. Services components and grant numbers are cached by
+    // their created response (needed to resolve new BLIs' services_component_id/grant_number_id);
+    // budget line items only need their presence recorded, so a Set is enough for those.
+    const alreadyCreatedServicesComponentsRef = React.useRef(new Map());
+    const alreadyCreatedGrantNumbersRef = React.useRef(new Map());
+    const alreadyCreatedBudgetLineItemIdsRef = React.useRef(new Set());
+    // Separate from modalProps/setModalProps (used by Delete/Cancel/De-obligate/financial-
+    // approval confirmations above): useBlocker's "blocked" state is independent of showModal,
+    // so the save-before-leaving modal below could otherwise be clobbered by -- or clobber --
+    // one of those confirmations if both wrote to the same state (OPS-1081).
+    const [saveModalProps, setSaveModalProps] = React.useState({});
     const [servicesComponentNumber, setServicesComponentNumber] = React.useState(null);
     // Grant analog of servicesComponentNumber. Kept as a separate state pair so the two
     // linkage paths never cross-contaminate when the form switches type. See plan §9.
@@ -171,7 +226,7 @@ const useCreateBLIsAndSCs = (
     const [deleteBudgetLineItem] = useDeleteBudgetLineItemMutation();
     const [submitDeObligation] = useSubmitDeObligationMutation();
     const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
-    const [blockerDisabledForCreateAgreement, setBlockerDisabledForCreateAgreement] = React.useState(false);
+    const [blockerDisabledForReviewScreen, setBlockerDisabledForReviewScreen] = React.useState(false);
     const [deleteServicesComponent] = useDeleteServicesComponentMutation();
     const [addServicesComponent] = useAddServicesComponentMutation();
     const [updateServicesComponent] = useUpdateServicesComponentMutation();
@@ -287,23 +342,76 @@ const useCreateBLIsAndSCs = (
         [servicesComponents]
     );
 
-    // Disable this blocker once the wizard advances past step 0. The review-screen
-    // caller (EditAgreementAndBudgetLines) never passes currentStep, so it stays 0 and
-    // this blocker remains disabled there — the review screen owns its own blocker via
-    // useNavigationBlocker. Do NOT pass currentStep from the review screen: that would
-    // activate a second live blocker and both would fire on the same navigation.
+    // OPS-1081: step 3 of the actual new-agreement creation wizard (workflow="agreement",
+    // neither edit nor review mode). In-page validation never lets a user reach step 3 without
+    // a title, so there's nothing to "exit" without saving — any attempt to leave should always
+    // offer to save, never the Exit treatment.
+    const isCreateMode = workflow === "agreement" && !isEditMode && !isReviewMode;
+
+    // Disable this blocker only for the review-screen caller (EditAgreementAndBudgetLines),
+    // which never passes currentStep — it stays undefined there, and that page owns its own
+    // blocker via useNavigationBlocker. Do NOT pass currentStep from the review screen: that
+    // would activate a second live blocker and both would fire on the same navigation. Every
+    // other caller (the standalone "SCs & Budget Lines" tab, which passes currentStep={0}, and
+    // the real multi-step creation wizard, which gets a real step number from
+    // CreateAgreementFlow) keeps this blocker active.
     React.useEffect(() => {
-        if (currentStep != 0) {
-            setBlockerDisabledForCreateAgreement(true);
+        if (currentStep === undefined) {
+            setBlockerDisabledForReviewScreen(true);
         }
     }, [currentStep]);
 
-    const blocker = useBlocker(
+    // Ref-based bypass (not state) so an intentional exit's own Alert redirectUrl -- fired
+    // synchronously once rendered, before a state update would propagate to this predicate --
+    // isn't re-blocked by isCreateMode's unconditional "always block" in create mode. Mirrors
+    // useBlockerWithBypassRef.hooks.js's identical pattern for the same reason (OPS-1081): every
+    // other caller of this component gates on hasUnsavedChanges alone, which a successful save or
+    // cancel/delete already clears before its own navigation -- only isCreateMode's unconditional
+    // block needs an explicit bypass here.
+    const isBypassingRef = React.useRef(false);
+
+    // Memoized so react-router doesn't see a new predicate function (and re-register the
+    // blocker) on every render — an inline arrow function here is a new reference every render.
+    const shouldBlockNavigation = React.useCallback(
         ({ currentLocation, nextLocation }) =>
-            !blockerDisabledForCreateAgreement &&
-            hasUnsavedChanges &&
-            currentLocation.pathname !== nextLocation.pathname
+            !isBypassingRef.current &&
+            !blockerDisabledForReviewScreen &&
+            (hasUnsavedChanges || isCreateMode) &&
+            currentLocation.pathname !== nextLocation.pathname,
+        [blockerDisabledForReviewScreen, hasUnsavedChanges, isCreateMode]
     );
+    const blocker = useBlocker(shouldBlockNavigation);
+
+    // OPS-1081: the save-before-leaving modal (SaveChangesAndExitModal) and an in-step
+    // confirmation (ConfirmationModal, driven by showModal/setModalProps -- Delete/Cancel/
+    // De-obligate/financial-approval) are otherwise fully independent, so both could mount at
+    // once (e.g. open Delete on a budget line, then press the browser Back button before
+    // resolving it). They share hardcoded DOM ids, which breaks aria-labelledby/aria-describedby
+    // resolution, and each registers its own Tab-trap.
+    //
+    // CreateBLIsAndSCs.jsx's own render condition (`showModal && blocker.state !== "blocked"`)
+    // is what actually prevents both from being in the DOM at once: React unmounts
+    // ConfirmationModal and mounts SaveChangesAndExitModal in the SAME commit (cleanup functions
+    // for removed components run before mount effects for new ones), so SaveChangesAndExitModal's
+    // own focus capture sees the correct, already-restored activeElement and wins the hand-off.
+    // Discovered the hard way: an earlier version of this fix used ONLY this effect's
+    // setShowModal(false) to close ConfirmationModal, one render later than the DOM committed
+    // with both modals present -- ConfirmationModal's unmount cleanup then restored focus to a
+    // stale pre-ConfirmationModal element, stealing focus out of the still-open
+    // SaveChangesAndExitModal (a reachable, non-self-correcting broken focus trap).
+    //
+    // This effect's remaining job is state hygiene: reset showModal here too, so it doesn't
+    // reappear once the blocker later resets to "unblocked" (e.g. the user clicks "Continue
+    // Editing" on SaveChangesAndExitModal), and settle whatever confirmation Promise was pending.
+    React.useEffect(() => {
+        if (blocker.state === "blocked" && showModal) {
+            // Settle (don't discard) whatever confirmation is pending -- same as the user
+            // clicking its own secondary/"Continue Editing" button -- so its caller's own
+            // completion logic (e.g. handleSave's finally block) runs instead of hanging.
+            pendingConfirmationAbandonRef.current?.();
+            setShowModal(false);
+        }
+    }, [blocker.state, showModal]);
 
     // Attach each BLI's current services-component PoP window (sc_period_start/sc_period_end)
     // for the "Obligate By must fall within PoP" validation (row error + tooltip in BLIRow, and
@@ -558,13 +666,22 @@ const useCreateBLIsAndSCs = (
     const handleFinancialSnapshotChanges = React.useCallback(
         async (existingBudgetLineItems) => {
             return new Promise((resolve, reject) => {
+                // Resolve without making changes -- same outcome as the user clicking
+                // "Continue Editing" -- if the browser-back blocker force-closes this modal
+                // before the user picks an option (see the mutual-exclusion effect above).
+                const abandon = () => {
+                    pendingConfirmationAbandonRef.current = null;
+                    resolve();
+                };
+                pendingConfirmationAbandonRef.current = abandon;
                 setShowModal(true);
                 setModalProps({
                     heading:
                         "Budget changes require approval from your Division Director. Do you want to send it to approval?",
                     actionButtonText: "Send to Approval",
-                    secondaryButtonText: "Continue Editing",
+                    secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
                     handleConfirm: async () => {
+                        pendingConfirmationAbandonRef.current = null;
                         try {
                             await sendExistingBLIsToApproval(
                                 existingBudgetLineItems,
@@ -575,9 +692,7 @@ const useCreateBLIsAndSCs = (
                             reject(error);
                         }
                     },
-                    handleSecondary: () => {
-                        resolve(); // Resolve without making changes if user chooses to continue editing
-                    }
+                    handleSecondary: abandon
                 });
             });
         },
@@ -593,6 +708,12 @@ const useCreateBLIsAndSCs = (
     const showSuccessMessage = React.useCallback(
         (isThereAnyBLIsFinancialSnapshotChanged, savedViaModal) => {
             if (continueOverRide) {
+                // Bypass the blocker: this is an intentional, already-completed save, and
+                // continueOverRide's own Alert redirectUrl issues an independent navigate once
+                // rendered -- react-router only re-registers an unblocked predicate inside an
+                // effect, so without this, isCreateMode's unconditional block would otherwise
+                // immediately re-intercept that redirect right after a successful save (OPS-1081).
+                isBypassingRef.current = true;
                 continueOverRide();
                 return;
             }
@@ -848,9 +969,14 @@ const useCreateBLIsAndSCs = (
         setModalProps({
             heading,
             actionButtonText,
-            secondaryButtonText: "Continue Editing",
+            secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
             handleConfirm: () => {
                 if (isCreatingNewAgreement) {
+                    // Bypass the blocker: this is an intentional, confirmed cancel, and the
+                    // success/error alert set below issues its own independent navigate via its
+                    // redirectUrl once rendered -- without this, isCreateMode's unconditional
+                    // block would otherwise immediately re-intercept that redirect (OPS-1081).
+                    isBypassingRef.current = true;
                     // The agreement is only persisted once the user clicks "Create Agreement" on
                     // this step, so at this point selectedAgreement.id may not exist yet — only
                     // call deleteAgreement when there's an actual persisted agreement to remove.
@@ -940,12 +1066,22 @@ const useCreateBLIsAndSCs = (
          */
         async (savedViaModal, approvalConfirmed) => {
             const { createdItems: createdServiceComponents, existingItems: existingServicesComponents } =
-                await persistPartitionedEntities(servicesComponents, addServicesComponent, updateServicesComponent);
+                await persistPartitionedEntities(
+                    servicesComponents,
+                    addServicesComponent,
+                    updateServicesComponent,
+                    alreadyCreatedServicesComponentsRef.current
+                );
 
             // Grant numbers, mirroring the SC create/update above. They must be persisted
             // BEFORE the BLIs so grant BLIs can resolve grant_number_id. See plan §11.
             const { createdItems: createdGrantNumbers, existingItems: existingGrantNumbers } =
-                await persistPartitionedEntities(grantNumbers, addGrantNumber, updateGrantNumber);
+                await persistPartitionedEntities(
+                    grantNumbers,
+                    addGrantNumber,
+                    updateGrantNumber,
+                    alreadyCreatedGrantNumbersRef.current
+                );
 
             const { newBudgetLineItemsWithIds, existingBudgetLineItemsWithIds } = linkBudgetLinesToApi({
                 tempBudgetLines,
@@ -955,13 +1091,19 @@ const useCreateBLIsAndSCs = (
                 createdGrantNumbers,
                 existingGrantNumbers
             });
-            // Create new budget line items
-            const creationPromises = newBudgetLineItemsWithIds.map((newBudgetLineItem) => {
+            // Create new budget line items, skipping any already created by an earlier call in
+            // this session (see alreadyCreatedBudgetLineItemIdsRef above) so a retry can't
+            // duplicate them -- budget_line_items has no unique constraint to catch that.
+            const budgetLineItemsToCreate = newBudgetLineItemsWithIds.filter(
+                (newBLI) => !alreadyCreatedBudgetLineItemIdsRef.current.has(newBLI.id)
+            );
+            const creationPromises = budgetLineItemsToCreate.map((newBudgetLineItem) => {
                 const { data: cleanNewBLI } = cleanBudgetLineItemForApi(newBudgetLineItem);
                 return addBudgetLineItem(cleanNewBLI).unwrap();
             });
 
             await Promise.all(creationPromises);
+            budgetLineItemsToCreate.forEach((newBLI) => alreadyCreatedBudgetLineItemIdsRef.current.add(newBLI.id));
             console.log(`${creationPromises.length} new budget lines created successfully`);
 
             // De-obligations have their own endpoint; the generic update rejects Obligated lines.
@@ -1123,13 +1265,14 @@ const useCreateBLIsAndSCs = (
     useCreateBLIsAndSCsSaveBlocker({
         blocker,
         handleSave,
+        isCreateMode,
         requiresFinancialApproval,
         requiresContractModification,
         navigate,
         setIsEditMode,
         setHasUnsavedChanges,
         setShowSaveChangesModal,
-        setModalProps
+        setSaveModalProps
     });
 
     return {
@@ -1166,6 +1309,7 @@ const useCreateBLIsAndSCs = (
         isDeObligating,
         isEditing,
         modalProps,
+        saveModalProps,
         needByDate,
         pageErrors: budgetLinePageErrors,
         res,

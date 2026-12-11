@@ -40,18 +40,27 @@ vi.mock("react-redux", () => ({
 }));
 
 let mockLocation = { pathname: "/agreements/1/budget-lines", search: "", state: null };
+// Captures the predicate passed to useBlocker so tests can evaluate it directly (OPS-1081),
+// without changing the mock's returned shape — existing tests never read this.
+let lastBlockerPredicate;
+// Lets tests flip the blocker into "blocked" on a rerender (OPS-1081 mutual-exclusion test),
+// without changing the mock's returned shape for every other test.
+let mockBlockerState = "unblocked";
 vi.mock("react-router-dom", async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
         useNavigate: () => navigateMock,
         useLocation: () => mockLocation,
-        useBlocker: () => ({
-            state: "unblocked",
-            proceed: vi.fn(),
-            reset: vi.fn(),
-            location: { pathname: "/agreements/1" }
-        })
+        useBlocker: (predicate) => {
+            lastBlockerPredicate = predicate;
+            return {
+                state: mockBlockerState,
+                proceed: vi.fn(),
+                reset: vi.fn(),
+                location: { pathname: "/agreements/1" }
+            };
+        }
     };
 });
 
@@ -77,7 +86,14 @@ vi.mock("../../../helpers/agreement.helpers", () => ({
     cleanBudgetLineItemForApi: vi.fn((bli) => ({ id: bli.id, data: bli })),
     cleanBudgetLineItemsForApi: vi.fn((blis) => blis),
     formatTeamMember: vi.fn((tm) => tm),
-    isNotDevelopedYet: vi.fn((agreementType) => ["IAA", "DIRECT_OBLIGATION"].includes(agreementType))
+    isNotDevelopedYet: vi.fn((agreementType) => ["IAA", "DIRECT_OBLIGATION"].includes(agreementType)),
+    CONTINUE_EDITING_BUTTON_TEXT: "Continue Editing",
+    CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING: "Save changes before leaving",
+    CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE: "Create agreement unsaved changes message",
+    GO_BACK_BUTTON_TEXT: "Go back",
+    LEAVE_WITHOUT_SAVING_BUTTON_TEXT: "Leave Without Saving",
+    SAVE_CHANGES_BEFORE_LEAVING_HEADING: "Save changes before leaving?",
+    UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE: "Unsaved changes will be lost"
 }));
 
 vi.mock("../../../helpers/budgetLines.helpers", () => ({
@@ -176,6 +192,7 @@ vi.mock("./suite", () => {
 describe("useCreateBLIsAndSCs", () => {
     beforeEach(() => {
         mockLocation = { pathname: "/agreements/1/budget-lines", search: "", state: null };
+        mockBlockerState = "unblocked";
         vi.clearAllMocks();
         // vi.clearAllMocks() clears call history but not a mockReturnValue set by a prior test —
         // restore the module default here so tests that don't override useEditAgreementMock
@@ -2407,6 +2424,215 @@ describe("useCreateBLIsAndSCs", () => {
         expect(setAlertMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
+    // OPS-1081 review round 3, S0: the mutual-exclusion effect force-closes a pending
+    // financial-approval ConfirmationModal when the browser-back blocker engages, so the user
+    // can press Back while that modal is open, then confirm the resulting save-before-leaving
+    // modal instead. Before this fix, force-closing it discarded handleFinancialSnapshotChanges'
+    // Promise without resolving/rejecting it, so the handleSave call awaiting it hung forever
+    // (its `finally` -- which clears hasUnsavedChanges -- never ran), and nothing stopped the
+    // second handleSave the save-before-leaving modal fires from re-creating any new budget line
+    // already created by the first, now-abandoned attempt.
+    describe("browser-back blocker interrupts a pending financial-approval confirmation (OPS-1081 review round 3, S0)", () => {
+        const plannedLineNeedingApproval = {
+            id: 501,
+            status: "PLANNED",
+            created_on: "2026-01-01",
+            in_review: false,
+            financialSnapshotChanged: true,
+            grant_number_id: null
+        };
+
+        it("settles handleSave instead of hanging forever when the blocker engages while the modal is open", async () => {
+            // Explicit, not spread from editAgreementMockData: its default services_components
+            // entry has no created_on, so persistPartitionedEntities would try to create it too,
+            // via addServicesComponentMock, which no test here configures a resolved value for.
+            useEditAgreementMock.mockReturnValue({
+                agreement: { id: 1, team_members: [] },
+                services_components: [],
+                deleted_services_components_ids: [],
+                grant_numbers: [],
+                deleted_grant_numbers_ids: [],
+                budget_line_items: [plannedLineNeedingApproval],
+                deleted_budget_line_items_ids: []
+            });
+
+            const { result, rerender } = renderSubject({ continueOverRide: undefined });
+
+            await waitFor(() => {
+                expect(result.current.tempBudgetLines).toHaveLength(1);
+            });
+
+            let savePromise;
+            act(() => {
+                savePromise = result.current.handleSave(false, false, true);
+            });
+
+            await waitFor(() => {
+                expect(result.current.showModal).toBe(true);
+            });
+
+            // Simulate pressing the browser Back button while the modal is still open.
+            mockBlockerState = "blocked";
+            rerender();
+
+            expect(result.current.showModal).toBe(false);
+
+            // Hangs (and the test times out) before the fix, since the Promise
+            // handleFinancialSnapshotChanges returned was discarded, not settled.
+            await act(async () => {
+                await savePromise;
+            });
+
+            expect(result.current.hasUnsavedChanges).toBe(false);
+            // Abandoned like "Continue Editing" — nothing was actually sent to approval.
+            expect(updateBudgetLineItemMock).not.toHaveBeenCalled();
+        });
+
+        it("does not re-create a new budget line a second handleSave call already created once (prevents a duplicate write)", async () => {
+            addBudgetLineItemMock.mockReturnValue({
+                unwrap: () => Promise.resolve({ id: 999, created_on: "2026-02-01" })
+            });
+            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+
+            useEditAgreementMock.mockReturnValue({
+                agreement: { id: 1, team_members: [] },
+                services_components: [],
+                deleted_services_components_ids: [],
+                grant_numbers: [],
+                deleted_grant_numbers_ids: [],
+                budget_line_items: [
+                    plannedLineNeedingApproval,
+                    // Not-yet-persisted BLI (no created_on) in the same save as the one above.
+                    { id: "temp-new-1", status: "DRAFT", amount: 500, grant_number_number: null }
+                ],
+                deleted_budget_line_items_ids: []
+            });
+
+            const { result, rerender } = renderSubject({ continueOverRide: undefined });
+
+            await waitFor(() => {
+                expect(result.current.tempBudgetLines).toHaveLength(2);
+            });
+
+            let firstSavePromise;
+            act(() => {
+                firstSavePromise = result.current.handleSave(false, false, true);
+            });
+
+            await waitFor(() => {
+                expect(result.current.showModal).toBe(true);
+            });
+            // The new BLI is created before the approval-gated step opens its modal.
+            expect(addBudgetLineItemMock).toHaveBeenCalledTimes(1);
+
+            // Browser Back interrupts the pending confirmation (same as the test above); the
+            // save-before-leaving modal's own "Save" button then calls handleSave again.
+            mockBlockerState = "blocked";
+            rerender();
+            await act(async () => {
+                await firstSavePromise;
+            });
+
+            await act(async () => {
+                await result.current.handleSave(true, true);
+            });
+
+            // The already-created new BLI must not be POSTed again.
+            expect(addBudgetLineItemMock).toHaveBeenCalledTimes(1);
+            // The approval-gated update for the existing BLI did go through on this second,
+            // uncontested save.
+            expect(updateBudgetLineItemMock).toHaveBeenCalled();
+        });
+    });
+
+    // OPS-1081 review round 8, S0 (found by independent review after round 7's "NOT BLOCKING"):
+    // persistPartitionedEntities' alreadyCreatedCache was keyed by `.id`, but a brand-new,
+    // not-yet-persisted SC/grant-number never has an id -- neither the add-form hooks nor
+    // AgreementEditorContext's reducers stamp one, unlike buildNewBudgetLineItem's client-side id
+    // for BLIs. So every new SC/grant-number in a save collapsed onto the single Map key
+    // `undefined`, and the LAST one's created response silently overwrote all the others'. A
+    // retried save (e.g. "Save" again after browser-back interrupts the first one) then resolved
+    // every new SC's/grant-number's link from that single surviving entry, nulling out any other
+    // budget line's link to one of the lost ones. Fixed by keying the cache on `.number` instead --
+    // already the identifier AgreementEditorContext's own update-reducers match new items on, and
+    // unique per agreement for both entity types.
+    describe("two new services components created in the same save (OPS-1081 review round 8, S0)", () => {
+        it("keeps both new SCs' created ids distinct across a retried save, instead of collapsing them onto one cache entry", async () => {
+            addServicesComponentMock.mockImplementation(({ number }) => ({
+                unwrap: () => Promise.resolve({ id: number === 3 ? 303 : 404, number })
+            }));
+            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+
+            // An already-persisted line, previously linked to a different SC, reassigned in this
+            // edit session to the new SC 3 above -- its services_component_id must be re-resolved
+            // from the (possibly corrupted) created-SC list on every save, including the retry.
+            const originalLine = {
+                id: 710,
+                status: "PLANNED",
+                in_review: false,
+                created_on: "2026-01-01",
+                services_component_id: 11,
+                amount: 500
+            };
+
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                agreement: { id: 1, team_members: [] },
+                services_components: [
+                    { number: 3, display_title: "Services Component 3" },
+                    { number: 4, display_title: "Services Component 4" }
+                ],
+                budget_line_items: [{ ...originalLine, services_component_number: 3 }]
+            });
+
+            const { result } = renderHook(() =>
+                useCreateBLIsAndSCs(
+                    true,
+                    false,
+                    [originalLine],
+                    vi.fn(),
+                    goBackMock,
+                    vi.fn(),
+                    { id: 1, agreement_type: "CONTRACT", display_name: "AGR-1" },
+                    { fee_percentage: 5, abbr: "PSC" },
+                    setIsEditModeMock,
+                    "none",
+                    true,
+                    false,
+                    "Save & Exit",
+                    1
+                )
+            );
+
+            await waitFor(() => {
+                expect(result.current.tempBudgetLines).toHaveLength(1);
+            });
+
+            // First save: the cache is empty, so both new SCs are created and correctly cached --
+            // the existing line's link resolves to SC 3's real id.
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+            expect(addServicesComponentMock).toHaveBeenCalledTimes(2);
+            expect(updateBudgetLineItemMock).toHaveBeenLastCalledWith(
+                expect.objectContaining({ data: expect.objectContaining({ services_component_id: 303 }) })
+            );
+
+            // Retry (the editor's local state is never updated with server-assigned ids, so the
+            // same two "new" SCs are submitted again): both must still be recognized as
+            // already-created, not re-POSTed...
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+            expect(addServicesComponentMock).toHaveBeenCalledTimes(2);
+
+            // ...and SC 3's real id must survive the retry, not be silently replaced by SC 4's.
+            expect(updateBudgetLineItemMock).toHaveBeenLastCalledWith(
+                expect.objectContaining({ data: expect.objectContaining({ services_component_id: 303 }) })
+            );
+        });
+    });
+
     describe("ALLOW_PAST_OBLIGATE_BY_DATES", () => {
         it("reads the flag from version data and passes it to the page suite", async () => {
             const suiteModule = await import("./suite");
@@ -2419,6 +2645,130 @@ describe("useCreateBLIsAndSCs", () => {
 
             expect(result.current.allowPastObligateByDates).toBe(true);
             expect(suiteModule.default.run).toHaveBeenLastCalledWith(expect.any(Object), true);
+        });
+    });
+
+    // OPS-1081: step 3's own unsaved-changes blocker must stay active during the real
+    // multi-step creation wizard (previously disabled entirely once currentStep was non-zero —
+    // the exact state the wizard always passes), and must block every navigation attempt while
+    // creating a new agreement, not just once hasUnsavedChanges flips true.
+    describe("useBlocker guard (OPS-1081)", () => {
+        const renderBlockerSubject = (overrides = {}) =>
+            renderHook(() =>
+                useCreateBLIsAndSCs(
+                    overrides.isEditMode ?? false,
+                    overrides.isReviewMode ?? false,
+                    overrides.budgetLines ?? [],
+                    vi.fn(),
+                    goBackMock,
+                    overrides.continueOverRide ?? vi.fn(),
+                    { id: 1, agreement_type: "GRANT", display_name: "AGR-1", ...overrides.selectedAgreement },
+                    { fee_percentage: 5, abbr: "PSC" },
+                    setIsEditModeMock,
+                    overrides.workflow ?? "agreement",
+                    true,
+                    overrides.canUserEditBudgetLines ?? true,
+                    "Create Agreement",
+                    overrides.currentStep
+                )
+            );
+
+        const invokePredicate = () =>
+            lastBlockerPredicate({
+                currentLocation: { pathname: "/agreements/create" },
+                nextLocation: { pathname: "/agreements" }
+            });
+
+        it("blocks real wizard step 3 (currentStep=3) in create mode even with no unsaved changes", () => {
+            renderBlockerSubject({ currentStep: 3 });
+
+            expect(invokePredicate()).toBe(true);
+        });
+
+        it("does not block when workflow, mode or currentStep would route this blocker to the review screen", () => {
+            // The review screen never passes currentStep at all.
+            renderBlockerSubject({ currentStep: undefined });
+
+            expect(invokePredicate()).toBe(false);
+        });
+
+        it("still requires hasUnsavedChanges for the standalone SCs & Budget Lines tab (workflow=none, currentStep=0)", () => {
+            renderBlockerSubject({ workflow: "none", currentStep: 0 });
+
+            expect(invokePredicate()).toBe(false);
+        });
+
+        it("still requires hasUnsavedChanges when isEditMode/isReviewMode are set, even with a real currentStep", () => {
+            renderBlockerSubject({ currentStep: 3, isEditMode: true, isReviewMode: true });
+
+            expect(invokePredicate()).toBe(false);
+        });
+
+        // [S1] fix (OPS-1081): an in-step confirmation (Delete/Cancel/De-obligate) and the
+        // browser-back save modal are independent render conditions in CreateBLIsAndSCs.jsx
+        // (`showModal` vs `blocker.state === "blocked"`), so both could mount at once -- e.g.
+        // open Delete on a budget line, then press the browser Back button before resolving it.
+        // Both real modal components hardcode the same ops-modal/ops-modal-heading/
+        // ops-modal-description ids, so a second simultaneous dialog breaks aria-labelledby/
+        // aria-describedby resolution. Closing the in-step confirmation as soon as the blocker
+        // transitions to "blocked" prevents the double-mount instead of just not clobbering content.
+        it("closes an open in-step confirmation (showModal) once the save-blocker becomes blocked", () => {
+            const { result, rerender } = renderBlockerSubject({ currentStep: 3 });
+
+            act(() => {
+                result.current.setShowModal(true);
+            });
+            expect(result.current.showModal).toBe(true);
+
+            mockBlockerState = "blocked";
+            rerender();
+
+            expect(result.current.showModal).toBe(false);
+        });
+
+        it("leaves showModal untouched when the save-blocker is not blocked", () => {
+            const { result, rerender } = renderBlockerSubject({ currentStep: 3 });
+
+            act(() => {
+                result.current.setShowModal(true);
+            });
+
+            rerender();
+
+            expect(result.current.showModal).toBe(true);
+        });
+
+        // [S0] fix (OPS-1081): isCreateMode forces this predicate to block every attempted
+        // navigation unconditionally, with no hasUnsavedChanges-style reset after a successful
+        // save -- so without an explicit bypass, the final "Create Agreement" submit's own
+        // success redirect (via continueOverRide) was immediately re-intercepted, popping the
+        // "unsaved changes" warning right after a successful save. Same bug class in the
+        // Cancel-confirmation's own redirect, covered below.
+        describe("bypasses its own unconditional create-mode block for an intentional exit", () => {
+            it("bypasses the blocker before calling continueOverRide on a successful save", async () => {
+                const continueOverRide = vi.fn();
+                const { result } = renderBlockerSubject({ currentStep: 3, continueOverRide });
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(continueOverRide).toHaveBeenCalled();
+                expect(invokePredicate()).toBe(false);
+            });
+
+            it("bypasses the blocker before the Cancel confirmation's own redirect fires", () => {
+                const { result } = renderBlockerSubject({ currentStep: 3 });
+
+                act(() => {
+                    result.current.handleCancel();
+                });
+                act(() => {
+                    result.current.modalProps.handleConfirm();
+                });
+
+                expect(invokePredicate()).toBe(false);
+            });
         });
     });
 });

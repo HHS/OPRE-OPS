@@ -9,6 +9,13 @@ import CreateAgreementFlow from "./CreateAgreementFlow";
 import StepCreateAgreement from "./StepCreateAgreement";
 import StepSelectProject from "./StepSelectProject";
 
+// A stable reference for the setAgreementId default. An inline `() => {}` default parameter is
+// re-created on every render whenever the prop isn't passed (e.g. the edit-agreement route never
+// passes it) — that unstable reference re-triggers the effect that calls it on every render
+// (OPS-1081 found this exact pattern causing an infinite render loop elsewhere, via
+// CreateBLIsAndSCs.jsx's setIsEditMode default).
+const NOOP = () => {};
+
 /**
  * Renders the Create Agreement flow, which consists of several steps.
  * @component
@@ -18,7 +25,7 @@ import StepSelectProject from "./StepSelectProject";
  *
  * @returns {React.ReactElement} - The rendered component.
  */
-export const CreateEditAgreement = ({ budgetLines, setAgreementId = () => {} }) => {
+export const CreateEditAgreement = ({ budgetLines, setAgreementId = NOOP }) => {
     const WIZARD_MODES = {
         CREATE: "create",
         EDIT: "edit",
@@ -77,6 +84,7 @@ export const CreateEditAgreement = ({ budgetLines, setAgreementId = () => {} }) 
             cancelMsg = cancelMessages.isCreatedMode;
             break;
     }
+
     const handleFinish = (formData) => {
         console.log("Finished!", formData);
     };
