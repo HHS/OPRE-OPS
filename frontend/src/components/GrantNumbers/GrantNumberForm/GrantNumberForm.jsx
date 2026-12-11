@@ -1,11 +1,13 @@
 import { faAdd, faWarning } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import React from "react";
 import EditingIndicator from "../../UI/EditingIndicator";
 import FormHeader from "../../UI/Form/FormHeader";
 import PeriodOfPerformanceFields from "../../UI/Form/PeriodOfPerformanceFields/PeriodOfPerformanceFields";
 import TextArea from "../../UI/Form/TextArea";
 import { GRANT_NUMBER_OPTIONS } from "../GrantNumbers.constants";
 import GrantNumberSelect from "../GrantNumberSelect";
+import suite from "./suite";
 
 /**
  * @typedef {Object} Formdata
@@ -45,6 +47,17 @@ function GrantNumberForm({
     hasUnsavedChanges,
     workflow
 }) {
+    const [, forceUpdate] = React.useReducer((n) => n + 1, 0);
+    React.useEffect(() => {
+        suite.run({
+            popStartDate: formData.popStartDate,
+            popEndDate: formData.popEndDate
+        });
+        forceUpdate();
+    }, [formData.popStartDate, formData.popEndDate]);
+
+    const suiteErrors = suite.get();
+
     const optionsWithSelected = GRANT_NUMBER_OPTIONS.map((option) => {
         if (grantNumbersNumbers.includes(option.value)) {
             return {
@@ -94,6 +107,8 @@ function GrantNumberForm({
                         formKey={formKey}
                         formData={formData}
                         setFormData={setFormData}
+                        popStartMessages={suiteErrors.getErrors("popStartDate")}
+                        popEndMessages={suiteErrors.getErrors("popEndDate")}
                     />
                 </div>
                 <div className="grid-col margin-left-5">
