@@ -10109,7 +10109,9 @@ components:
             vendor_id:
               type: integer
               nullable: true
-              description: ID of the vendor awarded the contract
+              description: >-
+                ID of the vendor awarded the contract. Copied to the agreement's vendor_id on Budget Team
+                approval of the initial award, never of a contract modification.
             vendor:
               type: object
               nullable: true
@@ -10117,7 +10119,9 @@ components:
             contract_number:
               type: string
               nullable: true
-              description: Contract number from the signed award
+              description: >-
+                Contract number from the signed award. Copied to the agreement's contract_number on Budget
+                Team approval when non-blank (a blank value never clears it).
             award_amount:
               type: number
               format: float
@@ -10165,11 +10169,15 @@ components:
             purchase_order_number:
               type: string
               nullable: true
-              description: Purchase Order # (ODN provided to the Budget Team) (OPS-5892, max 100 characters)
+              description: >-
+                Purchase Order # (ODN provided to the Budget Team) (OPS-5892, max 100 characters). Copied to
+                the agreement's po_number on Budget Team approval when non-blank (a blank value never clears it).
             task_order_number:
               type: string
               nullable: true
-              description: Task Order # from the signed award (OPS-5892, max 100 characters)
+              description: >-
+                Task Order # from the signed award (OPS-5892, max 100 characters). Copied to the agreement's
+                task_order_number on Budget Team approval when non-blank (a blank value never clears it).
     UpdateProcurementTrackerStepRequest:
       type: object
       description: Request schema for updating a procurement tracker step. All fields are optional for PATCH operations.
@@ -10246,11 +10254,15 @@ components:
         vendor_id:
           type: integer
           nullable: true
-          description: Vendor ID for AWARD steps (OPS-1640)
+          description: >-
+            Vendor ID for AWARD steps (OPS-1640). Copied to the agreement's vendor_id on Budget Team
+            approval of the initial award, never of a contract modification.
         contract_number:
           type: string
           nullable: true
-          description: Contract number for AWARD steps (OPS-1640, max 100 characters)
+          description: >-
+            Contract number for AWARD steps (OPS-1640, max 100 characters). Copied to the agreement's
+            contract_number on Budget Team approval when non-blank (a blank value never clears it).
         award_amount:
           type: number
           format: float
@@ -10307,12 +10319,16 @@ components:
           type: string
           nullable: true
           maxLength: 100
-          description: Purchase Order # (ODN) for AWARD steps (OPS-5892, max 100 characters)
+          description: >-
+            Purchase Order # (ODN) for AWARD steps (OPS-5892, max 100 characters). Copied to the
+            agreement's po_number on Budget Team approval when non-blank (a blank value never clears it).
         task_order_number:
           type: string
           nullable: true
           maxLength: 100
-          description: Task Order # for AWARD steps (OPS-5892, max 100 characters)
+          description: >-
+            Task Order # for AWARD steps (OPS-5892, max 100 characters). Copied to the agreement's
+            task_order_number on Budget Team approval when non-blank (a blank value never clears it).
     ProcurementTrackerResponse:
       type: object
       description: Procurement tracker tracking workflow progress. New trackers are initialized with active_step_number set to 1, step 1 in ACTIVE status, and step 1's step_start_date set to the current date.
