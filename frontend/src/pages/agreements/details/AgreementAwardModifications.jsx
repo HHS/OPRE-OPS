@@ -15,7 +15,7 @@ import { MODIFICATION_TRACKER_INCOMPLETE_ALERT } from "../agreements.constants";
  * Award & Modification History tab for Contract and AA agreements. Renders one
  * accordion per completed procurement action (initial award + each completed
  * modification), newest first, each showing a fixed grid of award/mod fields.
- * A lone entry starts expanded; otherwise all start collapsed.
+ * The first (newest) entry starts expanded; the others start collapsed.
  *
  * @component
  * @param {AgreementAwardModificationsProps} props
@@ -107,7 +107,7 @@ const AgreementAwardModifications = ({ agreement }) => {
                             key={`${record.fiscal_year_label}-${index}`}
                             heading={record.fiscal_year_label}
                             level={3}
-                            isClosed={awardHistory.length > 1}
+                            isClosed={index !== 0}
                             dataCy={`award-mod-accordion-${index}`}
                         >
                             <div

@@ -254,7 +254,13 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
         const modAccordion = (heading) => cy.contains('[data-cy^="award-mod-accordion-"]', heading);
         cy.get("@modHeading").then((heading) => {
-            modAccordion(heading).find("button.usa-accordion__button").first().click();
+            // Only the first (newest) entry starts expanded, so click only if this one is collapsed.
+            modAccordion(heading)
+                .find("button.usa-accordion__button")
+                .first()
+                .then(($btn) => {
+                    if ($btn.attr("aria-expanded") === "false") cy.wrap($btn).click();
+                });
         });
         // Re-query fresh rather than reusing a DOM alias: expanding the accordion re-renders
         // its content, and the alias's cached element can be stale by the time this runs.
