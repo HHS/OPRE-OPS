@@ -85,6 +85,33 @@ describe("useStartModification", () => {
         expect(result.current.isSubmissionReady).toBe(true);
     });
 
+    it("keeps the selection when the agreement refetches, as it does right after the page opens from the cache", async () => {
+        const { result, rerender } = renderHook(() => useStartModification(42));
+        await waitFor(() => expect(result.current.budgetLines).toHaveLength(3));
+        act(() => result.current.handleSelectBLI(1));
+
+        // refetchOnMountOrArgChange: the same agreement arrives again as a new object.
+        queries.agreement = {
+            data: { ...AGREEMENT, budget_line_items: [...AGREEMENT.budget_line_items] },
+            isLoading: false
+        };
+        rerender();
+
+        await waitFor(() => expect(result.current.budgetLines[0]).not.toBe(undefined));
+        expect(result.current.selectedBudgetLines.map((bli) => bli.id)).toEqual([1]);
+    });
+
+    it("clears the selection when the agreement changes", async () => {
+        const { result, rerender } = renderHook(() => useStartModification(42));
+        await waitFor(() => expect(result.current.budgetLines).toHaveLength(3));
+        act(() => result.current.handleSelectBLI(1));
+
+        queries.agreement = { data: { ...AGREEMENT, id: 43 }, isLoading: false };
+        rerender();
+
+        await waitFor(() => expect(result.current.selectedBudgetLines).toEqual([]));
+    });
+
     it("sends the selected budget lines and notes, then returns to the Award & Modifications tab", async () => {
         submitMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 9 }) });
         const { result } = renderHook(() => useStartModification(42));
@@ -209,7 +236,7 @@ describe("useStartModification", () => {
         expect(result.current.canStartModification).toBe(false);
     });
 
-    it("can't start once the contract mod in procurement is sent for Pre-Award approval (OPS-6513)", () => {
+    it("can't start while a contract mod is in procurement (OPS-6513)", () => {
         setQueries();
         queries.agreement = { data: { ...AGREEMENT, is_active_contract_mod_locked: true }, isLoading: false };
         const { result } = renderHook(() => useStartModification(42));
@@ -217,7 +244,7 @@ describe("useStartModification", () => {
         expect(result.current.canStartModification).toBe(false);
     });
 
-    it("can start while a contract mod is in procurement but not yet at Pre-Award (OPS-6513)", () => {
+    it("can start again once the last contract mod's award is approved (OPS-6513)", () => {
         setQueries({ requests: [{ id: 9, status: "APPROVED" }] });
         queries.agreement = { data: { ...AGREEMENT, is_active_contract_mod_locked: false }, isLoading: false };
         const { result } = renderHook(() => useStartModification(42));

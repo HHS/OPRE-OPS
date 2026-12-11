@@ -26,6 +26,7 @@ from models import (
     OpsEventType,
     Project,
 )
+from models.procurement_tracker import DefaultProcurementTracker, ProcurementTrackerStatus, ProcurementTrackerStepType
 from ops_api.ops.utils.cans import calculate_can_funding
 from ops_api.tests.utils import (
     BASIC_USER_ID,
@@ -822,6 +823,17 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
         assert float(bli.amount) == 400000.00
+        # A new mod can't start while this one is in procurement (OPS-6513): finish it first, as
+        # its tracker completing with an approved award would.
+        first_tracker = loaded_db.scalars(
+            select(DefaultProcurementTracker).where(
+                DefaultProcurementTracker.agreement_id == agreement.id,
+                DefaultProcurementTracker.status == ProcurementTrackerStatus.ACTIVE,
+            )
+        ).one()
+        first_tracker.get_step(ProcurementTrackerStepType.AWARD).award_approval_status = "APPROVED"
+        first_tracker.status = ProcurementTrackerStatus.COMPLETED
+        loaded_db.commit()
 
         # Second round: de-obligate again -- old_value on this new edit will be 400,000, not the
         # line's true original of 500,000.
@@ -867,11 +879,10 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         ).one()
         # Generic approval text for every mod type (Figma: no per-line amounts in this alert --
         # those live on the line's details and the agreement history, asserted below instead).
-        # The first round's mod is still in procurement, so this one joins it (OPS-6513).
         assert notification.title == "Contract Modification Approved"
         assert notification.message == (
             "Your Contract Modification has been successfully approved by your Division Director, "
-            "and added to the contract modification already in procurement."
+            "and the procurement process has started."
         )
 
         event = loaded_db.scalars(

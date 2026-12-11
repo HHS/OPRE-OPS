@@ -26,7 +26,6 @@ from models.procurement_tracker import (
     DefaultProcurementTracker,
     ProcurementTracker,
     ProcurementTrackerStatus,
-    ProcurementTrackerStepStatus,
     ProcurementTrackerStepType,
 )
 
@@ -45,9 +44,7 @@ __all__ = [
     "skipped_step_types_for_mod",
     "active_contract_mod",
     "contract_mod_award_unapproved",
-    "contract_mod_is_frozen",
     "other_procurement_cycle_active",
-    "join_contract_mod",
 ]
 
 # The AWARD step's award_approval_status value that marks a Budget Team award
@@ -491,8 +488,7 @@ def create_procurement_records_for_contract_mod(
     Division Director just approved, and link the mod's budget lines to the action.
 
     Only called when the agreement has no active contract mod: an agreement has one contract
-    mod in procurement at a time, and a mod approved while one is active joins it instead
-    (join_contract_mod). Always creates new records, unlike
+    mod in procurement at a time. Always creates new records, unlike
     get_or_create_procurement_records_for_modification, which data_tools uses.
 
     Returns (action, tracker).
@@ -535,7 +531,7 @@ def create_procurement_records_for_contract_mod(
 def active_contract_mod(agreement: "Agreement") -> Optional[tuple[ProcurementAction, ProcurementTracker]]:
     """The agreement's contract mod in procurement: its MODIFICATION action and ACTIVE tracker.
 
-    An agreement has at most one (OPS-6513): a mod approved while one is active joins it. Uses
+    An agreement has at most one (OPS-6513): a new mod can't be approved while one is active. Uses
     the loaded relationships, so it adds no query where those are eager-loaded. Returns None when
     there is none.
     """
@@ -552,27 +548,9 @@ def active_contract_mod(agreement: "Agreement") -> Optional[tuple[ProcurementAct
     if not active:
         return None
     if len(active) > 1:
-        logger.warning(
-            f"Agreement {agreement.id} has {len(active)} active contract mod trackers; using the newest"
-        )
+        logger.warning(f"Agreement {agreement.id} has {len(active)} active contract mod trackers; using the newest")
     tracker = max(active, key=lambda t: (t.created_on or date.min, t.id or 0))
     return actions[tracker.procurement_action], tracker
-
-
-def contract_mod_is_frozen(tracker: ProcurementTracker) -> bool:
-    """Whether the active contract mod no longer takes new requests: once its Pre-Award approval
-    is requested (and not declined) or its Pre-Award step is completed.
-
-    Pre-Award approval signs off on a fixed scope: the Division Director approves these lines and
-    amounts, then the Budget Team requisitions that total. Work added after that would be awarded
-    and obligated without either covering it, so it waits for the next mod (OPS-6513).
-    """
-    pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
-    if pre_award is None:
-        return False
-    if pre_award.status == ProcurementTrackerStepStatus.COMPLETED:
-        return True
-    return bool(pre_award.pre_award_approval_requested) and pre_award.pre_award_approval_status != "DECLINED"
 
 
 def contract_mod_award_unapproved(agreement: "Agreement") -> bool:
@@ -594,7 +572,9 @@ def contract_mod_award_unapproved(agreement: "Agreement") -> bool:
         award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
         if getattr(award_step, "award_approval_status", None) == AWARD_APPROVED_STATUS:
             continue
-        if tracker.status == ProcurementTrackerStatus.COMPLETED or getattr(award_step, "award_approval_requested", False):
+        if tracker.status == ProcurementTrackerStatus.COMPLETED or getattr(
+            award_step, "award_approval_requested", False
+        ):
             return True
     return False
 
@@ -617,33 +597,4 @@ def other_procurement_cycle_active(agreement: "Agreement") -> bool:
     return any(
         tracker.status == ProcurementTrackerStatus.ACTIVE and tracker.procurement_action not in contract_mod_action_ids
         for tracker in agreement.procurement_trackers
-    )
-
-
-def join_contract_mod(
-    session: Session,
-    action: ProcurementAction,
-    tracker: ProcurementTracker,
-    agreement_mod: AgreementMod,
-    budget_line_items: list[BudgetLineItem],
-    new_mod_type: Optional[ModType],
-) -> None:
-    """Add a newly approved contract modification's budget lines to the active contract mod, and
-    bring back the tracker steps its new type needs (OPS-6513).
-
-    The lines are linked to the mod's procurement action, so its locks and award cover them. When
-    the type changes (an As-Is mod taking on admin or Modified LOE work), the steps the old type
-    skipped come back. Does not commit.
-    """
-    for budget_line_item in budget_line_items:
-        budget_line_item.procurement_action_id = action.id
-
-    old_mod_type = agreement_mod.mod_type
-    if new_mod_type != old_mod_type:
-        agreement_mod.mod_type = new_mod_type
-        tracker.unskip_steps(skipped_step_types_for_mod(old_mod_type) - skipped_step_types_for_mod(new_mod_type))
-    session.flush()
-    logger.info(
-        f"Joined {len(budget_line_items)} budget line(s) to contract mod AgreementMod {agreement_mod.id} "
-        f"(action {action.id}, tracker {tracker.id}); type {old_mod_type} -> {new_mod_type}"
     )
