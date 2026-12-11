@@ -6,19 +6,16 @@ import { testLogin } from "./utils";
 // mod gets a Procurement Tracker, and the Procurement Tracker tab opens on the most recent one. An
 // As-Is mod (budget lines moved from Planned to Executing, nothing else) needs only steps 1, 5 and
 // 6, so the tab shows just those three; every other mod shows all six. An agreement has one
-// contract mod in procurement at a time: a modification approved while it's active joins it, until
-// its Pre-Award approval is requested.
+// contract mod in procurement at a time, and each mod is exactly the request that started it: Start
+// Modification stays off until its award is approved, and changes made meanwhile stay pending for
+// the next mod.
 //
 // Uses the seeded Awarded contract 523 (OPS-3072 manual-testing fixture), whose As-Is mod is in
-// procurement on a fresh seed. Each test makes its own current-FY Planned budget line to execute,
-// sets up and reviews the mod through the API (as startContractModification.cy.js does), and checks
-// the tab in the browser. The flagged tests run in order on a fresh seed: each builds on the mod the
-// one before left in procurement.
+// procurement on a fresh seed. Approving new mods is covered on their own fixtures by
+// startContractModification.cy.js and reviewContractModificationFromList.cy.js.
 const AGREEMENT_ID = 523;
-const SERVICES_COMPONENT_ID = 55;
-const CAN_ID = 504;
 const API = "http://localhost:8080/api/v1";
-// Seeded users to change 523's COR to, for an Admin mod; the test uses one that isn't its COR or Alternate COR.
+// Seeded users to change 523's COR to; the test uses one that isn't its COR or Alternate COR.
 const CANDIDATE_COR_IDS = [512, 513, 514];
 
 /** Request with the signed-in user's token, read when the command runs (not when it's queued). */
@@ -30,64 +27,6 @@ const apiRequest = (options) =>
             headers: { Authorization: `Bearer ${win.localStorage.getItem("access_token")}`, Accept: "application/json" }
         })
     );
-
-const reviewOpenContractModifications = (action) => {
-    testLogin("division-director");
-    apiRequest({ url: `/agreements/${AGREEMENT_ID}/contract-modifications/` }).then((response) => {
-        response.body.data
-            .filter((request) => request.status === "IN_REVIEW")
-            .forEach((request) =>
-                apiRequest({
-                    method: "PATCH",
-                    url: `/contract-modification-requests/${request.id}/`,
-                    body: { action, reviewer_notes: `E2E ${action.toLowerCase()}` }
-                })
-                    .its("status")
-                    .should("eq", 200)
-            );
-    });
-};
-
-/** September 30 of the current fiscal year: current FY, and still in the future for Pre-Award validation. */
-const lastDayOfCurrentFiscalYear = () => {
-    const today = new Date();
-    const fiscalYear = today.getMonth() >= 9 ? today.getFullYear() + 1 : today.getFullYear();
-    return `${fiscalYear}-09-30`;
-};
-
-/** A current-FY Planned budget line on 523, aliased as @budgetLineId. */
-const createPlannedBudgetLine = () => {
-    testLogin("system-owner");
-    apiRequest({
-        method: "POST",
-        url: "/budget-line-items/",
-        body: {
-            agreement_id: AGREEMENT_ID,
-            services_component_id: SERVICES_COMPONENT_ID,
-            can_id: CAN_ID,
-            line_description: "E2E mod procurement tracker",
-            amount: 1000,
-            status: "PLANNED",
-            date_needed: lastDayOfCurrentFiscalYear(),
-            proc_shop_fee_percentage: 0
-        }
-    }).then((response) => {
-        expect(response.status).to.eq(201);
-        cy.wrap(response.body.id).as("budgetLineId");
-    });
-};
-
-/** Send every pending edit on 523, plus the given budget lines, to the Division Director. */
-const submitContractModification = (budgetLineItemIds) => {
-    testLogin("system-owner");
-    apiRequest({
-        method: "POST",
-        url: `/agreements/${AGREEMENT_ID}/contract-modifications/`,
-        body: { budget_line_item_ids: budgetLineItemIds, requestor_notes: "E2E mod procurement tracker" }
-    })
-        .its("status")
-        .should("eq", 201);
-};
 
 /** 523's newest tracker from the API (trackers are listed newest first), aliased as @newestTracker. */
 const getNewestTracker = () => {
@@ -125,7 +64,6 @@ const expectSteps = (names) => {
     });
 };
 
-const ALL_STEPS = ["Acquisition Planning", "Pre-Solicitation", "Solicitation", "Evaluation", "Pre-Award", "Award"];
 const AS_IS_STEPS = ["Acquisition Planning", "Pre-Award", "Award"];
 
 const STEP_LABELS = {
@@ -165,18 +103,13 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         });
     });
 
-    beforeEach(() => {
-        // The one-at-a-time rule would block this test's mod if an earlier run left one in review.
-        reviewOpenContractModifications("DECLINE");
-    });
-
     it("the seeded As-Is mod's tracker shows Acquisition Planning, Pre-Award and Award, numbered 1-3 of 3", () => {
         getNewestTracker();
         cy.get("@newestTracker").then((tracker) => {
             expect(tracker.mod_type).to.eq("AS_IS");
-            expect(tracker.steps.filter((step) => step.status === "SKIPPED").map((step) => step.step_number)).to.deep.eq(
-                [2, 3, 4]
-            );
+            expect(
+                tracker.steps.filter((step) => step.status === "SKIPPED").map((step) => step.step_number)
+            ).to.deep.eq([2, 3, 4]);
         });
         visitTracker();
         expectSteps(AS_IS_STEPS);
@@ -213,75 +146,53 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         cy.get('[data-cy="send-to-approval-btn"]').should("be.enabled");
     });
 
-    it("a modification with Modified LOE edits joins the mod, which brings back steps 2-4 and moves back to Pre-Solicitation", () => {
-        // 523 seeds pending Modified LOE edits, so this modification takes them with the new line.
-        getNewestTracker();
-        createPlannedBudgetLine();
-        cy.get("@budgetLineId").then((budgetLineId) => submitContractModification([budgetLineId]));
+    it("keeps Start Modification off while the mod is in procurement, and the API rejects a new one", () => {
+        testLogin("system-owner");
+        cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
+        cy.get('[data-cy="start-modification-btn"]').should("be.disabled");
+        cy.get('[data-cy="start-modification-btn"]').parent().focus();
+        cy.contains(
+            "A Contract Modification can't start until this agreement's current Procurement Tracker is complete and its award is approved"
+        ).should("exist");
 
-        reviewOpenContractModifications("APPROVE");
-
-        cy.get("@newestTracker").then((before) => {
-            cy.get("@budgetLineId").then((budgetLineId) => {
-                testLogin("system-owner");
-                apiRequest({ url: `/procurement-trackers/?agreement_id=${AGREEMENT_ID}&limit=50` }).then((response) => {
-                    const tracker = response.body.data[0];
-                    expect(tracker.id, "same tracker").to.eq(before.id);
-                    expect(tracker.agreement_mod_id, "same mod").to.eq(before.agreement_mod_id);
-                    expect(tracker.mod_type).to.eq("MODIFIED_LOE");
-                    expect(tracker.budget_line_item_ids).to.include(budgetLineId);
-                    expect(tracker.budget_line_item_ids.length).to.eq(before.budget_line_item_ids.length + 1);
-                    expect(tracker.steps.some((step) => step.status === "SKIPPED")).to.eq(false);
-                });
-            });
+        apiRequest({
+            method: "POST",
+            url: `/agreements/${AGREEMENT_ID}/contract-modifications/`,
+            body: { budget_line_item_ids: [], requestor_notes: "E2E mod in procurement" },
+            failOnStatusCode: false
+        }).then((response) => {
+            expect(response.status).to.eq(400);
+            expect(JSON.stringify(response.body)).to.include("is in procurement");
         });
-        visitTracker();
-        expectSteps(ALL_STEPS);
-        // Step 1 was done, so the tracker moves back to the first step it brought back.
-        cy.get('[data-cy="step-indicator"] .usa-step-indicator__segment--current').should(
-            "contain",
-            "Pre-Solicitation"
-        );
     });
 
-    it("a COR change joins the mod, and the mod's history entry carries its edits", () => {
+    it("a change made while the mod is in procurement adds a pending card and leaves the tracker alone", () => {
         getNewestTracker();
         changeCor();
-        submitContractModification([]);
 
-        reviewOpenContractModifications("APPROVE");
-
+        testLogin("system-owner");
+        cy.visit(`/agreements/${AGREEMENT_ID}/award-modifications`);
+        cy.contains('[data-cy="contract-modification-edit-card"]', "Admin Change").should("be.visible");
+        cy.get('[data-cy="start-modification-btn"]').should("be.disabled");
         cy.get("@newestTracker").then((before) => {
-            testLogin("system-owner");
-            apiRequest({ url: `/procurement-trackers/?agreement_id=${AGREEMENT_ID}&limit=50` })
-                .its("body.data.0.id")
-                .should("eq", before.id);
-        });
-        // The history accordion's design comes in a separate issue; check the data it will render.
-        apiRequest({ url: `/agreements/${AGREEMENT_ID}/award-history/` }).then((response) => {
-            const mod = response.body.data.find((record) => record.is_modification);
-            const fields = mod.edits.map((edit) => edit.field);
-            expect(fields).to.include("project_officer_id");
-            expect(fields).to.include("amount");
-        });
-    });
-
-    it("declining a modification leaves the mod in procurement unchanged", () => {
-        getNewestTracker();
-        createPlannedBudgetLine();
-        cy.get("@budgetLineId").then((budgetLineId) => submitContractModification([budgetLineId]));
-
-        reviewOpenContractModifications("DECLINE");
-
-        cy.get("@newestTracker").then((before) => {
-            testLogin("system-owner");
             apiRequest({ url: `/procurement-trackers/?agreement_id=${AGREEMENT_ID}&limit=50` }).then((response) => {
                 const tracker = response.body.data[0];
-                expect(tracker.id).to.eq(before.id);
+                expect(tracker.id, "same tracker").to.eq(before.id);
+                expect(tracker.mod_type, "mod type unchanged").to.eq(before.mod_type);
                 expect(tracker.budget_line_item_ids).to.deep.eq(before.budget_line_item_ids);
             });
         });
-        visitTracker();
-        expectSteps(ALL_STEPS);
+
+        // Changing back to the card's From removes the card, so a rerun starts clean.
+        apiRequest({ url: `/agreements/${AGREEMENT_ID}/contract-modification-edits/` }).then((response) => {
+            const pending = response.body.data.find((edit) => edit.field === "project_officer_id");
+            apiRequest({
+                method: "PATCH",
+                url: `/agreements/${AGREEMENT_ID}`,
+                body: { project_officer_id: pending.old_value }
+            })
+                .its("status")
+                .should("eq", 200);
+        });
     });
 });
