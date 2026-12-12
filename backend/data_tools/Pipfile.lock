@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "2c66a9d0ec913e3df37b2ad92f89be6d58cd63346814d18c9114b66fc51c25e5"
+            "sha256": "e974a7ebf4bce90a1242b8e95f13cb7f6204661795780e17b2fb3996ce7df3b3"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -2084,12 +2084,12 @@
         },
         "sqlalchemy-continuum": {
             "hashes": [
-                "sha256:1d03bf2f0d82bd96f2811ee0282acc66620e69b26ce2988ce4b08d68164b6d37",
-                "sha256:8ab272654bc17874f8e69d8170ef98294a4140e339eec67be27b069eb3afae49"
+                "sha256:0db1f78ba4c8ebdcbdfed491fee0c3953e3c4061ff8f9828915d503a0d22f039",
+                "sha256:f725be86ea008965232377275ed1790b09e9aad7ae272f58620d2cba2db2b85b"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.11'",
-            "version": "==1.9.0"
+            "version": "==2.0.0"
         },
         "stack-data": {
             "hashes": [
