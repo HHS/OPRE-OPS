@@ -17,9 +17,9 @@ python-dateutil==2.9.0.post0 \
     # via
     #   icalendar
     #   recurring-ical-events
-recurring-ical-events==3.8.2 \
-    --hash=sha256:9ad605e27b4fbeb70ee1c66205ade32550be15a57cedc579606522f1c67aef6d \
-    --hash=sha256:e731af31d0b7dec5cd47a1defacd8549e2f36fab1c1995e8b9f042822a0acf8e
+recurring-ical-events==3.10.0 \
+    --hash=sha256:29117524e521d6ab1e6ad38596758b0b14d2c0759e19fe00e2a95f09c7dcc311 \
+    --hash=sha256:fa84d5d74216e7bd787352436403596f303057405e9945cf0f29f3bec3f58adf
     # via -r requirements.in
 six==1.17.0 \
     --hash=sha256:4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 \
