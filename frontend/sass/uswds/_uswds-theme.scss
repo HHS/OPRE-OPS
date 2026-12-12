@@ -12,5 +12,9 @@ in the form $setting: value,
   $theme-font-weight-thin: 200,
   $theme-font-weight-medium: 500,
   $theme-font-weight-semibold: 600,
-  $theme-tooltip-background-color: "base"
+  $theme-tooltip-background-color: "base",
+  $theme-tooltip-font-size: "sm",
+  // The USWDS default (base-lightest, #f0f0f0) is ~4.0:1 on the "base" background above and
+  // fails WCAG 1.4.3; white is ~4.6:1.
+  $theme-tooltip-font-color: "white"
 );

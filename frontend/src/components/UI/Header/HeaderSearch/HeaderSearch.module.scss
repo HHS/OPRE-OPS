@@ -219,14 +219,14 @@
     z-index: 100;
     width: max-content;
     max-width: 19rem;
-    // Same box and type as the USWDS tooltip (.usa-tooltip__body): .5rem padding, .25rem radius,
-    // .94rem font, inherited font family and line height, #71767a background.
+    // Same box and type as the USWDS tooltip (.usa-tooltip__body, themed in sass/uswds): .5rem
+    // padding, .25rem radius, 1rem font, 1.2 line height, white text on a #71767a background.
     padding: 0.5rem;
     border-radius: 0.25rem;
     background: #71767a;
-    // White, not USWDS's #f0f0f0: #f0f0f0 on #71767a is ~3.9:1 and fails the 4.5:1 axe check in CI.
     color: #fff;
-    font-size: 0.94rem;
+    font-size: 1rem;
+    line-height: 1.2;
     border: 1px solid transparent; // forced-colors mode recolours it, so the tip keeps an edge
 
     // Bridges the gap to the icon so the pointer can travel onto the tip without it closing
