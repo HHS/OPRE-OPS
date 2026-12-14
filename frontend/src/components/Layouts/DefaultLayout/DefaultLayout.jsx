@@ -1,5 +1,6 @@
 import useAlert from "../../../hooks/use-alert.hooks";
 import Alert from "../../UI/Alert";
+import ToastAnnouncer from "../../UI/Alert/ToastAnnouncer";
 import SlimAlert from "../../UI/Alert/SlimAlert";
 import Footer from "../../UI/Footer";
 import Header from "../../UI/Header";
@@ -44,6 +45,7 @@ const DefaultLayout = ({ children, breadCrumbName, breadCrumbParent }) => {
                         parentCrumb={breadCrumbParent}
                     />
                 ) : null}
+                <ToastAnnouncer />
                 {isAlertActive && <Alert />}
                 {children}
             </main>

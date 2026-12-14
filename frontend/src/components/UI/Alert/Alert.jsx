@@ -96,6 +96,8 @@ const Alert = ({ children }) => {
         }[type] || "";
 
     const handleRole = () => {
+        // ToastAnnouncer reads toasts out, so the toast itself has no live role.
+        if (isToastMessage) return undefined;
         if (type === "emergency" || type === "error") {
             return "alert";
         }

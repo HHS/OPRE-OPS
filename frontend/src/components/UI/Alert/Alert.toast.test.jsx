@@ -79,6 +79,14 @@ describe("Alert as a toast", () => {
         expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
     });
 
+    it("is not a live region itself, so a screen reader does not read it twice", () => {
+        const store = setupPage();
+        showToast(store);
+
+        expect(screen.getByTestId("alert")).not.toHaveAttribute("role", "status");
+        expect(screen.getByTestId("alert")).not.toHaveAttribute("role", "alert");
+    });
+
     it("can be reached with Tab and closed with Enter", async () => {
         const user = userEvent.setup();
         const store = setupPage();
