@@ -4,12 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { Provider, useSelector } from "react-redux";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import Alert from "./Alert";
+import ToastClearer from "./ToastClearer";
 import alertReducer, { setAlert } from "./alertSlice";
 
 const Page = () => {
     const isActive = useSelector((state) => state.alert.isActive);
     return (
         <>
+            <ToastClearer />
             <main
                 id="main-content"
                 tabIndex={-1}
@@ -162,6 +164,16 @@ describe("Alert as a toast", () => {
         expect(screen.getByRole("button", { name: "Add budget line" })).toHaveFocus();
     });
 
+    it("is cleared when the user leaves the page", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+
+        await user.click(screen.getByRole("link", { name: "Other page" }));
+
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+        expect(store.getState().alert.isActive).toBe(false);
+    });
 });
 
 describe("Alert as a banner (not a toast)", () => {
