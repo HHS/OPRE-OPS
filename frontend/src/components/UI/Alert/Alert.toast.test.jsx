@@ -1,0 +1,182 @@
+import { configureStore } from "@reduxjs/toolkit";
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Provider, useSelector } from "react-redux";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
+import Alert from "./Alert";
+import alertReducer, { setAlert } from "./alertSlice";
+
+const Page = () => {
+    const isActive = useSelector((state) => state.alert.isActive);
+    return (
+        <>
+            <main
+                id="main-content"
+                tabIndex={-1}
+            >
+                {isActive && <Alert />}
+                <button type="button">Add budget line</button>
+                <button type="button">Save</button>
+                <Link to="/other">Other page</Link>
+            </main>
+        </>
+    );
+};
+
+const setupPage = () => {
+    const store = configureStore({ reducer: { alert: alertReducer } });
+    render(
+        <Provider store={store}>
+            <MemoryRouter initialEntries={["/start"]}>
+                <Routes>
+                    <Route
+                        path="*"
+                        element={<Page />}
+                    />
+                </Routes>
+            </MemoryRouter>
+        </Provider>
+    );
+    return store;
+};
+
+const showToast = (store, overrides = {}) =>
+    act(() => {
+        store.dispatch(
+            setAlert({
+                type: "success",
+                message: "Budget line 1 was updated.",
+                isCloseable: false,
+                isToastMessage: true,
+                ...overrides
+            })
+        );
+    });
+
+describe("Alert as a toast", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("has a real close button with an accessible name, even when the caller says isCloseable: false", () => {
+        const store = setupPage();
+        showToast(store);
+
+        const button = screen.getByRole("button", { name: "Close notification" });
+        expect(button.tagName).toBe("BUTTON");
+        expect(button).toHaveAttribute("data-cy", "close-alert");
+    });
+
+    it("stays on screen until it is closed", () => {
+        vi.useFakeTimers();
+        const store = setupPage();
+        showToast(store);
+
+        act(() => {
+            vi.advanceTimersByTime(60_000);
+        });
+
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+    });
+
+    it("can be reached with Tab and closed with Enter", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+
+        await user.tab();
+        expect(screen.getByRole("button", { name: "Close notification" })).toHaveFocus();
+
+        await user.keyboard("{Enter}");
+
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+    });
+
+    it("closes with Escape", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+
+        await user.keyboard("{Escape}");
+
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+    });
+
+    it("leaves a toast alone when Escape was already handled, for example by a menu", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+        const handler = (event) => event.preventDefault();
+        // Capture phase, so it runs before the toast's listener, like a menu's handler would
+        document.addEventListener("keydown", handler, true);
+
+        await user.keyboard("{Escape}");
+        document.removeEventListener("keydown", handler, true);
+
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+    });
+
+    it("leaves a toast alone when Escape is pressed with a dialog open", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+        const dialog = document.createElement("div");
+        dialog.setAttribute("role", "dialog");
+        document.body.appendChild(dialog);
+
+        await user.keyboard("{Escape}");
+        dialog.remove();
+
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+    });
+
+    it("returns focus to the control the user came from after a keyboard close", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        const saveButton = screen.getByRole("button", { name: "Save" });
+        saveButton.focus();
+        showToast(store);
+
+        screen.getByRole("button", { name: "Close notification" }).focus();
+        await user.keyboard("{Enter}");
+
+        expect(saveButton).toHaveFocus();
+    });
+
+    it("sends focus to the next control when the one the user came from is gone", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+
+        screen.getByRole("button", { name: "Close notification" }).focus();
+        await user.keyboard("{Enter}");
+
+        expect(screen.getByRole("button", { name: "Add budget line" })).toHaveFocus();
+    });
+
+});
+
+describe("Alert as a banner (not a toast)", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("still dismisses itself after six seconds", () => {
+        vi.useFakeTimers();
+        const store = setupPage();
+        showToast(store, { isToastMessage: false, isCloseable: true });
+
+        act(() => {
+            vi.advanceTimersByTime(6000);
+        });
+
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+    });
+
+    it("keeps its live role", () => {
+        const store = setupPage();
+        showToast(store, { isToastMessage: false });
+
+        expect(screen.getByRole("status")).toHaveTextContent("Budget line 1 was updated.");
+    });
+});
