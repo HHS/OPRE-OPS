@@ -96,8 +96,8 @@ const Alert = ({ children }) => {
         }[type] || "";
 
     const handleRole = () => {
-        // ToastAnnouncer reads toasts out, so the toast itself has no live role.
-        if (isToastMessage) return undefined;
+        // ToastAnnouncer reads toasts out, so a toast is a named landmark instead of a live region.
+        if (isToastMessage) return "region";
         if (type === "emergency" || type === "error") {
             return "alert";
         }
@@ -125,6 +125,7 @@ const Alert = ({ children }) => {
             <div
                 className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${!isToastMessage ? "pin-x" : ""} z-top`}
                 role={handleRole()}
+                aria-label={isToastMessage ? "Notifications" : undefined}
                 ref={alertRef}
                 data-cy="alert"
                 data-testid="alert"
