@@ -19,6 +19,7 @@ import ServicesComponentMetadata from "../ServicesComponentMetadata";
  * @param {string} [props.lockedMessage] - When set, the item has a change in review: edit and delete are disabled and this is their tooltip (OPS-6440).
  * @param {boolean} [props.hasObligatedBudgetLines] - When true, the item has an Obligated budget line: delete is disabled (OPS-3268).
  * @param {boolean} [props.hasExecutingBudgetLines] - When true, the item has an Executing budget line: delete is disabled (issue #3268).
+ * @param {boolean} [props.hasInReviewBudgetLines] - When true, the item has a budget line in review: delete is disabled.
  * @returns {JSX.Element}
  *
  * @example
@@ -36,7 +37,8 @@ function ServicesComponentListItem({
     isSubComponent,
     lockedMessage = "",
     hasObligatedBudgetLines = false,
-    hasExecutingBudgetLines = false
+    hasExecutingBudgetLines = false,
+    hasInReviewBudgetLines = false
 }) {
     const [isHovered, setIsHovered] = React.useState(false);
     const [hasFocusWithin, setHasFocusWithin] = React.useState(false);
@@ -48,7 +50,12 @@ function ServicesComponentListItem({
     const isLocked = Boolean(lockedMessage);
     const isEditDisabled = Boolean(isLocked || isSubComponent);
     const isDeleteDisabled = Boolean(
-        isLocked || isSubComponent || isFirstServiceComponent || hasObligatedBudgetLines || hasExecutingBudgetLines
+        isLocked ||
+        isSubComponent ||
+        isFirstServiceComponent ||
+        hasObligatedBudgetLines ||
+        hasExecutingBudgetLines ||
+        hasInReviewBudgetLines
     );
 
     const SUB_COMPONENT_DISABLED_MSG = "Sub-Services Components are from legacy contracts and cannot be edited";
@@ -57,6 +64,8 @@ function ServicesComponentListItem({
         "This services component has an Obligated budget line and can't be deleted.";
     const EXECUTING_BUDGET_LINES_DISABLED_MSG =
         "This services component has an Executing budget line and can't be deleted.";
+    const IN_REVIEW_BUDGET_LINES_DISABLED_MSG =
+        "This services component has a budget line in review and can't be deleted.";
 
     // A change in review takes precedence: it's the reason the user can act on.
     const disabledEditMsg = isLocked ? lockedMessage : SUB_COMPONENT_DISABLED_MSG;
@@ -65,6 +74,7 @@ function ServicesComponentListItem({
         { when: isLocked, message: lockedMessage },
         { when: hasObligatedBudgetLines, message: OBLIGATED_BUDGET_LINES_DISABLED_MSG },
         { when: hasExecutingBudgetLines, message: EXECUTING_BUDGET_LINES_DISABLED_MSG },
+        { when: hasInReviewBudgetLines, message: IN_REVIEW_BUDGET_LINES_DISABLED_MSG },
         { when: isSubComponent, message: SUB_COMPONENT_DISABLED_MSG },
         { when: true, message: FIRST_SERVICE_COMPONENT_DISABLED_MSG }
     ];

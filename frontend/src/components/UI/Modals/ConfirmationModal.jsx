@@ -98,7 +98,7 @@ export const ConfirmationModal = ({
                             <h2
                                 className="usa-modal__heading font-family-sans"
                                 id="ops-modal-heading"
-                                style={{ fontSize: "1.2188rem" }}
+                                style={{ fontSize: "1.2188rem", whiteSpace: "pre-line" }}
                             >
                                 {heading}
                             </h2>

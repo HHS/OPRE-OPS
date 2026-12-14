@@ -71,14 +71,24 @@ export const CustomButtonText = {
 
 export const ThreeWayChoice = {
     args: {
-        heading: "Delete Optional Period 3's Draft and Planned budget lines too?",
-        description:
-            "This Services Component has Draft and/or Planned budget lines. Choose whether to delete them along with it, or keep them unassigned.",
-        actionButtonText: "Delete",
-        tertiaryButtonText: "Keep",
+        heading:
+            "This services component contains budget lines.\n\nIf you keep the budget lines, you will need to assign them to a new services component, and update the obligate by dates.\n\nDo you want to keep or delete them?",
+        actionButtonText: "Keep",
+        tertiaryButtonText: "Delete",
         secondaryButtonText: "Cancel",
         setShowModal: fn(),
         handleConfirm: fn(),
         handleTertiary: fn()
+    }
+};
+
+export const SingleChoice = {
+    args: {
+        heading:
+            "This services component contains budget lines with OBE status which will be kept automatically.\n\nDo you want to continue?",
+        actionButtonText: "Continue",
+        secondaryButtonText: "Cancel",
+        setShowModal: fn(),
+        handleConfirm: fn()
     }
 };

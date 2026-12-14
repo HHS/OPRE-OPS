@@ -17,6 +17,11 @@ const POP_CONFIRMATION_MESSAGE =
 const HAS_EXECUTING_BUDGET_LINES_MESSAGE =
     "This services component has Executing or Obligated budget lines. Move them to another services component before deleting it.";
 
+// Mirrors the backend's block (_check_no_in_review_budget_lines): deleting the SC would unassign a
+// budget line that has a pending change request, changing what the Division Director is reviewing.
+const HAS_IN_REVIEW_BUDGET_LINES_MESSAGE =
+    "This services component has a budget line in review. Wait for the review to be decided before deleting it.";
+
 // Mirrors the backend's block (OPS-3268, _check_not_in_review_modification): the backend rejects
 // deleting an SC with ANY linked budget line locked by a submitted, undecided Modified-LOE
 // contract-modification request, regardless of which lines the user chooses to hard-delete. Excluding
@@ -24,6 +29,15 @@ const HAS_EXECUTING_BUDGET_LINES_MESSAGE =
 // the lock holds, so the whole action must be blocked proactively, the same as Executing/Obligated.
 const HAS_LOCKED_BUDGET_LINES_MESSAGE =
     "This services component has a budget line locked by a pending contract modification. Wait for that modification to be decided before deleting it.";
+
+// Delete-modal copy per design (Figma "Delete SC Modal"). Each shows the same message whether or not
+// deleting the SC also changes the agreement's Period of Performance.
+const DRAFT_OR_PLANNED_DELETE_HEADING =
+    "This services component contains budget lines.\n\nIf you keep the budget lines, you will need to assign them to a new services component, and update the obligate by dates.\n\nDo you want to keep or delete them?";
+const OBE_AND_OTHER_DELETE_HEADING =
+    "This services component contains budget lines.\n\nIf you keep the budget lines, you will need to assign them to a new services component, and update the obligate by dates. Budget lines with an OBE status will be kept automatically.\n\nDo you want to keep or delete the other budget lines?";
+const OBE_ONLY_DELETE_HEADING =
+    "This services component contains budget lines with OBE status which will be kept automatically.\n\nDo you want to continue?";
 
 const POP_DELETE_CONFIRMATION_MESSAGE =
     "Deleting this Services Component will alter the agreement’s overall Period of Performance. Some budget lines will need an updated Obligate By Date to fit within the new timeframe. Do you want to continue deleting this services component?";
@@ -305,8 +319,8 @@ const useServicesComponents = (
         };
         // Every budget line on this SC, not just non-draft ones (OPS-3268 UX feedback item): an
         // empty SC deletes with no prompt, and Draft/Planned lines get their own delete-or-keep
-        // choice. Computed up front so both proactive blocks below (Executing/Obligated, and
-        // locked-by-contract-modification) and the Draft/Planned exclusion can share it.
+        // choice. Computed up front so the proactive blocks below (Executing/Obligated, in review,
+        // and locked-by-contract-modification) and the Draft/Planned exclusion can share it.
         const allMatchedBudgetLines = allBudgetLines.filter(isOnSelectedSc);
 
         // Deliberately broader than isOnSelectedSc (the delete-set matcher above): makeDeleteCase
@@ -340,6 +354,22 @@ const useServicesComponents = (
             return;
         }
 
+        // Same number-group matching as above, so an in-review line on a sibling legacy
+        // sub-component blocks the parent's delete too.
+        const hasInReviewBudgetLines =
+            selectedServicesComponent?.id != null &&
+            allBudgetLines.some((budgetLine) => isInSameNumberGroup(budgetLine) && budgetLine.in_review === true);
+        if (hasInReviewBudgetLines) {
+            setAlert({
+                type: "error",
+                heading: "This services component can't be deleted",
+                message: HAS_IN_REVIEW_BUDGET_LINES_MESSAGE,
+                isCloseable: false,
+                isToastMessage: true
+            });
+            return;
+        }
+
         // A line locked by a submitted, undecided Modified-LOE contract-modification request
         // (_meta.inReviewModification; a separate lock from in_review, OPS-3072) blocks the WHOLE
         // SC's deletion server-side (ServicesComponentService._check_not_in_review_modification),
@@ -351,9 +381,9 @@ const useServicesComponents = (
         // proactively here instead, the same as Executing/Obligated above.
         //
         // Deliberately narrower than _meta.isDeletable === false (used below for the per-line
-        // delete-set exclusion): isDeletable is also false for an OBE line or a plain in_review
-        // line, neither of which blocks the SC's own deletion server-side -- they're already
-        // correctly kept/unassigned with no further action needed. Using the broader flag here
+        // delete-set exclusion): isDeletable is also false for an OBE line, which doesn't block the
+        // SC's own deletion server-side -- it's correctly kept/unassigned with no further action
+        // needed. (An in_review line is blocked separately, above.) Using the broader flag here
         // would wrongly block deleting an otherwise-unlocked SC (OPS-3268, caught by Copilot).
         //
         // Also deliberately checked via isInSameNumberGroup, not allMatchedBudgetLines: a locked
@@ -375,15 +405,13 @@ const useServicesComponents = (
         }
 
         // OBE lines are always kept, so they're excluded here and ride through the default "keep"
-        // path below regardless of which button the user picks. A line with a pending, unapproved
-        // change request (in_review) is excluded the same way, the same as the standalone per-line
-        // delete icon already refuses both (BLIRow.jsx:71,88, backed by the backend's
-        // compute_bli_editable). Computed before the PoP check below so a simultaneous PoP conflict
-        // doesn't silently skip the Draft/Planned choice (OPS-3268).
+        // path below regardless of which button the user picks, the same as the standalone per-line
+        // delete icon refuses them (backed by the backend's compute_bli_editable). In-review lines
+        // never get here: they block the whole delete above. Computed before the PoP check below so
+        // a simultaneous PoP conflict doesn't silently skip the Draft/Planned choice (OPS-3268).
         const draftOrPlannedBudgetLines = allMatchedBudgetLines.filter(
             (budgetLine) =>
                 !budgetLine.is_obe &&
-                !budgetLine.in_review &&
                 budgetLine._meta?.isDeletable !== false &&
                 [BLI_STATUS.DRAFT, BLI_STATUS.PLANNED].includes(budgetLine.status)
         );
@@ -411,6 +439,8 @@ const useServicesComponents = (
             return;
         }
 
+        const hasObeBudgetLines = allMatchedBudgetLines.some((budgetLine) => budgetLine.is_obe);
+
         if (draftOrPlannedBudgetLines.length > 0) {
             // Preview the approval-routing outcome up front (OPS-3268, caught in human review):
             // choosing "Delete" doesn't always hard-delete every chosen line immediately -- a
@@ -419,30 +449,33 @@ const useServicesComponents = (
             const hasApprovalRoutedLine = draftOrPlannedBudgetLines.some((budgetLine) =>
                 isDeletionRoutedToApproval(budgetLine, isSuperUser, tracksContractModifications)
             );
+            // Only shown when a Planned line would be approval-routed (never on an Awarded agreement
+            // that tracks contract modifications, nor for a superuser).
             const approvalNote = hasApprovalRoutedLine
-                ? " Planned budget lines need Division Director approval before they're deleted; choosing Delete queues that approval and unassigns them in the meantime."
+                ? "Planned budget lines need Division Director approval before they're deleted; choosing Delete queues that approval and unassigns them in the meantime."
                 : "";
-            // Name only the statuses actually present (OPS-3268, caught in human review): a
-            // Draft-only or Planned-only SC shouldn't say "Draft and Planned".
-            const hasDraftLine = draftOrPlannedBudgetLines.some((budgetLine) => budgetLine.status === BLI_STATUS.DRAFT);
-            const hasPlannedLine = draftOrPlannedBudgetLines.some(
-                (budgetLine) => budgetLine.status === BLI_STATUS.PLANNED
-            );
-            const draftOrPlannedLabel =
-                hasDraftLine && hasPlannedLine ? "Draft and Planned" : hasDraftLine ? "Draft" : "Planned";
+            // Keep is the primary action, so it's handleConfirm and Delete is the tertiary button.
             setShowModal(true);
             setModalProps({
-                heading: hasPopConflict
-                    ? `Delete ${selectedServicesComponent.display_title}?`
-                    : `Delete ${selectedServicesComponent.display_title}'s ${draftOrPlannedLabel} budget lines too?`,
-                description: hasPopConflict
-                    ? `Deleting this Services Component will alter the agreement’s overall Period of Performance, and it has Draft and/or Planned budget lines. Some budget lines will need an updated Obligate By Date. Choose whether to also delete the Draft and/or Planned lines, or keep them unassigned.${approvalNote}`
-                    : `This Services Component has Draft and/or Planned budget lines. Choose whether to delete them along with it, or keep them unassigned.${approvalNote}`,
-                actionButtonText: "Delete",
-                tertiaryButtonText: "Keep",
+                heading: hasObeBudgetLines ? OBE_AND_OTHER_DELETE_HEADING : DRAFT_OR_PLANNED_DELETE_HEADING,
+                description: approvalNote,
+                actionButtonText: "Keep",
+                tertiaryButtonText: "Delete",
                 secondaryButtonText: "Cancel",
-                handleConfirm: () => performDelete(selectedServicesComponent, draftOrPlannedBudgetLines),
-                handleTertiary: () => performDelete(selectedServicesComponent)
+                handleConfirm: () => performDelete(selectedServicesComponent),
+                handleTertiary: () => performDelete(selectedServicesComponent, draftOrPlannedBudgetLines)
+            });
+            return;
+        }
+
+        // Only OBE lines: they're always kept (unassigned), so there's nothing to choose.
+        if (allMatchedBudgetLines.every((budgetLine) => budgetLine.is_obe)) {
+            setShowModal(true);
+            setModalProps({
+                heading: OBE_ONLY_DELETE_HEADING,
+                actionButtonText: "Continue",
+                secondaryButtonText: "Cancel",
+                handleConfirm: () => performDelete(selectedServicesComponent)
             });
             return;
         }

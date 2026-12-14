@@ -385,13 +385,14 @@ describe("useServicesComponents", () => {
                     { id: 2, number: 2, display_title: "SC2", period_start: "2025-07-01", period_end: "2025-12-31" }
                 ]
             });
-            // An OBE line on SC1 so it isn't "empty" (AC1): OBE lines ride the generic confirm
-            // modal, not the new Draft/Planned choice modal (AC2/AC3).
+            // A Planned line reported as not deletable (_meta.isDeletable false -- e.g. a Budget Team
+            // user, who is exempt from the Pre-Award lock on services components, editing during
+            // that lock) keeps SC1 from being "empty" without offering the keep-or-delete choice.
             const { result } = renderUseServicesComponents(
                 vi.fn(),
                 undefined,
                 [bli("2025-08-15")],
-                [{ id: 50, status: "PLANNED", is_obe: true, services_component_id: 1 }]
+                [{ id: 50, status: "PLANNED", _meta: { isDeletable: false }, services_component_id: 1 }]
             );
 
             act(() => {
@@ -456,12 +457,12 @@ describe("useServicesComponents", () => {
                     { id: 1, number: 1, display_title: "SC1", period_start: "2025-01-01", period_end: "2025-06-30" }
                 ]
             });
-            // An OBE line so SC1 isn't "empty" (AC1) and the generic confirm modal still appears.
+            // A non-deletable Planned line so SC1 isn't "empty" and the generic confirm modal appears.
             const { result } = renderUseServicesComponents(
                 vi.fn(),
                 undefined,
                 [],
-                [{ id: 50, status: "PLANNED", is_obe: true, services_component_id: 1 }]
+                [{ id: 50, status: "PLANNED", _meta: { isDeletable: false }, services_component_id: 1 }]
             );
 
             act(() => {
@@ -580,9 +581,11 @@ describe("useServicesComponents", () => {
             });
 
             expect(result.current.showModal).toBe(true);
-            expect(result.current.modalProps.actionButtonText).toBe("Delete");
-            expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
+            expect(result.current.modalProps.actionButtonText).toBe("Keep");
+            expect(result.current.modalProps.tertiaryButtonText).toBe("Delete");
             expect(result.current.modalProps.secondaryButtonText).toBe("Cancel");
+            // Same copy as without a PoP conflict (per design).
+            expect(result.current.modalProps.heading).toContain("This services component contains budget lines.");
             expect(dispatchMock).not.toHaveBeenCalled();
         });
 
@@ -600,7 +603,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: plannedLine });
@@ -626,16 +629,11 @@ describe("useServicesComponents", () => {
             });
 
             expect(result.current.showModal).toBe(true);
-            // Names only the status actually present (OPS-3268, caught in human review): a
-            // Draft-only SC shouldn't say "Draft and Planned", and vice versa.
             expect(result.current.modalProps.heading).toBe(
-                `Delete SC1's ${status === "DRAFT" ? "Draft" : "Planned"} budget lines too?`
+                "This services component contains budget lines.\n\nIf you keep the budget lines, you will need to assign them to a new services component, and update the obligate by dates.\n\nDo you want to keep or delete them?"
             );
-            expect(result.current.modalProps.description).toContain(
-                "This Services Component has Draft and/or Planned budget lines. Choose whether to delete them along with it, or keep them unassigned."
-            );
-            expect(result.current.modalProps.actionButtonText).toBe("Delete");
-            expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
+            expect(result.current.modalProps.actionButtonText).toBe("Keep");
+            expect(result.current.modalProps.tertiaryButtonText).toBe("Delete");
             expect(result.current.modalProps.secondaryButtonText).toBe("Cancel");
         });
 
@@ -684,7 +682,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             const calledTypesInOrder = dispatchMock.mock.calls.map((call) => call[0].type);
@@ -709,7 +707,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleTertiary();
+                result.current.modalProps.handleConfirm();
             });
 
             expect(dispatchMock).not.toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: plannedLine });
@@ -731,7 +729,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(setAlertMock).toHaveBeenCalledWith(
@@ -753,7 +751,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(setAlertMock).toHaveBeenCalledWith(
@@ -776,7 +774,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(setAlertMock).toHaveBeenCalledWith(
@@ -798,7 +796,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(setAlertMock).toHaveBeenCalledWith(
@@ -825,7 +823,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(setAlertMock).toHaveBeenCalledWith(
@@ -837,38 +835,49 @@ describe("useServicesComponents", () => {
             );
         });
 
-        it("excludes an in_review (locked) Planned line from the delete-or-keep set, like OBE (OPS-3268)", () => {
-            // A locked line can never be hard-deleted via the standalone per-line delete icon
-            // either (it's disabled for in_review lines) -- bundling it into this bulk delete
-            // would let a sibling Draft line commit while the locked one 400s, with no rollback.
+        it("blocks the delete entirely, with no modal, when the SC has a budget line in review", () => {
             useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
             const draftLine = { id: 900, status: "DRAFT", services_component_id: 1 };
-            const lockedPlannedLine = { id: 901, status: "PLANNED", in_review: true, services_component_id: 1 };
-            const setHasUnsavedChanges = vi.fn();
-            const { result } = renderUseServicesComponents(
-                setHasUnsavedChanges,
-                undefined,
-                [],
-                [draftLine, lockedPlannedLine]
-            );
+            const inReviewPlannedLine = { id: 901, status: "PLANNED", in_review: true, services_component_id: 1 };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [draftLine, inReviewPlannedLine]);
 
             act(() => {
                 result.current.handleDelete(1);
             });
 
-            expect(result.current.showModal).toBe(true);
-            expect(result.current.modalProps.actionButtonText).toBe("Delete");
-            expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
+            expect(result.current.showModal).toBe(false);
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    type: "error",
+                    heading: "This services component can't be deleted",
+                    message:
+                        "This services component has a budget line in review. Wait for the review to be decided before deleting it."
+                })
+            );
+            expect(dispatchMock).not.toHaveBeenCalled();
+        });
+
+        it("blocks deleting a parent SC when a sibling legacy sub-component has a line in review, since they share a number", () => {
+            const parentAndSubComponent = [
+                { id: 10, number: 2, display_title: "SC2" },
+                { id: 11, number: 2, sub_component: "A", display_title: "SC2-A" }
+            ];
+            useEditAgreementMock.mockReturnValue({ services_components: parentAndSubComponent });
+            const subComponentLine = {
+                id: 901,
+                status: "PLANNED",
+                in_review: true,
+                services_component_id: 11,
+                services_component_number: 2
+            };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [subComponentLine]);
 
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.handleDelete(2);
             });
 
-            expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: draftLine });
-            expect(dispatchMock).not.toHaveBeenCalledWith({
-                type: "DELETE_BUDGET_LINE_ITEM",
-                payload: lockedPlannedLine
-            });
+            expect(result.current.showModal).toBe(false);
+            expect(dispatchMock).not.toHaveBeenCalled();
         });
 
         it("blocks the delete entirely when a Planned line is locked by a submitted Modified-LOE contract modification (OPS-3268)", () => {
@@ -980,10 +989,10 @@ describe("useServicesComponents", () => {
             });
 
             expect(result.current.showModal).toBe(true);
-            expect(result.current.modalProps.tertiaryButtonText).toBe("Keep");
+            expect(result.current.modalProps.tertiaryButtonText).toBe("Delete");
 
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(dispatchMock).toHaveBeenCalledWith({
@@ -992,7 +1001,7 @@ describe("useServicesComponents", () => {
             });
         });
 
-        it("falls through to the generic delete confirmation when the SC's only lines are OBE", () => {
+        it("shows the OBE-only Continue modal when the SC's only lines are OBE", () => {
             useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
             const obeLine = { id: 900, status: "PLANNED", is_obe: true, services_component_id: 1 };
             const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [obeLine]);
@@ -1002,8 +1011,66 @@ describe("useServicesComponents", () => {
             });
 
             expect(result.current.showModal).toBe(true);
-            expect(result.current.modalProps.actionButtonText).toBe("Delete");
+            expect(result.current.modalProps.heading).toBe(
+                "This services component contains budget lines with OBE status which will be kept automatically.\n\nDo you want to continue?"
+            );
+            expect(result.current.modalProps.actionButtonText).toBe("Continue");
             expect(result.current.modalProps.tertiaryButtonText).toBeUndefined();
+
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            // The SC is deleted; the OBE line is kept (unassigned), never deleted.
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "DELETE_SERVICE_COMPONENT",
+                payload: expect.objectContaining({ number: 1 })
+            });
+            expect(dispatchMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "DELETE_BUDGET_LINE_ITEM" }));
+        });
+
+        it("shows the OBE-only Continue modal even when the delete also changes the Period of Performance", () => {
+            useEditAgreementMock.mockReturnValue({
+                services_components: [
+                    { id: 1, number: 1, display_title: "SC1", period_start: "2025-01-01", period_end: "2025-06-30" },
+                    { id: 2, number: 2, display_title: "SC2", period_start: "2025-07-01", period_end: "2025-12-31" }
+                ]
+            });
+            const obeLine = { id: 900, status: "PLANNED", is_obe: true, services_component_id: 1 };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [bli("2025-03-15")], [obeLine]);
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+
+            expect(result.current.modalProps.heading).toBe(
+                "This services component contains budget lines with OBE status which will be kept automatically.\n\nDo you want to continue?"
+            );
+            expect(result.current.modalProps.actionButtonText).toBe("Continue");
+        });
+
+        it("shows the OBE-and-other copy when the SC has both OBE and Draft/Planned lines", () => {
+            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
+            const draftLine = { id: 900, status: "DRAFT", services_component_id: 1 };
+            const obeLine = { id: 901, status: "PLANNED", is_obe: true, services_component_id: 1 };
+            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [draftLine, obeLine]);
+
+            act(() => {
+                result.current.handleDelete(1);
+            });
+
+            expect(result.current.modalProps.heading).toBe(
+                "This services component contains budget lines.\n\nIf you keep the budget lines, you will need to assign them to a new services component, and update the obligate by dates. Budget lines with an OBE status will be kept automatically.\n\nDo you want to keep or delete the other budget lines?"
+            );
+            expect(result.current.modalProps.actionButtonText).toBe("Keep");
+            expect(result.current.modalProps.tertiaryButtonText).toBe("Delete");
+
+            act(() => {
+                result.current.modalProps.handleTertiary();
+            });
+
+            expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: draftLine });
+            expect(dispatchMock).not.toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: obeLine });
         });
 
         it("doesn't bundle a legacy sub-component's Draft line into its parent's delete set, even though they share a number (OPS-3268)", () => {
@@ -1023,7 +1090,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(2);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: parentLine });
@@ -1051,7 +1118,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(2);
             });
             act(() => {
-                result.current.modalProps.handleConfirm();
+                result.current.modalProps.handleTertiary();
             });
 
             expect(dispatchMock).toHaveBeenCalledWith({ type: "DELETE_BUDGET_LINE_ITEM", payload: parentLine });
