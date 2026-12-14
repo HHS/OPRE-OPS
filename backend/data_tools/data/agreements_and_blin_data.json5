@@ -966,7 +966,8 @@
     // Awarded contracts for the contract mod E2E specs (OPS-6513), modeled on CONTRACT #525.
     // An agreement takes one Start Modification at a time, and E2E can't finish a mod's award, so
     // each spec group that approves a mod gets its own contract: 526 Start Modification, 527 COR
-    // change, 528 approve from the For Review list, 529 decline then de-obligate from it.
+    // change, 528 approve from the For Review list, 529 decline then de-obligate from it, 530 an
+    // edit joining the mod in procurement (contractModProcurementTracker.cy.js).
     {
       id: 526,
       name: "CONTRACT #526: Contract Mod E2E Fixture (MOD-E2E-START)",
@@ -1092,6 +1093,39 @@
       cotr_id: 520,
       po_number: "PO-MODE2E-529",
       task_order_number: "TO-MODE2E-529",
+      team_members: [
+        {
+          tablename: "ops_user",
+          id: 521,
+        },
+      ],
+    },
+    {
+      id: 530,
+      name: "CONTRACT #530: Contract Mod E2E Fixture (MOD-E2E-JOIN)",
+      nick_name: "MOD-E2E-JOIN",
+      description: "Awarded contract with one OBLIGATED budget line and no contract mod, used only by contractModProcurementTracker.cy.js (an edit saved while its mod is in procurement joins it).",
+      product_service_code_id: 1,
+      agreement_reason: "NEW_REQ",
+      project_officer_id: 500,
+      alternate_project_officer_id: 522,
+      agreement_type: "CONTRACT",
+      project_id: 1002,
+      awarding_entity_id: 4,
+      created_by: 503,
+      contract_number: "CTMODE2E530",
+      vendor_id: 100,
+      delivered_status: false,
+      contract_type: "FIRM_FIXED_PRICE",
+      contract_category: "RESEARCH",
+      service_requirement_type: "SEVERABLE",
+      support_contacts: [],
+      start_date: "2044-06-13T14:00:00",
+      end_date: "2045-06-13T14:00:00",
+      psc_contract_specialist: "PSC Contract Specialist",
+      cotr_id: 520,
+      po_number: "PO-MODE2E-530",
+      task_order_number: "TO-MODE2E-530",
       team_members: [
         {
           tablename: "ops_user",
@@ -1485,6 +1519,16 @@
       period_end: "2045-06-13T14:00:00",
       agreement_id: 529,
     },
+    {
+      // CONTRACT #530's one Services Component (contract mod E2E fixture, OPS-6513).
+      id: 75,
+      number: 1,
+      optional: false,
+      description: "Research and Analysis",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 530,
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 56,
@@ -1858,6 +1902,17 @@
       date_awarded_obligated: "2044-06-20",
       need_by_date: "2044-06-20",
       action_description: "Initial award for CONTRACT #529: Contract Mod E2E Fixture",
+      comments: "Seeded for the contract mod E2E specs (OPS-6513).",
+      created_by: 503,
+    },
+    {
+      id: 123,
+      agreement_id: 530,
+      award_type: "NEW_AWARD",
+      status: "AWARDED",
+      date_awarded_obligated: "2044-06-20",
+      need_by_date: "2044-06-20",
+      action_description: "Initial award for CONTRACT #530: Contract Mod E2E Fixture",
       comments: "Seeded for the contract mod E2E specs (OPS-6513).",
       created_by: 503,
     },
@@ -19094,6 +19149,26 @@
       proc_shop_fee_percentage: 0,
       services_component_id: 74,
       procurement_action_id: 122,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // CONTRACT #530's one OBLIGATED budget line (contract mod E2E fixture, OPS-6513). Explicit id
+      // for the same reason as 90010 above.
+      id: 90015,
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 1",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 530,
+      amount: 500000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 75,
+      procurement_action_id: 123,
       on_hold: false,
       certified: false,
       closed: false,

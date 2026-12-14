@@ -26,6 +26,7 @@ from models.procurement_tracker import (
     DefaultProcurementTracker,
     ProcurementTracker,
     ProcurementTrackerStatus,
+    ProcurementTrackerStepStatus,
     ProcurementTrackerStepType,
 )
 
@@ -44,6 +45,7 @@ __all__ = [
     "skipped_step_types_for_mod",
     "active_contract_mod",
     "contract_mod_award_unapproved",
+    "contract_mod_is_frozen",
     "other_procurement_cycle_active",
 ]
 
@@ -551,6 +553,22 @@ def active_contract_mod(agreement: "Agreement") -> Optional[tuple[ProcurementAct
         logger.warning(f"Agreement {agreement.id} has {len(active)} active contract mod trackers; using the newest")
     tracker = max(active, key=lambda t: (t.created_on or date.min, t.id or 0))
     return actions[tracker.procurement_action], tracker
+
+
+def contract_mod_is_frozen(tracker: ProcurementTracker) -> bool:
+    """Whether the active contract mod no longer takes new edits: once its Pre-Award approval is
+    requested (and not declined) or its Pre-Award step is completed.
+
+    Pre-Award approval signs off on a fixed scope: the Division Director approves these lines and
+    amounts, then the Budget Team requisitions that total. An edit added after that would be
+    awarded without either covering it, so it waits for the next mod (OPS-6513).
+    """
+    pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+    if pre_award is None:
+        return False
+    if pre_award.status == ProcurementTrackerStepStatus.COMPLETED:
+        return True
+    return bool(pre_award.pre_award_approval_requested) and pre_award.pre_award_approval_status != "DECLINED"
 
 
 def contract_mod_award_unapproved(agreement: "Agreement") -> bool:

@@ -6,9 +6,9 @@ creates the ``AgreementMod``, attaches the edits to it and executes the budget l
 leaves Modified LOE edits pending, and undoes a COR change and removes its card (#3269). Only one
 request per agreement can be in review at a time.
 
-An agreement has one contract mod in procurement at a time (OPS-6513), and each mod is exactly
-the request that started it. While one is in procurement, a new request can't be sent or
-approved; edits made meanwhile stay pending for the next one.
+An agreement has one contract mod in procurement at a time (OPS-6513). While one is in
+procurement, a new request can't be sent or approved; an edit saved meanwhile joins that mod
+until its Pre-Award approval is requested (``ContractModificationEditService.join_active_contract_mod``).
 """
 
 from datetime import date, datetime, timezone
@@ -41,7 +41,7 @@ from models.procurement_workflow import (
     other_procurement_cycle_active,
 )
 from models.utils.fiscal_year import get_current_fiscal_year
-from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
+from ops_api.ops.services.contract_modification_edits import ContractModificationEditService, mod_type_for_edits
 from ops_api.ops.services.notifications import NotificationService
 from ops_api.ops.services.ops_service import AuthorizationError, ResourceNotFoundError, ValidationError
 from ops_api.ops.utils.agreements_helpers import check_user_association, get_division_directors_for_agreement
@@ -309,6 +309,10 @@ class ContractModificationRequestService:
             created_by=user.id,
             source="Contract modification approval",
         )
+        # Edits saved while the request was in review (on budget lines it doesn't cover) go into
+        # the new mod too, as any edit saved from now until its Pre-Award request will (OPS-6513).
+        self.db_session.expire(request.agreement, ["procurement_actions", "procurement_trackers"])
+        self._edit_service.join_active_contract_mod(request.agreement_id)
 
         request.status = ContractModificationRequestStatus.APPROVED
         request.agreement_mod_id = agreement_mod.id
@@ -487,24 +491,5 @@ class ContractModificationRequestService:
 
 
 def mod_type(request: ContractModificationRequest) -> ModType:
-    """As-is for pure budget-line execution (#1008) -- including a de-obligation riding along
-    with budget lines to execute and no other edit -- Admin when only Admin Changes such as a COR
-    change ride along (#3269), Modified LOE when any Modified LOE edit does (#3072), and
-    De-obligation when the mod is de-obligation edits only, with no budget lines (OPS-6489). A
-    de-obligation riding along with a Modified LOE/Admin edit doesn't change the type."""
-    has_budget_lines = bool(request.budget_line_items)
-    other_edits = []
-    has_de_obligation = False
-    for edit in request.edits:
-        if edit.modification_type == ModificationEditType.DE_OBLIGATION:
-            has_de_obligation = True
-        else:
-            other_edits.append(edit)
-    edits = other_edits
-    if not edits:
-        if has_de_obligation and not has_budget_lines:
-            return ModType.DE_OBLIGATION
-        return ModType.AS_IS
-    if all(edit.modification_type == ModificationEditType.ADMIN_CHANGE for edit in edits):
-        return ModType.ADMIN
-    return ModType.MODIFIED_LOE
+    """The type of a mod made from this request; see ``mod_type_for_edits``."""
+    return mod_type_for_edits(request.edits, bool(request.budget_line_items))
