@@ -85,18 +85,35 @@ describe("Alert as a toast", () => {
         const store = setupPage();
         showToast(store);
 
-        expect(screen.getByTestId("alert")).not.toHaveAttribute("role", "status");
-        expect(screen.getByTestId("alert")).not.toHaveAttribute("role", "alert");
+        expect(screen.queryByRole("status")).not.toBeInTheDocument();
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
 
-    it("can be reached with Tab and closed with Enter", async () => {
-        const user = userEvent.setup();
+    it("is a landmark named Notifications, so screen reader users can jump to it", () => {
         const store = setupPage();
         showToast(store);
 
-        await user.tab();
-        expect(screen.getByRole("button", { name: "Close notification" })).toHaveFocus();
+        expect(screen.getByRole("region", { name: "Notifications" })).toHaveTextContent("Budget line 1 was updated.");
+    });
 
+    it("can reach the close button with the keyboard in the normal page order", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        screen.getByRole("button", { name: "Add budget line" }).focus();
+        showToast(store);
+
+        await user.tab({ shift: true });
+
+        expect(screen.getByRole("button", { name: "Close notification" })).toHaveFocus();
+    });
+
+    it("closes with Enter on the close button", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        screen.getByRole("button", { name: "Add budget line" }).focus();
+        showToast(store);
+
+        await user.tab({ shift: true });
         await user.keyboard("{Enter}");
 
         expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
@@ -143,14 +160,14 @@ describe("Alert as a toast", () => {
     it("returns focus to the control the user came from after a keyboard close", async () => {
         const user = userEvent.setup();
         const store = setupPage();
-        const saveButton = screen.getByRole("button", { name: "Save" });
-        saveButton.focus();
+        const addButton = screen.getByRole("button", { name: "Add budget line" });
+        addButton.focus();
         showToast(store);
 
-        screen.getByRole("button", { name: "Close notification" }).focus();
+        await user.tab({ shift: true });
         await user.keyboard("{Enter}");
 
-        expect(saveButton).toHaveFocus();
+        expect(addButton).toHaveFocus();
     });
 
     it("sends focus to the next control when the one the user came from is gone", async () => {
