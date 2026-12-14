@@ -1,4 +1,5 @@
 import { Outlet, ScrollRestoration } from "react-router-dom";
+import ToastClearer from "../../UI/Alert/ToastClearer";
 
 /**
  * Root route element. ScrollRestoration lives here, mounted once, so saved positions survive page
@@ -9,6 +10,7 @@ import { Outlet, ScrollRestoration } from "react-router-dom";
 const RootLayout = () => (
     <>
         <ScrollRestoration />
+        <ToastClearer />
         <Outlet />
     </>
 );
