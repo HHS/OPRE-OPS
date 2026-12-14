@@ -7,8 +7,8 @@ export default {
         docs: {
             description: {
                 component:
-                    "Redux-driven alert banner. Reads state from the alert slice and auto-dismisses " +
-                    "after 6 seconds. Supports closeable and toast variants. Seed state via parameters.store.preloadedState."
+                    "Redux-driven alert. Reads state from the alert slice. Banners auto-dismiss after 6 seconds; " +
+                    "toasts stay until closed or the page changes. Seed state via parameters.store.preloadedState."
             }
         }
     }
@@ -53,12 +53,16 @@ export const Closeable = {
     })
 };
 
-/** Toast message — centered overlay variant. */
+/**
+ * Toast message — centered overlay variant. It always has a close button (even with isCloseable: false), stays until
+ * closed, and closes with Escape. Screen reader announcements come from ToastAnnouncer in DefaultLayout, not shown here.
+ */
 export const ToastMessage = {
     ...alertState({
         type: "success",
         heading: "Copied",
         message: "Link copied to clipboard.",
+        isCloseable: false,
         isToastMessage: true
     })
 };
