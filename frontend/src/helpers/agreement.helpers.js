@@ -3,7 +3,7 @@ import { AGREEMENT_TYPES } from "../components/ServicesComponents/ServicesCompon
 import { NO_DATA } from "../constants";
 import { AgreementFields, AgreementType } from "../pages/agreements/agreements.constants";
 import { BLI_STATUS } from "./budgetLines.helpers";
-import { convertCodeForDisplay, formatDate } from "./utils";
+import { convertCodeForDisplay, escapeHtml, formatDate } from "./utils";
 
 export const PARTNER_AGREEMENT_TYPES = [AGREEMENT_TYPES.AA, AGREEMENT_TYPES.IAA];
 export const AGREEMENT_TYPE_ORDER = [
@@ -419,6 +419,47 @@ export const cleanAgreementForApi = (data) => {
 };
 
 /**
+ * Builds the clean payload for creating a brand-new agreement via the addAgreement mutation,
+ * from the in-progress editor state (AgreementEditorContext). Shared by the Save Draft button
+ * (step 2 of the creation wizard) and the "Save changes before leaving?" prompt shown when the
+ * user has entered a title but the agreement has no id yet (OPS-1081) — both need the exact
+ * same shape, and drifting would silently drop a field like an AA agreement's requesting/
+ * servicing agency on one path but not the other.
+ * @param {import("../types/AgreementTypes").Agreement} agreement - The in-progress agreement.
+ * @returns {Object} - The cleaned payload ready for the addAgreement mutation.
+ */
+export const buildNewAgreementPayload = (agreement) => {
+    const data = {
+        ...agreement,
+        team_members: (agreement.team_members ?? []).map(formatTeamMember),
+        requesting_agency_id: agreement.requesting_agency ? agreement.requesting_agency.id : null,
+        servicing_agency_id: agreement.servicing_agency ? agreement.servicing_agency.id : null
+    };
+    const { cleanData } = cleanAgreementForApi(data);
+    return cleanData;
+};
+
+/**
+ * Creates a brand-new agreement and returns the success alert to show for it. Shared by the
+ * Save Draft button and the two "Save changes before leaving?" Save actions (step 1's
+ * browser-Back guard and step 2's own navigation blocker) for an agreement that has no id yet —
+ * i.e. was never explicitly Save-Drafted before the user tried to leave (OPS-1081).
+ * @param {import("../types/AgreementTypes").Agreement} agreement - The in-progress agreement.
+ * @param {Function} addAgreement - The addAgreement mutation trigger (useAddAgreementMutation()[0]).
+ * @returns {Promise<Object>} - The success alert payload to pass to setAlert. Callers add their
+ *   own `redirectUrl` if they're not separately resuming navigation (e.g. via proceedIfBlocked).
+ */
+export const createNewAgreementDraft = async (agreement, addAgreement) => {
+    const cleanData = buildNewAgreementPayload(agreement);
+    await addAgreement(cleanData).unwrap();
+    return {
+        type: "success",
+        heading: "Agreement Draft Saved",
+        message: `The agreement ${escapeHtml(agreement.name)} has been successfully created.`
+    };
+};
+
+/**
  * A utility function to remove unnecessary fields from budget line items before sending to the API.
  * This will lower payload size and avoid potential App Gateway errors due to invalid characters.
  * @param {*} budgetLineItems
@@ -504,6 +545,21 @@ export const EDIT_DISABLED_TOOLTIPS = {
  */
 export const CONTRACT_MODIFICATION_NOTICE_HEADING =
     "This agreement has already been awarded and any changes will require a contract modification. Changes on Awarded Agreements will be tracked on the Award & Modifications Tab where you can take further action.";
+
+export const CONTINUE_EDITING_BUTTON_TEXT = "Continue Editing";
+export const SAVE_CHANGES_BEFORE_LEAVING_HEADING = "Save changes before leaving?";
+export const UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE =
+    "You have unsaved changes. If you leave without saving, these changes will be lost.";
+export const LEAVE_WITHOUT_SAVING_BUTTON_TEXT = "Leave without saving";
+// Per UX: the agreement-creation wizard (steps 1-3) never offers to save on browser-Back -- only
+// warns, since the user must take an explicit, intentional Save/Save Draft/Create Agreement
+// action elsewhere on the page to persist anything. Distinct wording from
+// SAVE_CHANGES_BEFORE_LEAVING_HEADING/UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE above, which stay
+// unchanged for every other caller (CAN Funding, Project Detail, editing an existing agreement).
+export const CREATE_AGREEMENT_UNSAVED_CHANGES_HEADING = "Save changes before leaving";
+export const CREATE_AGREEMENT_UNSAVED_CHANGES_MESSAGE =
+    "You have unsaved changes for creating a new agreement. If you leave, these changes will be lost.";
+export const GO_BACK_BUTTON_TEXT = "Go back";
 
 /**
  * Whether a COR change on an agreement will be tracked as an "Edit That Requires a Contract
