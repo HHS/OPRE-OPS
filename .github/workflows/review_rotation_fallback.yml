@@ -75,6 +75,10 @@ jobs:
       - name: Checkout config and script (base branch only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # schedule always runs the default branch, but workflow_dispatch lets a user pick any
+          # branch to run from -- without this, picking a feature branch would check out (and
+          # run, with the write token and both secrets) that branch's unmerged picker/config.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
             .github/review_rotation.json
