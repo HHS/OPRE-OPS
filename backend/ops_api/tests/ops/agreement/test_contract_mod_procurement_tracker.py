@@ -6,8 +6,8 @@ budget lines it executes, plus a new tracker. An As-Is mod (budget lines moved f
 Executing, nothing else) needs only steps 1, 5 and 6, so steps 2-4 are SKIPPED. Every other mod
 needs all six.
 
-An agreement has one contract mod in procurement at a time. A request approved while it is active
-joins it (same mod, action and tracker), until the mod's Pre-Award approval is requested.
+An agreement has one contract mod in procurement at a time, and each mod is exactly the request
+that started it: no new request can be sent or approved until that mod's award is approved.
 """
 
 import datetime
@@ -16,6 +16,8 @@ import pytest
 from sqlalchemy import select
 
 from models import (
+    DE_OBLIGATION_AMOUNT_FIELD,
+    PROJECT_OFFICER_EDIT_FIELD,
     AgreementMod,
     BudgetLineItemStatus,
     ContractAgreement,
@@ -35,10 +37,13 @@ from models.procurement_tracker import (
     ProcurementTrackerStatus,
     ProcurementTrackerStepType,
 )
+from models.procurement_workflow import create_procurement_records_for_contract_mod
 from models.utils.fiscal_year import get_current_fiscal_year
 from ops_api.ops.services.agreement_award_history import AgreementAwardHistoryService
+from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
 from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerStepService
 from ops_api.ops.utils.budget_line_items_helpers import PreAwardLock, compute_bli_editable, get_pre_award_lock
+from ops_api.ops.utils.contract_modification_edits_helpers import net_mod_edits
 from ops_api.ops.validation.context import ValidationContext
 from ops_api.ops.validation.rules.procurement_tracker_step import Step4CompletionRequiredForApprovalRequestRule
 from ops_api.tests.utils import make_awarded_tracker
@@ -364,59 +369,12 @@ def _approve_mod(basic_user_auth_client, division_director_auth_client, agreemen
     return response.json
 
 
-def _add_pending_amount_edit(loaded_db, agreement, bli):
-    """A pending Modified LOE edit, as an approved amount change request records it."""
-    edit = ContractModificationEdit(
-        agreement_id=agreement.id,
-        modification_type=ModificationEditType.MODIFIED_LOE,
-        budget_line_item_id=bli.id,
-        field="amount",
-        old_value=float(bli.amount),
-        new_value=float(bli.amount) + 1000.0,
-        requested_by_id=BASIC_USER_ID,
-        requested_on=datetime.datetime.now(),
-    )
-    loaded_db.add(edit)
-    loaded_db.commit()
-    return edit
-
-
 def _request_pre_award(tracker, loaded_db, status=None):
     pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
     pre_award.pre_award_approval_requested = True
     pre_award.pre_award_approval_status = status
     loaded_db.commit()
     return pre_award
-
-
-def test_second_approved_mod_joins_the_active_mod_and_its_locks(
-    modified_loe_enabled,  # noqa: F811
-    basic_user_auth_client,
-    division_director_auth_client,
-    loaded_db,
-    test_can,
-    make_agreement,  # noqa: F811
-):
-    """A request approved while the agreement's contract mod is in procurement joins it: one mod,
-    one action, one tracker."""
-    agreement, seeded_bli = make_agreement(test_can)
-    bli_a = _executable_line(loaded_db, agreement, test_can, seeded_bli)
-    bli_b = _executable_line(loaded_db, agreement, test_can, seeded_bli)
-    first = _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [bli_a.id])
-    second = _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [bli_b.id])
-
-    loaded_db.expire_all()
-    assert first["agreement_mod_id"] == second["agreement_mod_id"]
-    assert len(loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all()) == 1
-    action = _mod_action(loaded_db, agreement.id)  # one_or_none: a second action would raise
-    assert sorted(bli.id for bli in action.budget_line_items) == sorted([bli_a.id, bli_b.id])
-    tracker = _tracker_for(loaded_db, action)
-    assert tracker.status == ProcurementTrackerStatus.ACTIVE
-
-    response = basic_user_auth_client.get("/api/v1/procurement-trackers/", query_string={"agreement_id": agreement.id})
-    mod_trackers = [t for t in response.json["data"] if t["award_type"] == "MODIFICATION"]
-    assert len(mod_trackers) == 1
-    assert sorted(mod_trackers[0]["budget_line_item_ids"]) == sorted([bli_a.id, bli_b.id])
 
 
 def test_contract_mod_pre_award_request_locks_the_whole_agreement(
@@ -459,7 +417,40 @@ def test_contract_mod_pre_award_request_locks_the_whole_agreement(
     assert response.status_code == 400
 
 
-def test_awarding_a_joined_mod_obligates_every_request_s_lines(
+def _start_mod_directly(loaded_db, agreement, budget_line_items):
+    """An approved contract mod in procurement, made without a request: the state a request sent
+    earlier can find by the time the Division Director reviews it."""
+    agreement_mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.AS_IS, mod_date=datetime.date.today())
+    loaded_db.add(agreement_mod)
+    loaded_db.flush()
+    for bli in budget_line_items:
+        bli.status = BudgetLineItemStatus.IN_EXECUTION
+    _, tracker = create_procurement_records_for_contract_mod(loaded_db, agreement, agreement_mod, budget_line_items)
+    loaded_db.commit()
+    return tracker
+
+
+@pytest.mark.parametrize("pre_award_status", ["not requested", None, "APPROVED", "DECLINED"])
+def test_no_new_modification_while_a_mod_is_in_procurement(
+    approved_as_is, pre_award_status, basic_user_auth_client, loaded_db, test_can, app_ctx
+):
+    """From the Division Director's approval until its award is approved, the mod in procurement
+    takes no new request, whatever its Pre-Award step's state; only a declined request reopens
+    Start Modification."""
+    agreement, _, _, tracker = approved_as_is
+    if pre_award_status != "not requested":
+        _request_pre_award(tracker, loaded_db, status=pre_award_status)
+    another = _add_bli(loaded_db, agreement, test_can)
+
+    response = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id])
+
+    assert response.status_code == 400, response.json
+    assert "is in procurement" in str(response.json)
+    agreement_response = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}")
+    assert agreement_response.json["is_active_contract_mod_locked"] is True
+
+
+def test_approving_while_a_mod_is_in_procurement_is_rejected_and_writes_nothing(
     modified_loe_enabled,  # noqa: F811
     basic_user_auth_client,
     division_director_auth_client,
@@ -467,144 +458,22 @@ def test_awarding_a_joined_mod_obligates_every_request_s_lines(
     test_can,
     make_agreement,  # noqa: F811
 ):
+    """A request sent before the agreement's contract mod was in procurement can't be approved after."""
     agreement, seeded_bli = make_agreement(test_can)
-    bli_a = _executable_line(loaded_db, agreement, test_can, seeded_bli)
-    bli_b = _executable_line(loaded_db, agreement, test_can, seeded_bli)
-    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [bli_a.id])
-    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [bli_b.id])
-    loaded_db.expire_all()
-    tracker = _tracker_for(loaded_db, _mod_action(loaded_db, agreement.id))
-    award_step = tracker.get_step(ProcurementTrackerStepType.AWARD)
-    award_step.award_approval_status = "APPROVED"
-    loaded_db.commit()
-
-    ProcurementTrackerStepService(loaded_db)._handle_award_approval(
-        award_step, "APPROVED", datetime.date(2026, 9, 15), loaded_db.get(User, BASIC_USER_ID)
-    )
-    loaded_db.commit()
-
-    loaded_db.expire_all()
-    for bli_id in (bli_a.id, bli_b.id):
-        assert loaded_db.get(ContractBudgetLineItem, bli_id).status == BudgetLineItemStatus.OBLIGATED
-
-
-def test_joining_modified_loe_work_into_an_as_is_mod_at_step_1_unskips_steps_2_to_4(
-    approved_as_is, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
-):
-    agreement, executable, action, tracker = approved_as_is
-    _add_pending_amount_edit(loaded_db, agreement, executable)
-
-    joined = _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id)
-
-    loaded_db.expire_all()
-    assert joined["agreement_mod_id"] == action.agreement_mod_id
-    mod = loaded_db.get(AgreementMod, action.agreement_mod_id)
-    assert mod.mod_type == ModType.MODIFIED_LOE
-    tracker = _tracker_for(loaded_db, action)
-    assert tracker.active_step_number == 1
-    statuses = _statuses(tracker)
-    assert statuses.pop(ProcurementTrackerStepType.ACQUISITION_PLANNING) == ProcurementTrackerStepStatus.ACTIVE
-    assert set(statuses.values()) == {ProcurementTrackerStepStatus.PENDING}
-
-
-def test_joining_new_work_after_step_1_moves_an_as_is_tracker_back_to_step_2(
-    approved_as_is, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
-):
-    agreement, executable, action, tracker = approved_as_is
-    step_1 = tracker.get_step(ProcurementTrackerStepType.ACQUISITION_PLANNING)
-    step_1.status = ProcurementTrackerStepStatus.COMPLETED
-    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
-    step_5.status = ProcurementTrackerStepStatus.ACTIVE
-    step_5.step_start_date = datetime.date.today()
-    step_5.notes = "Kept"
-    tracker.active_step_number = 5
-    loaded_db.commit()
-    _add_pending_amount_edit(loaded_db, agreement, executable)
-
-    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id)
-
-    loaded_db.expire_all()
-    tracker = _tracker_for(loaded_db, action)
-    assert tracker.active_step_number == 2
-    pre_solicitation = tracker.get_step(ProcurementTrackerStepType.PRE_SOLICITATION)
-    assert pre_solicitation.status == ProcurementTrackerStepStatus.ACTIVE
-    assert pre_solicitation.step_start_date == datetime.date.today()
-    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
-    assert step_5.status == ProcurementTrackerStepStatus.PENDING
-    assert step_5.notes == "Kept"
-
-
-def test_joining_more_as_is_work_leaves_the_tracker_as_is(
-    approved_as_is,
-    basic_user_auth_client,
-    division_director_auth_client,
-    loaded_db,
-    test_can,
-    app_ctx,
-):
-    agreement, _, action, _ = approved_as_is
-    another = _add_bli(loaded_db, agreement, test_can)
-
-    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [another.id])
-
-    loaded_db.expire_all()
-    assert loaded_db.get(AgreementMod, action.agreement_mod_id).mod_type == ModType.AS_IS
-    tracker = _tracker_for(loaded_db, action)
-    assert {t for t, s in _statuses(tracker).items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_AS_IS
-    assert loaded_db.get(ContractBudgetLineItem, another.id).procurement_action_id == action.id
-
-
-@pytest.mark.parametrize("status", [None, "APPROVED"])
-def test_no_new_modification_once_pre_award_approval_is_requested(
-    approved_as_is, status, basic_user_auth_client, loaded_db, test_can, app_ctx
-):
-    """Pre-Award approval covers a fixed scope, so the mod in procurement stops taking requests."""
-    agreement, _, _, tracker = approved_as_is
-    _request_pre_award(tracker, loaded_db, status=status)
-    another = _add_bli(loaded_db, agreement, test_can)
-
-    response = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id])
-
-    assert response.status_code == 400, response.json
-    assert "Pre-Award approval" in str(response.json)
-    agreement_response = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}")
-    assert agreement_response.json["is_active_contract_mod_locked"] is True
-
-
-def test_a_declined_pre_award_reopens_the_mod(approved_as_is, basic_user_auth_client, loaded_db, test_can, app_ctx):
-    agreement, _, _, tracker = approved_as_is
-    _request_pre_award(tracker, loaded_db, status="DECLINED")
-    another = _add_bli(loaded_db, agreement, test_can)
-
-    response = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id])
-
-    assert response.status_code == 201, response.json
-    assert (
-        basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}").json["is_active_contract_mod_locked"] is False
-    )
-
-
-def test_approving_after_pre_award_was_requested_is_rejected_and_writes_nothing(
-    approved_as_is,
-    basic_user_auth_client,
-    division_director_auth_client,
-    loaded_db,
-    test_can,
-    app_ctx,
-):
-    """A request sent before the mod's Pre-Award request can't be approved after it."""
-    agreement, _, action, tracker = approved_as_is
-    another = _add_bli(loaded_db, agreement, test_can)
-    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id]).json["id"]
-    _request_pre_award(tracker, loaded_db)
+    line = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    other = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[line.id]).json["id"]
+    _start_mod_directly(loaded_db, agreement, [other])
 
     response = _review_mod(division_director_auth_client, request_id)
 
     assert response.status_code == 400, response.json
+    assert "is in procurement" in str(response.json)
     loaded_db.expire_all()
-    another = loaded_db.get(ContractBudgetLineItem, another.id)
-    assert another.status == BudgetLineItemStatus.PLANNED
-    assert another.procurement_action_id is None
+    line = loaded_db.get(ContractBudgetLineItem, line.id)
+    assert line.status == BudgetLineItemStatus.PLANNED
+    assert line.procurement_action_id is None
+    assert len(loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all()) == 1
 
 
 def _complete_with_award(tracker, loaded_db, award_approval_status=None):
@@ -636,27 +505,28 @@ def test_no_new_modification_while_a_completed_mods_award_is_unapproved(
 
 
 def test_approving_while_a_completed_mods_award_is_pending_is_rejected_and_writes_nothing(
-    approved_as_is,
+    modified_loe_enabled,  # noqa: F811
     basic_user_auth_client,
     division_director_auth_client,
     loaded_db,
     test_can,
-    app_ctx,
+    make_agreement,  # noqa: F811
 ):
-    """A request sent before the mod's tracker completed can't be approved while its award waits."""
-    agreement, _, action, tracker = approved_as_is
-    another = _add_bli(loaded_db, agreement, test_can)
-    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id]).json["id"]
-    _complete_with_award(tracker, loaded_db)
+    """A request sent before a mod's tracker completed can't be approved while its award waits."""
+    agreement, seeded_bli = make_agreement(test_can)
+    line = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    other = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[line.id]).json["id"]
+    _complete_with_award(_start_mod_directly(loaded_db, agreement, [other]), loaded_db)
 
     response = _review_mod(division_director_auth_client, request_id)
 
     assert response.status_code == 400, response.json
     assert "waiting for award approval" in str(response.json)
     loaded_db.expire_all()
-    another = loaded_db.get(ContractBudgetLineItem, another.id)
-    assert another.status == BudgetLineItemStatus.PLANNED
-    assert another.procurement_action_id is None
+    line = loaded_db.get(ContractBudgetLineItem, line.id)
+    assert line.status == BudgetLineItemStatus.PLANNED
+    assert line.procurement_action_id is None
     assert len(loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all()) == 1
 
 
@@ -758,17 +628,233 @@ def test_a_completed_mod_lets_the_next_approval_start_a_new_one(
     assert _tracker_for(loaded_db, new_action).status == ProcurementTrackerStatus.ACTIVE
 
 
-def test_declining_a_request_leaves_the_active_mod_unchanged(
-    approved_as_is, basic_user_auth_client, division_director_auth_client, loaded_db, test_can, app_ctx
-):
-    agreement, _, action, tracker = approved_as_is
-    another = _add_bli(loaded_db, agreement, test_can)
-    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[another.id]).json["id"]
+# ---=== Edits made while a contract mod is in procurement join it (OPS-6513) ===---
 
-    response = _review_mod(division_director_auth_client, request_id, action="DECLINE")
+
+def _mod_of(loaded_db, tracker):
+    loaded_db.expire_all()
+    action = loaded_db.get(ProcurementAction, tracker.procurement_action)
+    return action.agreement_mod
+
+
+def _edits_of(loaded_db, agreement_id):
+    loaded_db.expire_all()
+    return list(
+        loaded_db.scalars(
+            select(ContractModificationEdit)
+            .where(ContractModificationEdit.agreement_id == agreement_id)
+            .order_by(ContractModificationEdit.id)
+        ).all()
+    )
+
+
+def test_an_edit_saved_while_a_mod_is_in_procurement_joins_it(
+    approved_as_is, basic_user_auth_client, loaded_db, test_can, app_ctx
+):
+    """No Start Modification needed: the edit goes straight into the mod in procurement, the
+    As-Is mod becomes Modified LOE, and steps 2-4 come back."""
+    agreement, _, _, tracker = approved_as_is
+    seeded = loaded_db.scalars(
+        select(ContractBudgetLineItem)
+        .where(ContractBudgetLineItem.agreement_id == agreement.id)
+        .order_by(ContractBudgetLineItem.id)
+    ).first()
+
+    response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{seeded.id}", json={"amount": 550000.0})
+
+    assert response.status_code == 200, response.json
+    mod = _mod_of(loaded_db, tracker)
+    (edit,) = [e for e in _edits_of(loaded_db, agreement.id) if e.budget_line_item_id == seeded.id]
+    assert edit.agreement_mod_id == mod.id
+    assert (edit.old_value, edit.new_value) == (600000.0, 550000.0)
+    assert mod.mod_type == ModType.MODIFIED_LOE
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+    assert tracker.status == ProcurementTrackerStatus.ACTIVE
+    assert tracker.active_step_number == 1
+    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+    pending = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}/contract-modification-edits/")
+    assert pending.json["data"] == []
+    agreement_response = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}")
+    assert agreement_response.json["is_active_contract_mod_locked"] is True
+
+
+def test_a_second_edit_to_the_same_field_joins_as_a_new_row_and_the_history_nets_them(
+    approved_as_is, basic_user_auth_client, loaded_db, app_ctx
+):
+    agreement, _, _, tracker = approved_as_is
+    seeded = loaded_db.scalars(
+        select(ContractBudgetLineItem)
+        .where(ContractBudgetLineItem.agreement_id == agreement.id)
+        .order_by(ContractBudgetLineItem.id)
+    ).first()
+    for amount in (550000.0, 500000.0):
+        response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{seeded.id}", json={"amount": amount})
+        assert response.status_code == 200, response.json
+
+    mod = _mod_of(loaded_db, tracker)
+    edits = [e for e in _edits_of(loaded_db, agreement.id) if e.budget_line_item_id == seeded.id]
+    assert [(e.old_value, e.new_value, e.agreement_mod_id) for e in edits] == [
+        (600000.0, 550000.0, mod.id),
+        (550000.0, 500000.0, mod.id),
+    ]
+    ((first, latest),) = net_mod_edits(edits)
+    assert (first.old_value, latest.new_value) == (600000.0, 500000.0)
+
+
+def test_an_edit_on_an_as_is_mod_past_step_1_moves_its_tracker_back_to_step_2(
+    approved_as_is, basic_user_auth_client, loaded_db, app_ctx
+):
+    agreement, _, _, tracker = approved_as_is
+    response = basic_user_auth_client.patch(
+        f"/api/v1/procurement-tracker-steps/{tracker.get_step(ProcurementTrackerStepType.ACQUISITION_PLANNING).id}",
+        json={
+            "status": "COMPLETED",
+            "date_completed": datetime.date.today().isoformat(),
+            "task_completed_by": BASIC_USER_ID,
+        },
+    )
+    assert response.status_code == 200, response.json
+    loaded_db.expire_all()
+    assert loaded_db.get(DefaultProcurementTracker, tracker.id).active_step_number == 5
+    seeded = loaded_db.scalars(
+        select(ContractBudgetLineItem)
+        .where(ContractBudgetLineItem.agreement_id == agreement.id)
+        .order_by(ContractBudgetLineItem.id)
+    ).first()
+
+    response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{seeded.id}", json={"amount": 550000.0})
 
     assert response.status_code == 200, response.json
     loaded_db.expire_all()
-    assert loaded_db.get(ContractBudgetLineItem, another.id).procurement_action_id is None
-    assert loaded_db.get(AgreementMod, action.agreement_mod_id).mod_type == ModType.AS_IS
-    assert _tracker_for(loaded_db, action).active_step_number == 1
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+    assert tracker.active_step_number == 2
+    statuses = _statuses(tracker)
+    assert statuses[ProcurementTrackerStepType.ACQUISITION_PLANNING] == ProcurementTrackerStepStatus.COMPLETED
+    assert statuses[ProcurementTrackerStepType.PRE_SOLICITATION] == ProcurementTrackerStepStatus.ACTIVE
+    assert statuses[ProcurementTrackerStepType.PRE_AWARD] == ProcurementTrackerStepStatus.PENDING
+
+
+def test_a_cor_change_while_a_mod_is_in_procurement_makes_an_as_is_mod_admin(
+    approved_as_is, basic_user_auth_client, loaded_db, app_ctx
+):
+    agreement, _, _, tracker = approved_as_is
+
+    response = basic_user_auth_client.patch(f"/api/v1/agreements/{agreement.id}", json={"project_officer_id": 512})
+
+    assert response.status_code == 200, response.json
+    mod = _mod_of(loaded_db, tracker)
+    (edit,) = [e for e in _edits_of(loaded_db, agreement.id) if e.field == PROJECT_OFFICER_EDIT_FIELD]
+    assert edit.agreement_mod_id == mod.id
+    assert mod.mod_type == ModType.ADMIN
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+
+
+@pytest.mark.parametrize("pre_award_status", ["PENDING", "APPROVED"])
+def test_once_pre_award_is_requested_nothing_more_joins_the_mod(approved_as_is, pre_award_status, loaded_db, app_ctx):
+    """The agreement is locked from the Pre-Award request; anything still recorded after that (a
+    legacy change request approved late, say) waits for the next mod."""
+    agreement, _, _, tracker = approved_as_is
+    _request_pre_award(tracker, loaded_db, status=pre_award_status)
+    late = _pending_edit(loaded_db, agreement)
+
+    ContractModificationEditService(loaded_db).join_active_contract_mod(agreement.id)
+    loaded_db.commit()
+
+    loaded_db.expire_all()
+    assert loaded_db.get(ContractModificationEdit, late.id).agreement_mod_id is None
+    assert _mod_of(loaded_db, tracker).mod_type == ModType.AS_IS
+
+
+def test_a_declined_pre_award_request_lets_edits_join_again(approved_as_is, loaded_db, app_ctx):
+    agreement, _, _, tracker = approved_as_is
+    _request_pre_award(tracker, loaded_db, status="DECLINED")
+    edit = _pending_edit(loaded_db, agreement)
+
+    ContractModificationEditService(loaded_db).join_active_contract_mod(agreement.id)
+    loaded_db.commit()
+
+    mod = _mod_of(loaded_db, tracker)
+    assert loaded_db.get(ContractModificationEdit, edit.id).agreement_mod_id == mod.id
+    assert mod.mod_type == ModType.MODIFIED_LOE
+
+
+def test_a_de_obligation_stays_pending_while_a_mod_is_in_procurement(approved_as_is, loaded_db, app_ctx):
+    """De-obligations are applied only when a Division Director approves a mod carrying them, so
+    one doesn't join a mod already in procurement; it waits for the next Start Modification."""
+    agreement, _, _, tracker = approved_as_is
+    edit = _pending_edit(
+        loaded_db,
+        agreement,
+        modification_type=ModificationEditType.DE_OBLIGATION,
+        field=DE_OBLIGATION_AMOUNT_FIELD,
+        new_value=1000.0,
+    )
+
+    ContractModificationEditService(loaded_db).join_active_contract_mod(agreement.id)
+    loaded_db.commit()
+
+    loaded_db.expire_all()
+    assert loaded_db.get(ContractModificationEdit, edit.id).agreement_mod_id is None
+    assert _mod_of(loaded_db, tracker).mod_type == ModType.AS_IS
+
+
+def test_edits_on_an_agreement_with_no_mod_in_procurement_stay_pending(
+    awarded_with_edit, loaded_db, app_ctx  # noqa: F811
+):
+    agreement, _, _ = awarded_with_edit
+    assert [edit.agreement_mod_id for edit in _edits_of(loaded_db, agreement.id)] == [None]
+
+
+def _pending_edit(
+    loaded_db,
+    agreement,
+    modification_type=ModificationEditType.MODIFIED_LOE,
+    field="amount",
+    new_value=550000.0,
+):
+    bli = loaded_db.scalars(
+        select(ContractBudgetLineItem)
+        .where(ContractBudgetLineItem.agreement_id == agreement.id)
+        .order_by(ContractBudgetLineItem.id)
+    ).first()
+    edit = ContractModificationEdit(
+        agreement_id=agreement.id,
+        modification_type=modification_type,
+        budget_line_item_id=bli.id,
+        field=field,
+        old_value=600000.0,
+        new_value=new_value,
+        requested_by_id=BASIC_USER_ID,
+        requested_on=datetime.datetime.now(),
+    )
+    loaded_db.add(edit)
+    loaded_db.commit()
+    return edit
+
+
+def test_an_edit_saved_while_the_request_was_in_review_joins_the_mod_on_approval(
+    modified_loe_enabled,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,  # noqa: F811
+):
+    agreement, seeded_bli = make_agreement(test_can)
+    line = _executable_line(loaded_db, agreement, test_can, seeded_bli)
+    request_id = _submit(basic_user_auth_client, agreement.id, budget_line_item_ids=[line.id]).json["id"]
+    response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{seeded_bli.id}", json={"amount": 550000.0})
+    assert response.status_code == 200, response.json
+    assert _edits_of(loaded_db, agreement.id)[0].agreement_mod_id is None
+
+    response = _review_mod(division_director_auth_client, request_id)
+
+    assert response.status_code == 200, response.json
+    loaded_db.expire_all()
+    mod = loaded_db.get(AgreementMod, response.json["agreement_mod_id"])
+    (edit,) = _edits_of(loaded_db, agreement.id)
+    assert edit.agreement_mod_id == mod.id
+    assert mod.mod_type == ModType.MODIFIED_LOE
+    tracker = _tracker_for(loaded_db, _mod_action(loaded_db, agreement.id))
+    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}

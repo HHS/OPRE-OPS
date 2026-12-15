@@ -29,6 +29,7 @@ const setDescendantPointerEvents = (root, disable) => {
  * @param {("top" | "right" | "bottom" | "left")} [props.position] - where the tooltip should be placed (if possible), default is "top"
  * @param {string} [props.className] - the className for the span container, optional
  * @param {("card" | "card-lg" | "mobile" | "mobile-lg" | "tablet" | "tablet-lg" | "desktop" | "desktop-lg" | "widescreen")} [props.maxWidth] - sizes the tooltip bubble to a USWDS `width-*` utility width and enables text wrapping, optional
+ * @param {boolean} [props.centerText] - centers a wrapped label, like USWDS's own auto-wrapped tooltips, optional
  * @param {React.ReactNode} props.children
  * @returns {React.ReactElement}
  * @note
@@ -36,7 +37,7 @@ const setDescendantPointerEvents = (root, disable) => {
  * The tooltip will be applied to the first child of the span container.
  */
 
-const Tooltip = ({ label, position = "top", children, className, maxWidth }) => {
+const Tooltip = ({ label, position = "top", children, className, maxWidth, centerText = false }) => {
     const wrapperRef = React.useRef(null);
     // USWDS's tooltip.on() wraps the trigger in a new `.usa-tooltip` span and appends a
     // sibling `.usa-tooltip__body` span, so `wrapperRef.current.firstChild` stops being the
@@ -114,8 +115,9 @@ const Tooltip = ({ label, position = "top", children, className, maxWidth }) => 
             // width-* forces the intended size; USWDS's own wrap behavior does the same thing with
             // width: 100% + min-width: 50vw for the same reason.
             tooltipBody?.classList.add(`width-${maxWidth}`, "text-wrap");
+            tooltipBody?.classList.toggle("text-center", centerText);
         }
-    }, [label, position, maxWidth, teardown]);
+    }, [label, position, maxWidth, centerText, teardown]);
 
     // Only tear down the USWDS listeners on unmount — not on every label/position/maxWidth
     // change, since the main effect above now updates an initialized tooltip in place.
