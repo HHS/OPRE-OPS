@@ -3,6 +3,7 @@ import { formatDateForApi, formatDateForScreen } from "../../helpers/utils";
 import useAlert from "../../hooks/use-alert.hooks";
 import { useEditAgreement, useEditAgreementDispatch } from "../Agreements/AgreementEditor/AgreementEditorContext.hooks";
 import { initialFormData } from "./GrantNumbers.constants";
+import suite from "./GrantNumberForm/suite";
 
 /**
  * @param {number} agreementId - The ID of the agreement.
@@ -25,6 +26,7 @@ const useGrantNumbers = (agreementId, continueBtnText, setHasUnsavedChanges) => 
 
     const handleSubmit = (e) => {
         e.preventDefault();
+        if (suite.get().hasErrors()) return;
         setFormKey(Date.now());
         const displayTitle = `Grant ${formData.number}`;
         let newFormData = {
@@ -104,6 +106,7 @@ const useGrantNumbers = (agreementId, continueBtnText, setHasUnsavedChanges) => 
 
     const handleCancel = (e) => {
         e.preventDefault();
+        suite.reset();
         setFormData(initialFormData);
         setFormKey(Date.now());
     };

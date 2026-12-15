@@ -11,9 +11,18 @@ import DateRangePickerWrapper from "../../USWDS/DateRangePickerWrapper";
  * @param {number} props.formKey - Remount key so switching between add/edit resets picker state.
  * @param {{popStartDate: string, popEndDate: string}} props.formData - The form data.
  * @param {Function} props.setFormData - Function to set form data.
+ * @param {string[]} [props.popStartMessages] - Validation errors for the start date, rendered inline.
+ * @param {string[]} [props.popEndMessages] - Validation errors for the end date, rendered inline.
  * @returns {React.ReactElement} The rendered PeriodOfPerformanceFields component.
  */
-function PeriodOfPerformanceFields({ idPrefix = "", formKey, formData, setFormData }) {
+function PeriodOfPerformanceFields({
+    idPrefix = "",
+    formKey,
+    formData,
+    setFormData,
+    popStartMessages = [],
+    popEndMessages = []
+}) {
     return (
         <DateRangePickerWrapper
             id={`${idPrefix}period-of-performance`}
@@ -27,6 +36,7 @@ function PeriodOfPerformanceFields({ idPrefix = "", formKey, formData, setFormDa
                     label="Period of Performance-Start"
                     hint="mm/dd/yyyy"
                     value={formData.popStartDate}
+                    messages={popStartMessages}
                     onChange={(e) =>
                         setFormData((currentFormData) => ({
                             ...currentFormData,
@@ -42,6 +52,7 @@ function PeriodOfPerformanceFields({ idPrefix = "", formKey, formData, setFormDa
                     label="Period of Performance-End"
                     hint="mm/dd/yyyy"
                     value={formData.popEndDate}
+                    messages={popEndMessages}
                     onChange={(e) =>
                         setFormData((currentFormData) => ({
                             ...currentFormData,
@@ -61,7 +72,9 @@ PeriodOfPerformanceFields.propTypes = {
         popStartDate: PropTypes.string,
         popEndDate: PropTypes.string
     }).isRequired,
-    setFormData: PropTypes.func.isRequired
+    setFormData: PropTypes.func.isRequired,
+    popStartMessages: PropTypes.arrayOf(PropTypes.string),
+    popEndMessages: PropTypes.arrayOf(PropTypes.string)
 };
 
 export default PeriodOfPerformanceFields;
