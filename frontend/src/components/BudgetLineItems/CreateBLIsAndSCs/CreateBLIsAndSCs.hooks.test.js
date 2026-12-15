@@ -367,6 +367,90 @@ describe("useCreateBLIsAndSCs", () => {
             expect(updateBudgetLineItemMock).not.toHaveBeenCalled();
         });
 
+        // OPS-6489: putting a line back at its original amount ($0 de-obligated) isn't a
+        // modification, so Save & Exit skips the "requires a contract modification" notice.
+        describe("whether a staged de-obligation requires a contract modification", () => {
+            const linePendingDeObligation = { ...obligatedLine, requested_de_obligation_amount: 100000 };
+
+            it("does not for $0 on a line with a saved pending de-obligation, and still sends the $0", async () => {
+                submitDeObligationMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+                const { result } = renderSubject({
+                    budgetLines: [linePendingDeObligation],
+                    servicesComponents: [],
+                    selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+                });
+                startDeObligation(result);
+                stageDeObligation(result, 0);
+
+                expect(result.current.hasUnsavedChanges).toBe(true);
+                expect(result.current.requiresContractModification).toBe(false);
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(submitDeObligationMock).toHaveBeenCalledWith({
+                    id: obligatedLine.id,
+                    requestedAmount: 0,
+                    lineDescription: undefined
+                });
+            });
+
+            it("does not when an amount staged this session is changed back to $0", () => {
+                const { result } = renderSubject({
+                    budgetLines: [obligatedLine],
+                    servicesComponents: [],
+                    selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+                });
+                startDeObligation(result);
+                stageDeObligation(result, 100000);
+                expect(result.current.requiresContractModification).toBe(true);
+
+                startDeObligation(result);
+                stageDeObligation(result, 0);
+
+                expect(result.current.requiresContractModification).toBe(false);
+            });
+
+            it("does not when the saved pending amount is re-entered unchanged", () => {
+                const { result } = renderSubject({
+                    budgetLines: [linePendingDeObligation],
+                    servicesComponents: [],
+                    selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+                });
+                startDeObligation(result);
+                stageDeObligation(result, 100000);
+
+                expect(result.current.requiresContractModification).toBe(false);
+            });
+
+            it("does when a saved pending amount is changed to another non-zero amount", () => {
+                const { result } = renderSubject({
+                    budgetLines: [linePendingDeObligation],
+                    servicesComponents: [],
+                    selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+                });
+                startDeObligation(result);
+                stageDeObligation(result, 50000);
+
+                expect(result.current.requiresContractModification).toBe(true);
+            });
+
+            it("still does for $0 alongside another edit that requires one", () => {
+                const plannedLine = { id: 702, status: "PLANNED", amount: 1000, created_on: "2024-01-01" };
+                const { result } = renderSubject({
+                    budgetLines: [linePendingDeObligation, plannedLine],
+                    deletedBudgetLineIds: [plannedLine.id],
+                    servicesComponents: [],
+                    selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+                });
+                startDeObligation(result);
+                stageDeObligation(result, 0);
+
+                expect(result.current.requiresContractModification).toBe(true);
+            });
+        });
+
         // Figma leaves Description editable on an Obligated line (OPS-6488).
         it("sends an edited description with the de-obligation", async () => {
             submitDeObligationMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
