@@ -5,6 +5,7 @@ import { useDispatch, useSelector } from "react-redux";
 import { useTrailNavigate } from "../../../hooks/useBreadcrumbTrail.hooks";
 import { clearState, setIsActive } from "./alertSlice";
 import { getFocusCandidatesAfterClose, restoreFocus } from "./focusAfterClose";
+import styles from "./Alert.module.scss";
 
 /**
  * @component A component that displays an alert and optionally navigates after a delay.
@@ -123,7 +124,7 @@ const Alert = ({ children }) => {
                 />
             )}
             <div
-                className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${!isToastMessage ? "pin-x" : ""} z-top`}
+                className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${isToastMessage ? styles.toast : "pin-x"} z-top`}
                 role={handleRole()}
                 aria-label={isToastMessage ? "Notifications" : undefined}
                 ref={alertRef}
