@@ -233,10 +233,10 @@ class ServicesComponentService:
             raise ResourceNotFoundError("ServicesComponent", obj_id)
         # Lock the SC's budget lines until commit, so a concurrent save can't move one to Executing
         # or open a change request on it between the guards below and the delete (which would
-        # unassign it via ON DELETE SET NULL). SC first, then lines: the edit bundle locks them in
-        # that order. A line-only save doesn't lock the SC, so the delete waits on its line lock and
-        # the guards then see its result. (Only the legacy ensure_services_component_add_change_request
-        # path locks lines, then the SC.)
+        # unassign it via ON DELETE SET NULL). SC first, then lines: the edit bundle takes the locks
+        # on the SCs it updates or deletes before any line lock. A line-only save doesn't lock the
+        # SC, so the delete waits on its line lock and the guards then see its result. The legacy
+        # ensure_services_component_add_change_request path still locks lines, then the SC.
         self.db_session.execute(
             select(BudgetLineItem.id).where(BudgetLineItem.services_component_id == obj_id).with_for_update()
         ).all()
