@@ -69,7 +69,7 @@ const ChangeIcons = ({
                         <Tooltip
                             position="top"
                             label={isItemDeletable ? "Delete" : tooltipLabel || "This budget line can't be deleted"}
-                            className="line-height-body-1"
+                            className="line-height-body-1 tooltip-text-left"
                         >
                             <button
                                 type="button"
@@ -104,7 +104,7 @@ const ChangeIcons = ({
                         <Tooltip
                             position="left"
                             label={tooltipLabel}
-                            className="line-height-body-1"
+                            className="line-height-body-1 tooltip-text-left"
                         >
                             <button
                                 type="button"
@@ -125,7 +125,7 @@ const ChangeIcons = ({
                         <Tooltip
                             position="left"
                             label={isItemDeletable ? "Delete" : tooltipLabel || "This budget line can't be deleted"}
-                            className="line-height-body-1"
+                            className="line-height-body-1 tooltip-text-left"
                         >
                             <button
                                 type="button"

@@ -782,6 +782,15 @@ def test_declining_a_de_obligation_request_puts_the_edit_back_to_pending(
         assert request.status == ContractModificationRequestStatus.DECLINED
         assert _get_edit(loaded_db, bli.id) is not None  # still pending, available for a new mod
 
+        # A decline neither applies the de-obligation nor reverts it: the requested amount stays
+        # on the line (so its displayed amount stays reduced), and the obligated amount is
+        # untouched. Editing the de-obligation back to $0 is how a user reverts it.
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert float(bli.requested_de_obligation_amount) == 100000.00
+        assert float(bli.amount) == 500000.00
+        assert not bli.total_de_obligated_amount
+
         # A decline has nothing de-obligation-specific to say, so it gets the exact same wording
         # as every other mod type's decline (OPS-6489 regression: the de-obligation-specific
         # branch used to say "de-obligation request" instead, and also appended the reviewer
@@ -795,6 +804,35 @@ def test_declining_a_de_obligation_request_puts_the_edit_back_to_pending(
             )
         ).one()
         assert notification.message == "Your Contract Modification has been declined by your Division Director."
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_editing_a_declined_de_obligation_to_zero_reverts_it(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """After a decline the de-obligation stays pending; a $0 edit is the way to revert it."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="DECLINEZERO")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "DECLINE").status_code == 200
+
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 0)
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.requested_de_obligation_amount is None
+        assert float(bli.amount) == 500000.00
+        assert _get_edit(loaded_db, bli.id) is None
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
