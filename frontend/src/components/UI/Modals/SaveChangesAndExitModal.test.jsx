@@ -60,6 +60,21 @@ describe("SaveChangesAndExitModal", () => {
         expect(screen.getByText("Change 2")).toBeInTheDocument();
     });
 
+    it("omits aria-describedby when the description is a list of log items", () => {
+        const description = [{ id: 1, title: "Change 1", created_on: "2024-01-01", message: "Message 1" }];
+        render(
+            <SaveChangesAndExitModal
+                heading="Save Changes?"
+                description={description}
+                actionButtonText="Save"
+                setShowModal={mockSetShowModal}
+            />
+        );
+
+        expect(screen.getByText("Change 1")).toBeInTheDocument();
+        expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-describedby");
+    });
+
     it("should render action button with correct text", () => {
         render(
             <SaveChangesAndExitModal
