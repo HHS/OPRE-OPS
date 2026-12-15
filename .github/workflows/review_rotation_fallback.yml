@@ -54,6 +54,17 @@ jobs:
         pr: ${{ fromJson(needs.list-prs.outputs.prs) }}
     # Same group review_rotation.yml's rotate-on-label/rotate-on-reroll use for this PR -- see
     # the comment above.
+    #
+    # Known residual risk: GitHub Actions allows at most one PENDING (not yet started) run per
+    # concurrency group. If a /reroll becomes pending behind an already-in-progress run on this
+    # PR, and this catch-up then also tries to join the group before that run finishes, the
+    # pending reroll is canceled outright and never runs -- there's no "queue depth > 1" setting
+    # in GitHub Actions concurrency (only `group` and `cancel-in-progress`) to prevent this.
+    # Accepted rather than worked around: the window needs an in-progress run AND a pending
+    # reroll AND this schedule's tick landing in that same narrow window, for one specific PR --
+    # and the only effect is the /reroll not running, recoverable by sending it again. That's a
+    # different, much narrower failure than the stale-overwrite race this restructuring fixes:
+    # no PR state or pick is left wrong, a command is just dropped and self-correcting.
     concurrency:
       group: review-rotation-${{ matrix.pr }}
       cancel-in-progress: false
