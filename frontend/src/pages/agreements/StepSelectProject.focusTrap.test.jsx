@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { Provider } from "react-redux";
 import configureStore from "redux-mock-store";
 import StepSelectProject from "./StepSelectProject";
-import { useGetAllProjectsQuery, useDeleteAgreementMutation } from "../../api/opsAPI";
+import { useGetAllProjectsQuery, useDeleteAgreementMutation, useAddAgreementMutation } from "../../api/opsAPI";
 
 // Exercises the REAL ConfirmationModal (unlike StepSelectProject.test.jsx, which stubs it)
 // specifically to catch a focus-trap regression: ConfirmationModal's focus-trap effect
@@ -31,7 +31,8 @@ vi.mock("react-router-dom", async () => {
 
 vi.mock("../../api/opsAPI", () => ({
     useGetAllProjectsQuery: vi.fn(),
-    useDeleteAgreementMutation: vi.fn()
+    useDeleteAgreementMutation: vi.fn(),
+    useAddAgreementMutation: vi.fn()
 }));
 
 vi.mock("../../components/Projects/ProjectSelectWithSummaryCard", () => ({
@@ -85,6 +86,7 @@ describe("StepSelectProject — Cancel confirmation focus trap (real Confirmatio
     beforeEach(() => {
         vi.clearAllMocks();
         useDeleteAgreementMutation.mockReturnValue([vi.fn()]);
+        useAddAgreementMutation.mockReturnValue([vi.fn()]);
         useGetAllProjectsQuery.mockReturnValue({ data: [], error: undefined, isLoading: false });
         mockSelectedProject = { id: 1, title: "Child Care Research" };
         blockerState = "unblocked";

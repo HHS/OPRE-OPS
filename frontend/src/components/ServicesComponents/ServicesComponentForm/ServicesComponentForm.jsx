@@ -83,10 +83,12 @@ function ServicesComponentForm({
     React.useEffect(() => {
         if (!scFormSuite) return;
         scFormSuite.run({
-            servicesComponentSelect: formData.number
+            servicesComponentSelect: formData.number,
+            popStartDate: formData.popStartDate,
+            popEndDate: formData.popEndDate
         });
         forceUpdate();
-    }, [formData.number, scFormSuite]);
+    }, [formData.number, formData.popStartDate, formData.popEndDate, scFormSuite]);
 
     const suiteErrors = scFormSuite?.get();
     // On an Awarded agreement the contract refers to a saved SC by its number, so it (and the
@@ -213,6 +215,8 @@ function ServicesComponentForm({
                         formKey={formKey}
                         formData={formData}
                         setFormData={setFormData}
+                        popStartMessages={suiteErrors?.getErrors("popStartDate") ?? []}
+                        popEndMessages={suiteErrors?.getErrors("popEndDate") ?? []}
                     />
                 </div>
                 <div className="grid-col margin-left-5">

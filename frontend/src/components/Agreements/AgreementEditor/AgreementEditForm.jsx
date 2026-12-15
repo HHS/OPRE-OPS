@@ -28,9 +28,16 @@ import TeamMemberList from "../TeamMemberList";
 import ProjectComboBox from "../../Projects/ProjectComboBox";
 import { isFieldDisabled } from "./AgreementEditForm.helpers";
 import useAgreementEditForm from "./AgreementEditForm.hooks";
-import { cleanAgreementForApi, formatTeamMember } from "../../../helpers/agreement.helpers";
+import { buildNewAgreementPayload } from "../../../helpers/agreement.helpers";
 import { useEditAgreement } from "./AgreementEditorContext.hooks";
 import useHasStateChanged from "../../../hooks/useHasStateChanged.hooks";
+
+// A stable reference for the setHasAgreementChanged default. An inline `() => {}` default
+// parameter is re-created on every render whenever the prop isn't passed (e.g. the creation
+// wizard's own step 2, StepCreateAgreement, never passes it) — that unstable reference
+// re-triggers the effect that calls it on every render (OPS-1081 found this exact pattern
+// causing an infinite render loop elsewhere, via CreateBLIsAndSCs.jsx's setIsEditMode default).
+const NOOP = () => {};
 
 /**
  * Renders the "Create Agreement" step of the Create Agreement flow.
@@ -57,7 +64,7 @@ import useHasStateChanged from "../../../hooks/useHasStateChanged.hooks";
  * @returns {React.ReactElement} - The rendered component.
  */
 const AgreementEditForm = ({
-    setHasAgreementChanged = () => {},
+    setHasAgreementChanged = NOOP,
     goBack,
     goToNext,
     isReviewMode,
@@ -153,6 +160,7 @@ const AgreementEditForm = ({
         res,
         showBlockerModal,
         setShowBlockerModal,
+        isBlocked,
         blockerModalProps,
         saveAgreement,
         verifyUniquenessBeforeSubmit,
@@ -242,14 +250,7 @@ const AgreementEditForm = ({
                 const liveAgreement = editorState?.agreement;
                 if (!liveAgreement) return null;
                 if (!hasAgreementChangedForBundle) return null;
-                const data = {
-                    ...liveAgreement,
-                    team_members: (selectedTeamMembers ?? []).map(formatTeamMember),
-                    requesting_agency_id: requestingAgency ? requestingAgency.id : null,
-                    servicing_agency_id: servicingAgency ? servicingAgency.id : null
-                };
-                const { cleanData } = cleanAgreementForApi(data);
-                return cleanData;
+                return buildNewAgreementPayload(liveAgreement);
             }
         };
     });
@@ -260,24 +261,15 @@ const AgreementEditForm = ({
 
     return (
         <>
-            {showModal && (
+            {showModal && !isBlocked && (
                 <ConfirmationModal
-                    heading={modalProps.heading}
+                    {...modalProps}
                     setShowModal={setShowModal}
-                    actionButtonText={modalProps.actionButtonText}
-                    secondaryButtonText={modalProps.secondaryButtonText}
-                    handleConfirm={modalProps.handleConfirm}
                 />
             )}
             {showBlockerModal && (
                 <SaveChangesAndExitModal
-                    heading={blockerModalProps.heading}
-                    description={blockerModalProps.description}
-                    actionButtonText={blockerModalProps.actionButtonText}
-                    secondaryButtonText={blockerModalProps.secondaryButtonText}
-                    handleConfirm={blockerModalProps.handleConfirm}
-                    handleSecondary={blockerModalProps.handleSecondary}
-                    closeModal={blockerModalProps.closeModal}
+                    {...blockerModalProps}
                     setShowModal={setShowBlockerModal}
                 />
             )}
