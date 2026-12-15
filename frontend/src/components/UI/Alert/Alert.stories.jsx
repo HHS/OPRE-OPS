@@ -54,8 +54,9 @@ export const Closeable = {
 };
 
 /**
- * Toast message — centered overlay variant. It always has a close button (even with isCloseable: false), stays until
- * closed, and closes with Escape. Screen reader announcements come from ToastAnnouncer in DefaultLayout, not shown here.
+ * Toast message — floats at the bottom center of the window. It always has a close button (even with
+ * isCloseable: false), stays until closed, and closes with Escape. Screen reader announcements come from ToastAnnouncer
+ * in DefaultLayout, not shown here.
  */
 export const ToastMessage = {
     ...alertState({

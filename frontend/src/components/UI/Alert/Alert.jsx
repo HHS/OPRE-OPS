@@ -136,9 +136,9 @@ const Alert = ({ children }) => {
                 }}
                 style={{
                     ...(isToastMessage && {
-                        top: "50%",
+                        bottom: "2rem",
                         left: "50%",
-                        transform: "translate(-50%, -50%)",
+                        transform: "translateX(-50%)",
                         padding: "0%"
                     })
                 }}
