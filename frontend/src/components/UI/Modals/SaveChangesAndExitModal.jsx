@@ -87,13 +87,16 @@ export const SaveChangesAndExitModal = ({
         };
     }, [getFocusableElements, handleKeyDown]);
 
+    const hasStringDescription = Boolean(description) && typeof description === "string";
+
     return (
         <div
             className="usa-modal-wrapper is-visible"
             role="dialog"
+            aria-modal="true"
             id="ops-modal"
             aria-labelledby="ops-modal-heading"
-            aria-describedby="ops-modal-description"
+            aria-describedby={hasStringDescription ? "ops-modal-description" : undefined}
         >
             <div className="usa-modal-overlay">
                 <div
@@ -123,7 +126,7 @@ export const SaveChangesAndExitModal = ({
                                     ))}
                                 </ul>
                             )}
-                            {description && typeof description === "string" && (
+                            {hasStringDescription && (
                                 <div className="usa-prose">
                                     <p id="ops-modal-description">{description}</p>
                                 </div>

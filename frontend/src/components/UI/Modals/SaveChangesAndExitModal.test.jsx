@@ -158,6 +158,33 @@ describe("SaveChangesAndExitModal", () => {
         expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
 
+    it("marks the dialog as modal and omits aria-describedby without a description", () => {
+        render(
+            <SaveChangesAndExitModal
+                heading="Save Changes?"
+                actionButtonText="Save"
+                setShowModal={mockSetShowModal}
+            />
+        );
+
+        const dialog = screen.getByRole("dialog");
+        expect(dialog).toHaveAttribute("aria-modal", "true");
+        expect(dialog).not.toHaveAttribute("aria-describedby");
+    });
+
+    it("describes the dialog by a string description", () => {
+        render(
+            <SaveChangesAndExitModal
+                heading="Save Changes?"
+                description="You have unsaved changes"
+                actionButtonText="Save"
+                setShowModal={mockSetShowModal}
+            />
+        );
+
+        expect(screen.getByRole("dialog")).toHaveAccessibleDescription("You have unsaved changes");
+    });
+
     it("does not render a third button when tertiaryButtonText is not provided", () => {
         render(
             <SaveChangesAndExitModal

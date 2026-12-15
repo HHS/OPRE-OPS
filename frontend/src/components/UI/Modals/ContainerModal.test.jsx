@@ -130,4 +130,15 @@ describe("ContainerModal", () => {
 
         expect(screen.getByRole("dialog")).toBeInTheDocument();
     });
+
+    it("marks the dialog as modal", () => {
+        render(
+            <ContainerModal
+                heading="Test Heading"
+                setShowModal={mockSetShowModal}
+            />
+        );
+
+        expect(screen.getByRole("dialog")).toHaveAttribute("aria-modal", "true");
+    });
 });

@@ -20,6 +20,25 @@ describe("ConfirmationModal", () => {
         expect(screen.getByText("Confirm")).toBeInTheDocument();
         expect(screen.getByText("Cancel")).toBeInTheDocument();
     });
+    it("marks the dialog as modal and describes it by the description", () => {
+        render(<ConfirmationModal {...defaultProps} />);
+
+        const dialog = screen.getByRole("dialog");
+        expect(dialog).toHaveAttribute("aria-modal", "true");
+        expect(dialog).toHaveAccessibleDescription("Test Description");
+    });
+
+    it("omits aria-describedby when there is no description", () => {
+        render(
+            <ConfirmationModal
+                {...defaultProps}
+                description=""
+            />
+        );
+
+        expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-describedby");
+    });
+
     it("calls setShowModal(false) when cancel button is clicked", async () => {
         render(<ConfirmationModal {...defaultProps} />);
 
