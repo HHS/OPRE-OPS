@@ -19,6 +19,7 @@ from models import (
     ProjectType,
     ResearchProject,
     ServicesComponent,
+    TechnicalAssistanceProject,
 )
 from models.cans import CANFundingBudget, CANFundingDetails
 from models.projects import ResearchType
@@ -975,6 +976,32 @@ def test_patch_project_origination_date(budget_team_auth_client, loaded_db, proj
     # Verify project was updated in db
     project = loaded_db.get(Project, project_with_no_agreements.id)
     assert project.origination_date.strftime("%Y-%m-%d") == "2024-06-15"
+
+
+@pytest.mark.parametrize(
+    "project_model, project_type",
+    [
+        (AdministrativeAndSupportProject, ProjectType.ADMINISTRATIVE),
+        (TechnicalAssistanceProject, ProjectType.TECHNICAL_ASSISTANCE),
+    ],
+)
+def test_patch_non_research_project_ignores_origination_date(
+    budget_team_auth_client, loaded_db, project_model, project_type
+):
+    """origination_date only exists on research projects, so other types must accept and ignore it."""
+    project = project_model(project_type=project_type, title="Non-research patch", short_title="NRP" + uuid.uuid4().hex)
+    loaded_db.add(project)
+    loaded_db.commit()
+    project_id = project.id
+
+    response = budget_team_auth_client.patch(
+        url_for("api.projects-item", id=project_id),
+        json={"title": "Non-research patched", "origination_date": "2024-01-01"},
+    )
+    assert response.status_code == 200
+
+    loaded_db.expire_all()
+    assert loaded_db.get(Project, project_id).title == "Non-research patched"
 
 
 def test_patch_project_team_leaders(budget_team_auth_client, loaded_db, test_project):

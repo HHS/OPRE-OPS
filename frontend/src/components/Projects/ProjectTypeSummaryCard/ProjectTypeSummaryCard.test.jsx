@@ -172,6 +172,50 @@ describe("ProjectTypeSummaryCard", () => {
         expect(chartValues[1]).toBe(3000000);
     });
 
+    it("shows each type's name, dollar amount and percent as text, so the legend carries the data without the chart", () => {
+        render(
+            <ProjectTypeSummaryCard
+                title="FY 2025 Projects by Type"
+                summary={{
+                    amounts_by_type: {
+                        RESEARCH: { amount: 7000000 },
+                        ADMINISTRATIVE: { amount: 2000000 },
+                        TECHNICAL_ASSISTANCE: { amount: 1000000 }
+                    }
+                }}
+            />
+        );
+        ["Research", "Administrative", "Technical Assistance"].forEach((name) => {
+            expect(screen.getByText(name)).toBeInTheDocument();
+        });
+        ["$7,000,000.00", "$2,000,000.00", "$1,000,000.00"].forEach((amount) => {
+            expect(screen.getByText(amount)).toBeInTheDocument();
+        });
+        ["70%", "20%", "10%"].forEach((percent) => {
+            expect(screen.getByText(percent)).toBeInTheDocument();
+        });
+    });
+
+    it("still shows every type's name, amount and percent in the legend when the total is $0", () => {
+        render(
+            <ProjectTypeSummaryCard
+                title="FY 2025 Projects by Type"
+                summary={{
+                    amounts_by_type: {
+                        RESEARCH: { amount: 0 },
+                        ADMINISTRATIVE: { amount: 0 },
+                        TECHNICAL_ASSISTANCE: { amount: 0 }
+                    }
+                }}
+            />
+        );
+        ["Research", "Administrative", "Technical Assistance"].forEach((name) => {
+            expect(screen.getByText(name)).toBeInTheDocument();
+        });
+        expect(screen.getAllByText("$0")).toHaveLength(3);
+        expect(screen.getAllByText("0%")).toHaveLength(3);
+    });
+
     it("does not render the donut chart when all amounts are 0", () => {
         render(
             <ProjectTypeSummaryCard
