@@ -20,6 +20,15 @@ jobs:
   catch-up:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # Only stops this job from racing an overlapping run of itself (e.g. workflow_dispatch fired
+    # mid-cron); it can't share rotate-on-label's per-PR group since a schedule/workflow_dispatch
+    # event has no PR number to key off at dispatch time. A fallback run can still race a label
+    # event on the PR it's currently re-picking for -- review_rotation.py's pick is deterministic
+    # either way, so the only visible effect is an occasional duplicate PR comment/Slack ping, not
+    # a wrong or conflicting pick. Accepted as a rare, self-correcting edge case.
+    concurrency:
+      group: review-rotation-fallback
+      cancel-in-progress: false
     steps:
       - name: Checkout config and script (base branch only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -47,6 +56,7 @@ jobs:
           SLACK_WEBHOOK_URL: ${{ secrets.REVIEW_ROTATION_SLACK_WEBHOOK_URL }}
           TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}
         run: |
+          set -e
           # Label name must match "label" in .github/review_rotation.json.
           prs=$(gh pr list --repo "$REPO" --label "ready-for-human-review" --state open --json number --jq '.[].number')
           status=0
