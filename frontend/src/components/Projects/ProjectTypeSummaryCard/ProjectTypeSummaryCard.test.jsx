@@ -79,7 +79,7 @@ describe("ProjectTypeSummaryCard", () => {
         expect(screen.getByText("30%")).toBeInTheDocument();
     });
 
-    it("renders a Technical Assistance legend row and chart slice alongside the other types", () => {
+    it("renders a Technical Assistance legend row (name, amount, percent) and chart slice alongside the other types", () => {
         const threeTypeSummary = {
             amounts_by_type: {
                 RESEARCH: { amount: 7000000 },
@@ -94,6 +94,8 @@ describe("ProjectTypeSummaryCard", () => {
             />
         );
         expect(screen.getByText("Technical Assistance")).toBeInTheDocument();
+        expect(screen.getByText("$1,000,000.00")).toBeInTheDocument();
+        expect(screen.getByText("10%")).toBeInTheDocument();
         expect(screen.getByTestId("donut-chart")).toHaveAttribute(
             "data-chart-values",
             JSON.stringify([7000000, 2000000, 1000000])
@@ -170,30 +172,6 @@ describe("ProjectTypeSummaryCard", () => {
         // Real values passed through unchanged — component no longer floors locally
         expect(chartValues[0]).toBe(7000000);
         expect(chartValues[1]).toBe(3000000);
-    });
-
-    it("shows each type's name, dollar amount and percent as text, so the legend carries the data without the chart", () => {
-        render(
-            <ProjectTypeSummaryCard
-                title="FY 2025 Projects by Type"
-                summary={{
-                    amounts_by_type: {
-                        RESEARCH: { amount: 7000000 },
-                        ADMINISTRATIVE: { amount: 2000000 },
-                        TECHNICAL_ASSISTANCE: { amount: 1000000 }
-                    }
-                }}
-            />
-        );
-        ["Research", "Administrative", "Technical Assistance"].forEach((name) => {
-            expect(screen.getByText(name)).toBeInTheDocument();
-        });
-        ["$7,000,000.00", "$2,000,000.00", "$1,000,000.00"].forEach((amount) => {
-            expect(screen.getByText(amount)).toBeInTheDocument();
-        });
-        ["70%", "20%", "10%"].forEach((percent) => {
-            expect(screen.getByText(percent)).toBeInTheDocument();
-        });
     });
 
     it("still shows every type's name, amount and percent in the legend when the total is $0", () => {

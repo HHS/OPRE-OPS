@@ -988,7 +988,6 @@ def test_patch_project_origination_date(budget_team_auth_client, loaded_db, proj
 def test_patch_non_research_project_ignores_origination_date(
     budget_team_auth_client, loaded_db, project_model, project_type
 ):
-    """origination_date only exists on research projects, so other types must accept and ignore it."""
     project = project_model(project_type=project_type, title="Non-research patch", short_title="NRP" + uuid.uuid4().hex)
     loaded_db.add(project)
     loaded_db.commit()
