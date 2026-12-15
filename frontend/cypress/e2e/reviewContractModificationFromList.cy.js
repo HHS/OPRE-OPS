@@ -97,7 +97,9 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
             method: "POST",
             url: `/agreements/${AGREEMENT_ID}/contract-modifications/`,
             body: { budget_line_item_ids: [budgetLineId], requestor_notes: "E2E mod approval from list" }
-        }).its("status").should("eq", 201);
+        })
+            .its("status")
+            .should("eq", 201);
 
         testLogin("division-director");
         cy.visit("/agreements?filter=change-requests").wait(1000);
@@ -113,7 +115,7 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
         cy.contains("h1", "Modification Approval").should("be.visible");
         cy.get('[data-cy="approve-mod-approval-btn"]').click();
         cy.get(".usa-modal__content").should("exist");
-        cy.get(".usa-modal__content").contains("This will start the procurement process for budget lines selected to change status from Planned to Executing.");
+        cy.get(".usa-modal__content").contains("This will start the procurement process for the modification.");
         cy.get("[data-cy='confirm-action']").click();
 
         cy.get(".usa-alert__body").contains(/agreement approved for contract modification/i);
@@ -131,7 +133,9 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
             method: "POST",
             url: `/agreements/${AGREEMENT_ID}/contract-modifications/`,
             body: { budget_line_item_ids: [budgetLineId], requestor_notes: "E2E mod decline from list" }
-        }).its("status").should("eq", 201);
+        })
+            .its("status")
+            .should("eq", 201);
 
         testLogin("division-director");
         cy.visit("/agreements?filter=change-requests").wait(1000);
@@ -201,7 +205,9 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
             method: "POST",
             url: `/agreements/${AGREEMENT_ID}/contract-modifications/`,
             body: { requestor_notes: "E2E de-obligation approval from list" }
-        }).its("status").should("eq", 201);
+        })
+            .its("status")
+            .should("eq", 201);
 
         testLogin("division-director");
         cy.visit("/agreements?filter=change-requests").wait(1000);
