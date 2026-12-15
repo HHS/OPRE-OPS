@@ -123,6 +123,7 @@ const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, i
                     // Focusable wrapper so keyboard users can reach the reason (a disabled button can't take focus).
                     <DisabledButtonWithTooltip
                         label={disabledReason}
+                        tooltipMaxWidth="mobile-lg"
                         dataCy="start-modification-btn"
                     >
                         Start modification
