@@ -442,23 +442,10 @@ const useServicesComponents = (
         const hasObeBudgetLines = allMatchedBudgetLines.some((budgetLine) => budgetLine.is_obe);
 
         if (draftOrPlannedBudgetLines.length > 0) {
-            // Preview the approval-routing outcome up front (OPS-3268, caught in human review):
-            // choosing "Delete" doesn't always hard-delete every chosen line immediately -- a
-            // Planned line still goes through isDeletionRoutedToApproval's existing DD-approval
-            // gate. Say so before the user commits, not just after, in the success message.
-            const hasApprovalRoutedLine = draftOrPlannedBudgetLines.some((budgetLine) =>
-                isDeletionRoutedToApproval(budgetLine, isSuperUser, tracksContractModifications)
-            );
-            // Only shown when a Planned line would be approval-routed (never on an Awarded agreement
-            // that tracks contract modifications, nor for a superuser).
-            const approvalNote = hasApprovalRoutedLine
-                ? "Planned budget lines need Division Director approval before they're deleted; choosing Delete queues that approval and unassigns them in the meantime."
-                : "";
             // Keep is the primary action, so it's handleConfirm and Delete is the tertiary button.
             setShowModal(true);
             setModalProps({
                 heading: hasObeBudgetLines ? OBE_AND_OTHER_DELETE_HEADING : DRAFT_OR_PLANNED_DELETE_HEADING,
-                description: approvalNote,
                 actionButtonText: "Keep",
                 tertiaryButtonText: "Delete",
                 secondaryButtonText: "Cancel",

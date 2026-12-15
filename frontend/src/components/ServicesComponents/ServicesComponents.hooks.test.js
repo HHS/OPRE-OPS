@@ -637,10 +637,9 @@ describe("useServicesComponents", () => {
             expect(result.current.modalProps.secondaryButtonText).toBe("Cancel");
         });
 
-        // A Planned line defaults to approval-routed (non-superuser, non-tracked agreement), so
-        // its modal description previews that outcome up front; a Draft line is never
-        // approval-routed, so it doesn't (OPS-3268, caught in human review).
-        it("previews the Division Director approval outcome when the SC has a Planned line", () => {
+        // The Figma copy is the whole message: no extra description, even for a Planned line
+        // whose deletion goes to Division Director approval (the success message says so after).
+        it("shows no description beyond the heading, even when a Planned line's deletion is approval-routed", () => {
             useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
             const plannedLine = { id: 900, status: "PLANNED", services_component_id: 1 };
             const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [plannedLine]);
@@ -649,19 +648,7 @@ describe("useServicesComponents", () => {
                 result.current.handleDelete(1);
             });
 
-            expect(result.current.modalProps.description).toContain("Division Director approval");
-        });
-
-        it("doesn't mention Division Director approval when the SC only has a Draft line", () => {
-            useEditAgreementMock.mockReturnValue({ services_components: servicesComponents });
-            const draftLine = { id: 900, status: "DRAFT", services_component_id: 1 };
-            const { result } = renderUseServicesComponents(vi.fn(), undefined, [], [draftLine]);
-
-            act(() => {
-                result.current.handleDelete(1);
-            });
-
-            expect(result.current.modalProps.description).not.toContain("Division Director");
+            expect(result.current.modalProps.description).toBeUndefined();
         });
 
         it("dispatches deleting the Draft/Planned lines and the SC, in that order, when the user picks Delete", () => {
