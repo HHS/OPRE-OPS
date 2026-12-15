@@ -7,6 +7,16 @@ name: Review Rotation Fallback
 # the picker in "label" mode. review_rotation.py is a safe no-op once a reviewer is already
 # picked for a PR (see main()'s `mode == "label" and picked` check), so re-running it on a PR
 # that already got picked -- by a working /reroll, or a lucky labeled run -- does nothing.
+#
+# Two jobs, not one: list-prs only lists PR numbers (no secrets, no picking) and fans out a
+# matrix; catch-up runs once per PR, each in the same `review-rotation-<PR#>` concurrency group
+# review_rotation.yml's rotate-on-label/rotate-on-reroll use. That matters for correctness, not
+# just duplicate notifications: a single job-wide group can't key off a PR number (a
+# schedule/workflow_dispatch event has no PR to key off at dispatch time), so a fallback run
+# could read a PR's pick history before a concurrent /reroll updates it, then overwrite that
+# history with its own stale read -- re-requesting the reviewer /reroll just removed. Per-PR
+# matrix jobs close that, by serializing each PR's fallback run against any real label/reroll
+# run already in that PR's group.
 on:
   schedule:
     - cron: '*/15 11-23 * * 1-5'
@@ -17,17 +27,35 @@ permissions:
   pull-requests: write
 
 jobs:
-  catch-up:
+  list-prs:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    # Only stops this job from racing an overlapping run of itself (e.g. workflow_dispatch fired
-    # mid-cron); it can't share rotate-on-label's per-PR group since a schedule/workflow_dispatch
-    # event has no PR number to key off at dispatch time. A fallback run can still race a label
-    # event on the PR it's currently re-picking for -- review_rotation.py's pick is deterministic
-    # either way, so the only visible effect is an occasional duplicate PR comment/Slack ping, not
-    # a wrong or conflicting pick. Accepted as a rare, self-correcting edge case.
+    timeout-minutes: 2
+    outputs:
+      prs: ${{ steps.list.outputs.prs }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: list
+        run: |
+          set -e
+          # Label name must match "label" in .github/review_rotation.json. --limit well above
+          # gh's own default of 30, so a backlog of labeled PRs can't push an older one out.
+          prs=$(gh pr list --repo "${{ github.repository }}" --label "ready-for-human-review" --state open --limit 500 --json number | jq -c '[.[].number]')
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  catch-up:
+    needs: list-prs
+    if: needs.list-prs.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJson(needs.list-prs.outputs.prs) }}
+    # Same group review_rotation.yml's rotate-on-label/rotate-on-reroll use for this PR -- see
+    # the comment above.
     concurrency:
-      group: review-rotation-fallback
+      group: review-rotation-${{ matrix.pr }}
       cancel-in-progress: false
     steps:
       - name: Checkout config and script (base branch only)
@@ -48,25 +76,13 @@ jobs:
       - name: Install dependencies
         run: pip install --require-hashes -r .github/scripts/review_rotation/requirements.txt
 
-      - name: Re-run picker for every labeled, open PR
+      - name: Pick reviewer
         env:
-          GH_TOKEN: ${{ github.token }}
+          MODE: label
           REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ matrix.pr }}
+          ACTOR: scheduled-fallback
           GITHUB_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.REVIEW_ROTATION_SLACK_WEBHOOK_URL }}
           TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}
-        run: |
-          set -e
-          # Label name must match "label" in .github/review_rotation.json. --limit well above
-          # gh's own default of 30, so a backlog of labeled PRs can't push an older one out.
-          prs=$(gh pr list --repo "$REPO" --label "ready-for-human-review" --state open --limit 500 --json number --jq '.[].number')
-          status=0
-          for pr in $prs; do
-            echo "::group::PR #$pr"
-            if ! MODE=label PR_NUMBER="$pr" ACTOR=scheduled-fallback python .github/scripts/review_rotation/review_rotation.py; then
-              echo "::error::Picker failed for PR #$pr"
-              status=1
-            fi
-            echo "::endgroup::"
-          done
-          exit $status
+        run: python .github/scripts/review_rotation/review_rotation.py
