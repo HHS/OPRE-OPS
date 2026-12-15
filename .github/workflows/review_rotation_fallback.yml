@@ -1,0 +1,61 @@
+name: Review Rotation Fallback
+
+# Catch-up for review_rotation.yml's rotate-on-label job, which has failed with startup_failure
+# on every pull_request_target run since 2026-12-02 (see the comment in review_rotation.yml) --
+# splitting that job by trigger (OPS PR #6651) did not fix it. Until the real cause is found,
+# this scheduled job periodically re-checks every open ready-for-human-review PR and re-invokes
+# the picker in "label" mode. review_rotation.py is a safe no-op once a reviewer is already
+# picked for a PR (see main()'s `mode == "label" and picked` check), so re-running it on a PR
+# that already got picked -- by a working /reroll, or a lucky labeled run -- does nothing.
+on:
+  schedule:
+    - cron: '*/15 11-23 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  catch-up:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout config and script (base branch only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/review_rotation.json
+            .github/slack_user_map.json
+            .github/scripts/review_rotation
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@28f2168f4d98ee0445e3c6321f6e6616c83dd5ec # tag: v4.3.0
+        with:
+          python-version: '3.15'
+
+      - name: Install dependencies
+        run: pip install --require-hashes -r .github/scripts/review_rotation/requirements.txt
+
+      - name: Re-run picker for every labeled, open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SLACK_WEBHOOK_URL: ${{ secrets.REVIEW_ROTATION_SLACK_WEBHOOK_URL }}
+          TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}
+        run: |
+          # Label name must match "label" in .github/review_rotation.json.
+          prs=$(gh pr list --repo "$REPO" --label "ready-for-human-review" --state open --json number --jq '.[].number')
+          status=0
+          for pr in $prs; do
+            echo "::group::PR #$pr"
+            if ! MODE=label PR_NUMBER="$pr" ACTOR=scheduled-fallback python .github/scripts/review_rotation/review_rotation.py; then
+              echo "::error::Picker failed for PR #$pr"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status
