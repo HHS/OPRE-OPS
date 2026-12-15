@@ -57,8 +57,9 @@ jobs:
           TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}
         run: |
           set -e
-          # Label name must match "label" in .github/review_rotation.json.
-          prs=$(gh pr list --repo "$REPO" --label "ready-for-human-review" --state open --json number --jq '.[].number')
+          # Label name must match "label" in .github/review_rotation.json. --limit well above
+          # gh's own default of 30, so a backlog of labeled PRs can't push an older one out.
+          prs=$(gh pr list --repo "$REPO" --label "ready-for-human-review" --state open --limit 500 --json number --jq '.[].number')
           status=0
           for pr in $prs; do
             echo "::group::PR #$pr"
