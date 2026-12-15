@@ -66,9 +66,7 @@ describe("agreement details", () => {
                 cy.get('[data-cy="award-mod-accordion-0"]')
                     .find("button.usa-accordion__button")
                     .first()
-                    .then(($btn) => {
-                        if ($btn.attr("aria-expanded") === "false") cy.wrap($btn).click();
-                    });
+                    .should("have.attr", "aria-expanded", "true");
                 cy.get('[data-cy="award-mod-accordion-0"]').within(() => {
                     cy.contains("Award Date").should("be.visible");
                     cy.contains("Contract Total").should("be.visible");

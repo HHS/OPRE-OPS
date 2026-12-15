@@ -26,6 +26,7 @@ from models import (
     OpsEventType,
     Project,
 )
+from models.procurement_tracker import DefaultProcurementTracker, ProcurementTrackerStatus, ProcurementTrackerStepType
 from ops_api.ops.utils.cans import calculate_can_funding
 from ops_api.tests.utils import (
     BASIC_USER_ID,
@@ -782,6 +783,15 @@ def test_declining_a_de_obligation_request_puts_the_edit_back_to_pending(
         assert request.status == ContractModificationRequestStatus.DECLINED
         assert _get_edit(loaded_db, bli.id) is not None  # still pending, available for a new mod
 
+        # A decline neither applies the de-obligation nor reverts it: the requested amount stays
+        # on the line (so its displayed amount stays reduced), and the obligated amount is
+        # untouched. Editing the de-obligation back to $0 is how a user reverts it.
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert float(bli.requested_de_obligation_amount) == 100000.00
+        assert float(bli.amount) == 500000.00
+        assert not bli.total_de_obligated_amount
+
         # A decline has nothing de-obligation-specific to say, so it gets the exact same wording
         # as every other mod type's decline (OPS-6489 regression: the de-obligation-specific
         # branch used to say "de-obligation request" instead, and also appended the reviewer
@@ -795,6 +805,35 @@ def test_declining_a_de_obligation_request_puts_the_edit_back_to_pending(
             )
         ).one()
         assert notification.message == "Your Contract Modification has been declined by your Division Director."
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_editing_a_declined_de_obligation_to_zero_reverts_it(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """After a decline the de-obligation stays pending; a $0 edit is the way to revert it."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="DECLINEZERO")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "DECLINE").status_code == 200
+
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 0)
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.requested_de_obligation_amount is None
+        assert float(bli.amount) == 500000.00
+        assert _get_edit(loaded_db, bli.id) is None
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
@@ -822,6 +861,17 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
         assert float(bli.amount) == 400000.00
+        # A new mod can't start while this one is in procurement (OPS-6513): finish it first, as
+        # its tracker completing with an approved award would.
+        first_tracker = loaded_db.scalars(
+            select(DefaultProcurementTracker).where(
+                DefaultProcurementTracker.agreement_id == agreement.id,
+                DefaultProcurementTracker.status == ProcurementTrackerStatus.ACTIVE,
+            )
+        ).one()
+        first_tracker.get_step(ProcurementTrackerStepType.AWARD).award_approval_status = "APPROVED"
+        first_tracker.status = ProcurementTrackerStatus.COMPLETED
+        loaded_db.commit()
 
         # Second round: de-obligate again -- old_value on this new edit will be 400,000, not the
         # line's true original of 500,000.
@@ -867,11 +917,10 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         ).one()
         # Generic approval text for every mod type (Figma: no per-line amounts in this alert --
         # those live on the line's details and the agreement history, asserted below instead).
-        # The first round's mod is still in procurement, so this one joins it (OPS-6513).
         assert notification.title == "Contract Modification Approved"
         assert notification.message == (
             "Your Contract Modification has been successfully approved by your Division Director, "
-            "and added to the contract modification already in procurement."
+            "and the procurement process has started."
         )
 
         event = loaded_db.scalars(
