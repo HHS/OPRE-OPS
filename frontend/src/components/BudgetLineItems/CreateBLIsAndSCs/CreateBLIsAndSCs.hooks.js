@@ -1253,10 +1253,9 @@ const useCreateBLIsAndSCs = (
         const bli = budgetLines?.find((b) => b.id === id);
         return bli && bli.status !== BLI_STATUS.DRAFT;
     });
-    // A staged de-obligation only needs a contract modification if it still de-obligates something
-    // and differs from what's saved. $0 puts the line back at its original amount (it still goes to
-    // the de-obligation endpoint, which clears any saved pending amount), so it needs no modification.
-    const hasStagedDeObligations = tempBudgetLines.some((b) => {
+    // $0 puts the line back at its original amount: it's still sent to the de-obligation endpoint,
+    // which clears any saved pending amount, but it needs no contract modification.
+    const hasDeObligationsRequiringModification = tempBudgetLines.some((b) => {
         if (!b.deObligationChanged) return false;
         const stagedAmount = b.requested_de_obligation_amount ?? 0;
         const savedAmount = budgetLines?.find((bl) => bl.id === b.id)?.requested_de_obligation_amount ?? 0;
@@ -1267,7 +1266,7 @@ const useCreateBLIsAndSCs = (
         (hasFinancialSnapshotChanges ||
             hasDeletedNonDraftBLIs ||
             hasServicesComponentAdditionsOrDeletions ||
-            hasStagedDeObligations ||
+            hasDeObligationsRequiringModification ||
             hasServicesComponentPeriodEdits);
 
     useCreateBLIsAndSCsSaveBlocker({
