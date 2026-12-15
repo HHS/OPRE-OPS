@@ -38,9 +38,12 @@ jobs:
       - id: list
         run: |
           set -e
-          # Label name must match "label" in .github/review_rotation.json. --limit well above
-          # gh's own default of 30, so a backlog of labeled PRs can't push an older one out.
-          prs=$(gh pr list --repo "${{ github.repository }}" --label "ready-for-human-review" --state open --limit 500 --json number | jq -c '[.[].number]')
+          # Label name must match "label" in .github/review_rotation.json. 256, not gh's own
+          # default of 30 or some other larger number, because strategy.matrix below fans out
+          # one job per PR and GitHub Actions rejects a workflow run whose matrix exceeds 256
+          # jobs outright -- running none of them, for every PR, that cycle. 256 simultaneously
+          # open, labeled PRs is far beyond anything this repo sees.
+          prs=$(gh pr list --repo "${{ github.repository }}" --label "ready-for-human-review" --state open --limit 256 --json number | jq -c '[.[].number]')
           echo "prs=$prs" >> "$GITHUB_OUTPUT"
 
   catch-up:
