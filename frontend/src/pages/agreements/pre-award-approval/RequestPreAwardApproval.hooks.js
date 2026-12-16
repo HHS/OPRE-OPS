@@ -63,7 +63,10 @@ export default function useRequestPreAwardApproval(agreementId) {
         groupedBudgetLinesByServicesComponent,
         preAwardMemoDocuments,
         step4,
-        step5
+        step5,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     } = usePreAwardApprovalData(agreementId);
 
     // Check if approval is pending (requested but not yet approved or declined)
@@ -365,6 +368,9 @@ export default function useRequestPreAwardApproval(agreementId) {
         hasBLIError,
         pageErrors,
         isAlertActive,
-        setIsAlertActive
+        setIsAlertActive,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     };
 }

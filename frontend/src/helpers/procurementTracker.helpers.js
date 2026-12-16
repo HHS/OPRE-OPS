@@ -154,3 +154,22 @@ export const getNextModificationNumber = (trackers, currentTracker) => {
     const next = (used.length ? Math.max(...used) : 0) + 1;
     return next > MAX_MOD_NUMBER ? "" : `P${String(next).padStart(5, "0")}`;
 };
+
+/**
+ * The Award & Modification History records an approval page's agreement details show for a tracker:
+ * the initial award's (Contract #, Vendor), and for a contract mod's tracker that mod's own entry, whose
+ * date, number and amount stay TBD until its award is approved (OPS-6513).
+ * @param {any[] | undefined | null} awardHistory - The agreement's award history records
+ * @param {ProcurementTracker | undefined | null} tracker
+ * @returns {{ awardRecord: any, modificationRecord: any }} `modificationRecord` is null for the
+ *   initial award's tracker, and an empty object when the mod's entry hasn't loaded.
+ */
+export const getTrackerAwardRecords = (awardHistory, tracker) => {
+    const records = awardHistory ?? [];
+    const awardRecord = records.find((record) => !record.is_modification) ?? {};
+    if (!isContractModTracker(tracker)) {
+        return { awardRecord, modificationRecord: null };
+    }
+    const modificationRecord = records.find((record) => record.agreement_mod_id === tracker?.agreement_mod_id) ?? {};
+    return { awardRecord, modificationRecord };
+};

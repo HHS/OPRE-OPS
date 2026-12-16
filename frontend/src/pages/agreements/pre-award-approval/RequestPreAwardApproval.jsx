@@ -65,8 +65,13 @@ export const RequestPreAwardApproval = () => {
         hasBLIError,
         pageErrors,
         isAlertActive,
-        setIsAlertActive
+        setIsAlertActive,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     } = useRequestPreAwardApproval(agreementId);
+    // A contract mod's Pre-Award request is the page's modification version (OPS-6513).
+    const pageTitle = isContractMod ? "Request Modification Pre-Award Approval" : "Request Pre-Award Approval";
 
     const pendingChangeRequests = useChangeRequestsForAgreement(agreementId);
     const [isChangesAlertVisible, setIsChangesAlertVisible] = React.useState(true);
@@ -122,7 +127,7 @@ export const RequestPreAwardApproval = () => {
 
     return (
         <App
-            breadCrumbName="Request Pre-Award Approval"
+            breadCrumbName={pageTitle}
             breadCrumbParent={agreementCrumb(agreement)}
         >
             {showModal && (
@@ -136,7 +141,7 @@ export const RequestPreAwardApproval = () => {
             )}
 
             <PageHeader
-                title="Request Pre-Award Approval"
+                title={pageTitle}
                 subTitle={getAgreementDisplayName(agreement)}
             />
 
@@ -161,13 +166,21 @@ export const RequestPreAwardApproval = () => {
                 </SimpleAlert>
             )}
 
-            <p className="margin-y-3">
-                Review the agreement details to make sure everything looks up to date and upload the Final Consensus
-                Memo. If you need to make changes, Cancel the Pre-Award Request and edit from the Agreement Details
-                Page. Once you receive Pre-Award approval from the Division Director(s), the Budget Team will add the
-                Requisition # and Requisition Date. Then you can send the Final Consensus Memo to the Procurement Shop.
-                The agreement will be locked from editing until the contract is Awarded.
-            </p>
+            {isContractMod ? (
+                <p className="margin-y-3">
+                    Review the agreement details to make sure everything looks up to date. Once you receive Pre-Award
+                    approval from the Division Director(s), the Budget Team will add the Requisition # and Requisition
+                    Date. The agreement will be locked from editing until the contract is Awarded.
+                </p>
+            ) : (
+                <p className="margin-y-3">
+                    Review the agreement details to make sure everything looks up to date and upload the Final Consensus
+                    Memo. If you need to make changes, Cancel the Pre-Award Request and edit from the Agreement Details
+                    Page. Once you receive Pre-Award approval from the Division Director(s), the Budget Team will add
+                    the Requisition # and Requisition Date. Then you can send the Final Consensus Memo to the
+                    Procurement Shop. The agreement will be locked from editing until the contract is Awarded.
+                </p>
+            )}
 
             {isApprovalPending && (
                 <SimpleAlert
@@ -206,13 +219,22 @@ export const RequestPreAwardApproval = () => {
                 agreementValidationResults={agreementValidationResults}
                 cn={cn}
                 convertCodeForDisplay={convertCodeForDisplay}
-                instructions="Please review the agreement details below to ensure everything is up to date."
+                instructions={
+                    isContractMod
+                        ? "Please review the agreement details below."
+                        : "Please review the agreement details below to ensure everything is up to date."
+                }
                 changeRequestType={agreement?.change_request_type}
+                isAgreementAwarded={isContractMod}
+                awardRecord={isContractMod ? awardRecord : null}
+                modificationRecord={modificationRecord}
             />
 
             {/* Budget Lines and Executing Total */}
             <BudgetLinesReviewAccordion
                 budgetLineItems={allBudgetLines}
+                showCLINColumn={isContractMod}
+                clinReadOnly={isContractMod}
                 agreement={agreement}
                 servicesComponents={servicesComponents}
                 groupedBudgetLines={groupedBudgetLinesByServicesComponent}

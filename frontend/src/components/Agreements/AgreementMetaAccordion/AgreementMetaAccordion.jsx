@@ -26,6 +26,9 @@ import Term from "../../UI/Term";
  * Vendor Type) is shown in the left column, as on Start Modification (#3269).
  * @param {number|null} [props.awardTotal] - The Award Total shown with the award information: the
  * agreement total from the page's Agreement Total card, not the award record's Award Amount (UX, #3269).
+ * @param {Object|null} [props.modificationRecord] - The award history record of the contract mod a
+ * modification approval page is for (optional, needs `awardRecord`). When given, its Modification Date,
+ * Modification # and Modification Total replace Award Date and Award Total (OPS-6513).
  * @returns {React.ReactElement} - The rendered component.
  */
 const AgreementMetaAccordion = ({
@@ -40,7 +43,8 @@ const AgreementMetaAccordion = ({
     newAwardingEntity,
     isAgreementAwarded = false,
     awardRecord = null,
-    awardTotal = null
+    awardTotal = null,
+    modificationRecord = null
 }) => {
     const MORE_THAN_THREE_RESEARCH_METHODS =
         agreement?.research_methodologies && agreement?.research_methodologies.length > 3;
@@ -96,18 +100,44 @@ const AgreementMetaAccordion = ({
                                     displayText(awardRecord.contract_number ?? agreement?.contract_number)
                                 )}
                             </dl>
-                            <div className="display-flex">
-                                <dl className="grid-col-4 margin-0">
-                                    {renderTerm(
-                                        "award-date",
-                                        "Award Date",
-                                        formatDateNeeded(awardRecord.award_date ?? null)
-                                    )}
-                                </dl>
-                                <dl className="grid-col-4 margin-0">
-                                    {renderTerm("award-total", "Award Total", displayCurrency(awardTotal))}
-                                </dl>
-                            </div>
+                            {modificationRecord ? (
+                                <div className="display-flex">
+                                    <dl className="grid-col-4 margin-0">
+                                        {renderTerm(
+                                            "modification-date",
+                                            "Modification Date",
+                                            formatDateNeeded(modificationRecord.award_date ?? null)
+                                        )}
+                                    </dl>
+                                    <dl className="grid-col-4 margin-0">
+                                        {renderTerm(
+                                            "modification-number",
+                                            "Modification #",
+                                            displayText(modificationRecord.modification_number)
+                                        )}
+                                    </dl>
+                                    <dl className="grid-col-4 margin-0">
+                                        {renderTerm(
+                                            "modification-total",
+                                            "Modification Total",
+                                            displayCurrency(modificationRecord.award_amount)
+                                        )}
+                                    </dl>
+                                </div>
+                            ) : (
+                                <div className="display-flex">
+                                    <dl className="grid-col-4 margin-0">
+                                        {renderTerm(
+                                            "award-date",
+                                            "Award Date",
+                                            formatDateNeeded(awardRecord.award_date ?? null)
+                                        )}
+                                    </dl>
+                                    <dl className="grid-col-4 margin-0">
+                                        {renderTerm("award-total", "Award Total", displayCurrency(awardTotal))}
+                                    </dl>
+                                </div>
+                            )}
                             <div className="display-flex">
                                 <dl className="grid-col-4 margin-0">
                                     {renderTerm(

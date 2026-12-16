@@ -11,6 +11,7 @@ vi.mock("../../../api/opsAPI", () => ({
     useGetServicesComponentsListQuery: vi.fn(),
     useGetGrantNumbersListQuery: vi.fn(() => ({ data: [] })),
     useGetDocumentsByAgreementIdQuery: vi.fn(),
+    useGetAgreementAwardHistoryByIdQuery: () => ({ data: undefined }),
     useGetProcurementTrackersByAgreementIdQuery: vi.fn(),
     useUpdateProcurementTrackerStepMutation: vi.fn(),
     useAddDocumentMutation: vi.fn(),

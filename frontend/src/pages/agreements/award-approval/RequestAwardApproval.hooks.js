@@ -3,12 +3,14 @@ import {
     getCurrentProcurementTracker,
     getNextModificationNumber,
     getUsedModificationNumbers,
+    getTrackerAwardRecords,
     getTrackerBudgetLines,
     isContractModTracker
 } from "../../../helpers/procurementTracker.helpers";
 import { flushSync } from "react-dom";
 import { useNavigate, useBlocker } from "react-router-dom";
 import {
+    useGetAgreementAwardHistoryByIdQuery,
     useGetAgreementByIdQuery,
     useGetProcurementTrackersByAgreementIdQuery,
     useUpdateProcurementTrackerStepMutation,
@@ -159,6 +161,11 @@ export default function useRequestAwardApproval(agreementId) {
     // "Base" default. Shared with hasChanged so a pristine form never trips the blocker.
     // A contract mod's award starts on the next Modification #, never "Base" (OPS-6513).
     const isContractModAward = isContractModTracker(activeTracker);
+    // A contract mod's own Modification Date, # and Total for the agreement details (OPS-6513).
+    const { data: awardHistory } = useGetAgreementAwardHistoryByIdQuery(agreementId, {
+        skip: !agreementId || !isContractModAward
+    });
+    const { awardRecord, modificationRecord } = getTrackerAwardRecords(awardHistory, activeTracker);
     const defaultModificationNumber = isContractModAward
         ? getNextModificationNumber(trackers, activeTracker)
         : DEFAULT_MODIFICATION_NUMBER;
@@ -359,6 +366,9 @@ export default function useRequestAwardApproval(agreementId) {
     return {
         agreement,
         isLoading,
+        isContractModAward,
+        awardRecord,
+        modificationRecord,
         notes,
         setNotes,
         handleSubmit,

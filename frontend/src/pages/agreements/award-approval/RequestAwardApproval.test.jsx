@@ -23,7 +23,16 @@ vi.mock("../../../components/UI/PageHeader", () => ({
 }));
 
 vi.mock("../../../components/Agreements/AgreementMetaAccordion", () => ({
-    default: () => <div data-testid="agreement-meta-accordion">Agreement Details</div>
+    default: ({ awardRecord, modificationRecord, instructions }) => (
+        <div
+            data-testid="agreement-meta-accordion"
+            data-award-record={JSON.stringify(awardRecord ?? null)}
+            data-modification-record={JSON.stringify(modificationRecord ?? null)}
+        >
+            Agreement Details
+            <p>{instructions}</p>
+        </div>
+    )
 }));
 
 vi.mock("../../../components/Agreements/AwardRequestForm", () => ({
@@ -164,5 +173,29 @@ describe("RequestAwardApproval", () => {
         renderPage();
         expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Send to Approval" })).toBeInTheDocument();
+    });
+
+    describe("modification version (OPS-6513)", () => {
+        it("keeps the initial award's details without Modification fields", () => {
+            renderPage();
+            const meta = screen.getByTestId("agreement-meta-accordion");
+            expect(meta).toHaveAttribute("data-award-record", "null");
+            expect(meta).toHaveAttribute("data-modification-record", "null");
+        });
+
+        it("shows a contract mod's title, wording and Modification details", () => {
+            const awardRecord = { is_modification: false, contract_number: "CT-1" };
+            const modificationRecord = { is_modification: true, agreement_mod_id: 2 };
+            renderPage({ isContractModAward: true, awardRecord, modificationRecord });
+
+            expect(
+                screen.getByRole("heading", { level: 1, name: "Request Modification Award Approval" })
+            ).toBeInTheDocument();
+            expect(screen.getByText(/make sure everything matches the modification award exactly/)).toBeInTheDocument();
+            const meta = screen.getByTestId("agreement-meta-accordion");
+            expect(meta).toHaveTextContent("Please review the agreement details below.");
+            expect(meta).toHaveAttribute("data-award-record", JSON.stringify(awardRecord));
+            expect(meta).toHaveAttribute("data-modification-record", JSON.stringify(modificationRecord));
+        });
     });
 });

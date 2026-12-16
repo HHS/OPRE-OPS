@@ -366,5 +366,44 @@ describe("AgreementMetaAccordion", () => {
             expect(screen.getByText("CT-1234567890")).toBeInTheDocument();
             expect(screen.getByText("Flexion Inc.")).toBeInTheDocument();
         });
+
+        describe("for a contract modification (OPS-6513)", () => {
+            it("shows the mod's Modification Date, # and Total instead of Award Date and Award Total", () => {
+                renderAwarded({
+                    awardRecord,
+                    awardTotal: 1234567.5,
+                    modificationRecord: {
+                        award_date: "2026-11-02",
+                        modification_number: "P00002",
+                        award_amount: "250000.00"
+                    }
+                });
+
+                expect(screen.queryByText("Award Date")).not.toBeInTheDocument();
+                expect(screen.queryByText("Award Total")).not.toBeInTheDocument();
+                expect(screen.getByText("Modification Date")).toBeInTheDocument();
+                expect(screen.getByText("11/2/2026")).toBeInTheDocument();
+                expect(screen.getByText("Modification #")).toBeInTheDocument();
+                expect(screen.getByText("P00002")).toBeInTheDocument();
+                expect(screen.getByText("Modification Total")).toBeInTheDocument();
+                // The mod's own amount, not the initial award's or the agreement total.
+                expect(screen.getByText("$250,000.00")).toBeInTheDocument();
+                expect(screen.queryByText("$1,234,567.50")).not.toBeInTheDocument();
+                expect(screen.queryByText("6/26/2024")).not.toBeInTheDocument();
+                // Contract # and vendor still come from the initial award.
+                expect(screen.getByText("123456789")).toBeInTheDocument();
+            });
+
+            it("shows TBD for a mod still in procurement", () => {
+                const { unmount } = renderAwarded({ awardRecord, awardTotal: 1234567.5 });
+                const withAward = screen.queryAllByText(NO_DATA).length;
+                unmount();
+
+                renderAwarded({ awardRecord, awardTotal: 1234567.5, modificationRecord: {} });
+
+                // Award Date and Award Total had values; Modification Date, # and Total are all TBD.
+                expect(screen.queryAllByText(NO_DATA)).toHaveLength(withAward + 3);
+            });
+        });
     });
 });

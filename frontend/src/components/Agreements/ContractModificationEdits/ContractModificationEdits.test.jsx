@@ -20,8 +20,7 @@ vi.mock("react-router-dom", () => ({
 
 let mockCanEditByRole = true;
 vi.mock("../../../hooks/user.hooks", () => ({
-    useCanEditByRole: () => mockCanEditByRole,
-    useGetUserDisplayNameFromId: (id) => (id ? `Requester-${id}` : "")
+    useCanEditByRole: () => mockCanEditByRole
 }));
 
 vi.mock("../../../hooks/lookup.hooks", () => ({
@@ -346,7 +345,7 @@ describe("ContractModificationEdits", () => {
         can_display_name: "G994426"
     };
 
-    it("renders an execute card for an in-review request's budget line, with the submitter and Planned->Executing (OPS-1008)", () => {
+    it("adds no card for budget lines an in-review modification executes as-is (OPS-6513)", () => {
         mockQuery({ data: [] });
         mockRequests([
             {
@@ -358,31 +357,6 @@ describe("ContractModificationEdits", () => {
                 budget_line_items: [BUDGET_LINE_SUMMARY]
             }
         ]);
-        mockCanEditByRole = false;
-
-        render(
-            <ContractModificationEdits
-                agreementId={42}
-                isAgreementEditable={false}
-            />
-        );
-
-        expect(screen.getByRole("heading", { name: "Edits That Require a Contract Modification" })).toBeInTheDocument();
-        const [card] = getCards();
-        expect(cardValues(card)).toEqual([
-            "Requester-520",
-            "123459",
-            "$250,000.00",
-            "Status",
-            "Planned",
-            "Executing",
-            "In Review"
-        ]);
-    });
-
-    it("doesn't render an execute card when the in-review request has no budget lines", () => {
-        mockQuery({ data: [] });
-        mockRequests([{ id: 9, status: "IN_REVIEW", can_review: false, budget_line_items: [] }]);
 
         render(
             <ContractModificationEdits
@@ -393,21 +367,8 @@ describe("ContractModificationEdits", () => {
 
         expect(screen.queryByRole("heading", { name: "Edits That Require a Contract Modification" })).toBeNull();
         expect(getCards()).toHaveLength(0);
-    });
-
-    it("doesn't render an execute card when no request is in review", () => {
-        mockQuery({ data: [] });
-        mockRequests([{ id: 9, status: "APPROVED", can_review: false, budget_line_items: [BUDGET_LINE_SUMMARY] }]);
-
-        render(
-            <ContractModificationEdits
-                agreementId={42}
-                isAgreementEditable={true}
-            />
-        );
-
-        expect(screen.queryByRole("heading", { name: "Edits That Require a Contract Modification" })).toBeNull();
-        expect(getCards()).toHaveLength(0);
+        // Still in review, so a second modification can't start.
+        expect(isDisabledWithReachableTooltip("Start modification")).toBe(true);
     });
 
     it("still offers Start modification when there are no edits, to execute Planned budget lines as-is", () => {

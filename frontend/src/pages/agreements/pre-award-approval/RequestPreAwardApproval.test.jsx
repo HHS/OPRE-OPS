@@ -32,7 +32,15 @@ vi.mock("../../../App", () => ({
 
 vi.mock("../../../components/Agreements/AgreementMetaAccordion", () => ({
     __esModule: true,
-    default: () => <div data-testid="meta-accordion" />
+    default: (/** @type {{ awardRecord?: any; modificationRecord?: any; instructions: string }} */ props) => (
+        <div
+            data-testid="meta-accordion"
+            data-award-record={JSON.stringify(props.awardRecord ?? null)}
+            data-modification-record={JSON.stringify(props.modificationRecord ?? null)}
+        >
+            {props.instructions}
+        </div>
+    )
 }));
 
 vi.mock("../../../components/Agreements/AgreementBLIAccordion", () => ({
@@ -80,10 +88,18 @@ vi.mock("../../../components/UI/PageHeader", () => ({
 
 // Expose showBudgetLineErrors via data attribute so caller-level tests can assert the prop is passed
 vi.mock("./BudgetLinesReviewAccordion", () => ({
-    BudgetLinesReviewAccordion: (/** @type {{ showBudgetLineErrors?: boolean }} */ { showBudgetLineErrors }) => (
+    BudgetLinesReviewAccordion: (
+        /** @type {{ showBudgetLineErrors?: boolean; showCLINColumn?: boolean; clinReadOnly?: boolean }} */ {
+            showBudgetLineErrors,
+            showCLINColumn,
+            clinReadOnly
+        }
+    ) => (
         <div
             data-testid="budget-lines-review-accordion"
             data-show-budget-line-errors={String(showBudgetLineErrors ?? false)}
+            data-show-clin-column={String(showCLINColumn ?? false)}
+            data-clin-read-only={String(clinReadOnly ?? false)}
         />
     )
 }));
@@ -558,6 +574,50 @@ describe("RequestPreAwardApproval", () => {
 
             expect(screen.getByText("Please resolve the errors outlined below")).toBeInTheDocument();
             expect(screen.getByText("Services Component")).toBeInTheDocument();
+        });
+    });
+
+    describe("modification version (OPS-6513)", () => {
+        const awardRecord = { is_modification: false, contract_number: "CT-1" };
+        const modificationRecord = { is_modification: true, agreement_mod_id: 2, modification_number: null };
+
+        it("keeps the initial award's title, wording and details", () => {
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByRole("heading", { level: 1, name: "Request Pre-Award Approval" })).toBeInTheDocument();
+            expect(screen.getByText(/up to date and upload the Final Consensus Memo/)).toBeInTheDocument();
+            const meta = screen.getByTestId("meta-accordion");
+            expect(meta).toHaveAttribute("data-award-record", "null");
+            expect(meta).toHaveAttribute("data-modification-record", "null");
+            expect(screen.getByTestId("budget-lines-review-accordion")).toHaveAttribute(
+                "data-show-clin-column",
+                "false"
+            );
+        });
+
+        it("shows a contract mod's title, wording, Modification details and read-only CLINs", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(
+                screen.getByRole("heading", { level: 1, name: "Request Modification Pre-Award Approval" })
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText(/Review the agreement details to make sure everything looks up to date\./)
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/up to date and upload the Final Consensus Memo/)).not.toBeInTheDocument();
+            const meta = screen.getByTestId("meta-accordion");
+            expect(meta).toHaveTextContent("Please review the agreement details below.");
+            expect(meta).toHaveAttribute("data-award-record", JSON.stringify(awardRecord));
+            expect(meta).toHaveAttribute("data-modification-record", JSON.stringify(modificationRecord));
+            const budgetLines = screen.getByTestId("budget-lines-review-accordion");
+            expect(budgetLines).toHaveAttribute("data-show-clin-column", "true");
+            expect(budgetLines).toHaveAttribute("data-clin-read-only", "true");
         });
     });
 });

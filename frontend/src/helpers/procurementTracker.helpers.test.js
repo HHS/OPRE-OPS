@@ -6,6 +6,7 @@ import {
     getUsedModificationNumbers,
     getRequiredStepTypes,
     getRequiredSteps,
+    getTrackerAwardRecords,
     getTrackerBudgetLines,
     isContractModTracker
 } from "./procurementTracker.helpers";
@@ -155,5 +156,33 @@ describe("getNextModificationNumber", () => {
     it("returns blank once every number is used", () => {
         const current = modTracker({ id: 10 });
         expect(getNextModificationNumber([withAwardNumber(2, "P00020"), current], current)).toBe("");
+    });
+});
+
+describe("getTrackerAwardRecords", () => {
+    const initialAward = { is_modification: false, agreement_mod_id: null, award_date: "2024-06-20" };
+    const awardedMod = { is_modification: true, agreement_mod_id: 1, modification_number: "P00001" };
+    const modInProcurement = { is_modification: true, agreement_mod_id: 2, modification_number: null };
+    const history = [initialAward, awardedMod, modInProcurement];
+
+    it("gives the initial award and no modification record for the initial award's tracker", () => {
+        expect(getTrackerAwardRecords(history, { id: 1, award_type: "NEW_AWARD" })).toEqual({
+            awardRecord: initialAward,
+            modificationRecord: null
+        });
+    });
+
+    it("gives a contract mod's tracker its own mod's entry, not the latest awarded mod's", () => {
+        expect(getTrackerAwardRecords(history, modTracker({ id: 10, agreement_mod_id: 2 }))).toEqual({
+            awardRecord: initialAward,
+            modificationRecord: modInProcurement
+        });
+    });
+
+    it("falls back to empty records while the history hasn't loaded", () => {
+        expect(getTrackerAwardRecords(undefined, modTracker({ id: 10, agreement_mod_id: 2 }))).toEqual({
+            awardRecord: {},
+            modificationRecord: {}
+        });
     });
 });

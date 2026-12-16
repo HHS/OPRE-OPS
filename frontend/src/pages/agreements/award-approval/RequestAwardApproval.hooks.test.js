@@ -7,6 +7,7 @@ import useRequestAwardApproval from "./RequestAwardApproval.hooks";
 
 vi.mock("../../../api/opsAPI", () => ({
     useGetAgreementByIdQuery: vi.fn(),
+    useGetAgreementAwardHistoryByIdQuery: () => ({ data: undefined }),
     useGetProcurementTrackersByAgreementIdQuery: vi.fn(),
     useUpdateProcurementTrackerStepMutation: vi.fn(),
     useGetServicesComponentsListQuery: vi.fn(),
