@@ -224,14 +224,16 @@ def test_delete_executing_bli_blocked_at_pre_award(
     budget_team_auth_client, loaded_db, deletable_agreement, test_can, make_pre_award, app_ctx
 ):
     """Once Pre-Award is fully approved (post-pre-award lock), an executing BLI can't be deleted —
-    deletability mirrors editability (OPS-2280)."""
+    deletability mirrors editability (OPS-2280). The error now surfaces the specific post-pre-award
+    message (``get_bli_locked_message``) rather than the generic fallback, since OPS-6652 made the
+    delete path prefer it when available."""
     bli, sc = _make_bli(loaded_db, deletable_agreement, test_can, BudgetLineItemStatus.IN_EXECUTION)
     bli_id = bli.id
     make_pre_award(deletable_agreement.id)
     try:
         response = budget_team_auth_client.delete(url_for("api.budget-line-items-item", id=bli_id))
         assert response.status_code == 400
-        assert "not in a deletable state" in str(response.json)
+        assert "can't be edited after Pre-Award Approval has been completed" in str(response.json)
         assert loaded_db.get(ContractBudgetLineItem, bli_id) is not None
     finally:
         _cleanup_bli(loaded_db, bli_id, sc)

@@ -10570,7 +10570,8 @@ components:
             Whether the delete control should be enabled for this budget line item. A DRAFT BLI
             deletes immediately; PLANNED/IN_EXECUTION deletions route through an approval change
             request. False when the BLI is not editable (e.g. in review, OBE, or the agreement has
-            reached Pre-Award/Award).
+            reached Pre-Award/Award). Not deletable when an IN_EXECUTION BLI is on an awarded
+            agreement either, unless the user is a super user.
         lockedMessage:
           type: string
           nullable: true

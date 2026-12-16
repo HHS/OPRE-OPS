@@ -1,4 +1,5 @@
 import pytest
+from flask import Flask
 
 from models import (
     CAN,
@@ -60,8 +61,9 @@ class _FakeTracker:
 
 
 class _FakeAgreement:
-    def __init__(self, procurement_trackers=None):
+    def __init__(self, procurement_trackers=None, is_awarded=False):
         self.procurement_trackers = procurement_trackers or []
+        self.is_awarded = is_awarded
 
 
 class _FakeBLI:
@@ -483,9 +485,10 @@ def test_compute_bli_editable_not_blocked_when_pre_award_declined():
         (BudgetLineItemStatus.OBLIGATED, False),
     ],
 )
-def test_compute_bli_is_deletable_by_status_non_super(status, expected):
+def test_compute_bli_is_deletable_by_status_non_super(status, expected, bli_app_ctx):
     """Deletability now mirrors editability: DRAFT/PLANNED/IN_EXECUTION deletable (PLANNED/EXECUTING
-    route through an approval request), OBLIGATED not. DRAFT deletes immediately."""
+    route through an approval request), OBLIGATED not. DRAFT deletes immediately. Not awarded/
+    tracked (the default ``_FakeAgreement``), so the OPS-6652 Executing lock doesn't apply."""
     bli = _FakeBLI(status)
     assert compute_bli_is_deletable(bli, in_review=False, is_super=False) is expected
 
@@ -506,16 +509,63 @@ def test_compute_bli_is_deletable_super_can_delete_executing():
 
 
 # ---------------------------------------------------------------------------
+# compute_bli_is_deletable / get_bli_locked_message -- OPS-6652 Executing-on-Awarded delete lock
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def bli_app_ctx():
+    """A bare Flask app context (no DB), so ``tracks_contract_modifications`` can read
+    ``current_app.config`` without pulling in the real app/db fixtures -- this keeps the BLI
+    unit tests in this file DB-free, per the module's ``_FakeBLI`` design intent.
+    ``ENABLE_MODIFIED_LOE_EDITS`` defaults to False; use ``modified_loe_enabled_ctx`` to turn it on."""
+    fake_app = Flask(__name__)
+    fake_app.config["ENABLE_MODIFIED_LOE_EDITS"] = False
+    with fake_app.app_context():
+        yield fake_app
+
+
+@pytest.fixture()
+def modified_loe_enabled_ctx(bli_app_ctx):
+    bli_app_ctx.config["ENABLE_MODIFIED_LOE_EDITS"] = True
+
+
+def test_compute_bli_is_deletable_blocks_executing_on_awarded_tracked_for_non_super(modified_loe_enabled_ctx):
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_FakeAgreement(is_awarded=True))
+    assert compute_bli_is_deletable(bli, in_review=False, is_super=False) is False
+
+
+def test_compute_bli_is_deletable_super_can_delete_executing_on_awarded_tracked(modified_loe_enabled_ctx):
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_FakeAgreement(is_awarded=True))
+    assert compute_bli_is_deletable(bli, in_review=False, is_super=True) is True
+
+
+def test_compute_bli_is_deletable_planned_on_awarded_tracked_still_deletable_for_non_super(
+    modified_loe_enabled_ctx,
+):
+    """AC: Planned budget lines on an awarded agreement are unaffected by the OPS-6652 lock."""
+    bli = _FakeBLI(BudgetLineItemStatus.PLANNED, agreement=_FakeAgreement(is_awarded=True))
+    assert compute_bli_is_deletable(bli, in_review=False, is_super=False) is True
+
+
+def test_compute_bli_is_deletable_executing_not_blocked_when_not_awarded(modified_loe_enabled_ctx):
+    """The lock is scoped to Awarded, tracked agreements -- a non-awarded agreement's Executing
+    line stays deletable (it routes through the usual approval change request instead)."""
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_FakeAgreement(is_awarded=False))
+    assert compute_bli_is_deletable(bli, in_review=False, is_super=False) is True
+
+
+# ---------------------------------------------------------------------------
 # get_bli_locked_message
 # ---------------------------------------------------------------------------
 
 
-def test_get_bli_locked_message_none_when_editable():
+def test_get_bli_locked_message_none_when_editable(bli_app_ctx):
     bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION)
     assert get_bli_locked_message(bli, in_review=False, is_super=False) is None
 
 
-def test_get_bli_locked_message_pre_award_in_review():
+def test_get_bli_locked_message_pre_award_in_review(bli_app_ctx):
     """OPS-2280: a Pre-Award approval in review yields an explanatory locked message so the
     frontend can show why the pen is disabled."""
     bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_pre_award_in_review_agreement(active_step_number=1))
@@ -531,7 +581,7 @@ def test_get_bli_locked_message_pre_award_in_review_for_super():
     assert msg == "This budget line can't be edited while Pre-Award Approval is in review."
 
 
-def test_get_bli_locked_message_post_pre_award_locked():
+def test_get_bli_locked_message_post_pre_award_locked(bli_app_ctx):
     """OPS-2280: once pre-award is fully approved, the message explains the permanent post-approval
     lock. It applies to super users too."""
     bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_post_pre_award_locked_agreement())
@@ -543,6 +593,21 @@ def test_get_bli_locked_message_post_pre_award_locked():
         get_bli_locked_message(bli, in_review=False, is_super=True)
         == "This budget line can't be edited after Pre-Award Approval has been completed."
     )
+
+
+def test_get_bli_locked_message_executing_on_awarded_tracked_for_non_super(modified_loe_enabled_ctx):
+    """OPS-6652: the delete-only lock surfaces its own message, distinct from the edit locks."""
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_FakeAgreement(is_awarded=True))
+    assert (
+        get_bli_locked_message(bli, in_review=False, is_super=False)
+        == "This budget line has an Executing status and can't be deleted."
+    )
+
+
+def test_get_bli_locked_message_executing_on_awarded_tracked_for_super_is_none(modified_loe_enabled_ctx):
+    """Super users are exempt from the OPS-6652 lock, so they get no locked message either."""
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_FakeAgreement(is_awarded=True))
+    assert get_bli_locked_message(bli, in_review=False, is_super=True) is None
 
 
 # ---------------------------------------------------------------------------

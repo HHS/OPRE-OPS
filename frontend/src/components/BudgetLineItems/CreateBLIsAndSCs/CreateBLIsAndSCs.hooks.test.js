@@ -2884,4 +2884,19 @@ describe("isDeletionRoutedToApproval", () => {
         expect(isDeletionRoutedToApproval(undefined, false)).toBe(false);
         expect(isDeletionRoutedToApproval(null, false)).toBe(false);
     });
+
+    describe("on an Awarded, tracked agreement (tracksContractModifications)", () => {
+        it("returns false for a non-super user deleting a PLANNED line (still applies directly)", () => {
+            expect(isDeletionRoutedToApproval({ status: "PLANNED" }, false, true)).toBe(false);
+        });
+
+        it("OPS-6652: returns true for a non-super user deleting an IN_EXECUTION line -- it's never a pre-approved immediate delete, since the backend blocks it outright instead", () => {
+            expect(isDeletionRoutedToApproval({ status: "IN_EXECUTION" }, false, true)).toBe(true);
+        });
+
+        it("returns false for a super user regardless of status", () => {
+            expect(isDeletionRoutedToApproval({ status: "IN_EXECUTION" }, true, true)).toBe(false);
+            expect(isDeletionRoutedToApproval({ status: "PLANNED" }, true, true)).toBe(false);
+        });
+    });
 });
