@@ -20,7 +20,8 @@ import {
     getCurrentProcurementTracker,
     getRequiredStepTypes,
     getRequiredSteps,
-    getTrackerBudgetLines
+    getTrackerBudgetLines,
+    isContractModTracker
 } from "../../../helpers/procurementTracker.helpers";
 
 /**
@@ -104,6 +105,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
     // is one (OPS-6513).
     const trackers = data?.data || [];
     const displayTracker = getCurrentProcurementTracker(trackers);
+    const isContractMod = isContractModTracker(displayTracker);
     const hasActiveTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.ACTIVE;
     const hasCompletedTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.COMPLETED;
     const activeTracker = hasActiveTracker ? displayTracker : undefined;
@@ -208,7 +210,9 @@ const AgreementProcurementTracker = ({ agreement }) => {
                 <h2 className="font-sans-lg">Procurement Tracker</h2>
             </div>
             <p className="font-sans-sm margin-bottom-4">
-                Follow the steps below to complete the procurement process for Budget Lines in Executing Status.
+                {isContractMod
+                    ? "Follow the steps below to complete the procurement process for modifications."
+                    : "Follow the steps below to complete the procurement process for Budget Lines in Executing Status."}
             </p>
             <StepIndicator
                 steps={stepNames}
@@ -328,6 +332,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 previousStepNumber={displayNumberOf(step.step_number) - 1}
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
+                                isContractMod={isContractMod}
                                 onDirtyChange={setIsActiveStepDirty}
                             />
                         )}

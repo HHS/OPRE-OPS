@@ -627,5 +627,23 @@ describe("RequestPreAwardApproval", () => {
             expect(budgetLines).toHaveAttribute("data-show-clin-column", "true");
             expect(budgetLines).toHaveAttribute("data-clin-read-only", "true");
         });
+
+        it("shows the mod's In Review alert while its request is pending", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                isApprovalPending: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByText("Modification Pre-Award Approval In Review")).toBeInTheDocument();
+            expect(
+                screen.getByText(
+                    "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                )
+            ).toBeInTheDocument();
+        });
     });
 });

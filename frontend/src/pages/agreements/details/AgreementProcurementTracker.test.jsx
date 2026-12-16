@@ -1887,6 +1887,14 @@ describe("AgreementProcurementTracker", () => {
             renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
         };
 
+        it("describes the tracker as the modification's procurement process (OPS-6513, per Figma)", () => {
+            renderModTracker(1);
+
+            expect(
+                screen.getByText("Follow the steps below to complete the procurement process for modifications.")
+            ).toBeInTheDocument();
+        });
+
         it("shows only the three required steps in the step indicator, by name", () => {
             renderModTracker(1);
 

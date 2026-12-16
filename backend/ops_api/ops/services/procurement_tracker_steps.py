@@ -647,11 +647,7 @@ class ProcurementTrackerStepService:
         if requisition_approval_transitioned:
             # Budget team approved requisition - notify original requester
             if step.pre_award_approval_requested_by:
-                message = (
-                    "This agreement has been approved for Pre-Award. The Division Director has approved and the "
-                    "Budget Team has submitted the requisition. Please upload the Final Consensus Memo to the HHS "
-                    "Consolidated Acquisition Solution (HCAS), and continue your progress in the Procurement Tracker."
-                )
+                title, message = self._requisition_approved_title_and_message(step)
 
                 # Include Director's approval notes if they exist
                 if step.pre_award_approval_reviewer_notes and step.pre_award_approval_reviewer_notes.strip():
@@ -662,7 +658,7 @@ class ProcurementTrackerStepService:
 
                 notification_service.create(
                     {
-                        "title": PreAwardNotificationTitle.REQUISITION_APPROVED,
+                        "title": title,
                         "message": message,
                         "is_read": False,
                         "recipient_id": step.pre_award_approval_requested_by,
@@ -726,16 +722,45 @@ class ProcurementTrackerStepService:
             )
         logger.debug(f"Created budget team requisition review notifications for {len(budget_team_ids)} members")
 
+    def _requisition_approved_title_and_message(self, step) -> tuple[str, str]:
+        """The requester's Pre-Award approved alert: a contract mod's has its own copy (OPS-6513)."""
+        if self._is_contract_mod_step(step):
+            return (
+                PreAwardNotificationTitle.MOD_REQUISITION_APPROVED,
+                "This agreement modification has been approved for Pre-Award. The Division Director has "
+                "approved and the Budget Team has submitted the requisition. Please continue your progress "
+                "in the Procurement Tracker.",
+            )
+        return (
+            PreAwardNotificationTitle.REQUISITION_APPROVED,
+            "This agreement has been approved for Pre-Award. The Division Director has approved and the "
+            "Budget Team has submitted the requisition. Please upload the Final Consensus Memo to the HHS "
+            "Consolidated Acquisition Solution (HCAS), and continue your progress in the Procurement Tracker.",
+        )
+
+    def _is_contract_mod_step(self, step) -> bool:
+        """Whether the step belongs to a contract mod's tracker (OPS-6513)."""
+        action_id = step.procurement_tracker.procurement_action if step.procurement_tracker else None
+        return _is_contract_mod_action(self.db_session.get(ProcurementAction, action_id) if action_id else None)
+
     def _notify_requester_of_decline(self, step, agreement, current_user, notification_service):
         """Notify requester that their pre-award approval request was declined."""
         from models import NotificationType
 
         if step.pre_award_approval_requested_by:
-            message = (
-                "This agreement has been declined for Pre-Award. "
-                "Please do not upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS) "
-                "until changes have been made and re-submitted for approval."
-            )
+            if self._is_contract_mod_step(step):
+                title = PreAwardNotificationTitle.MOD_APPROVAL_DECLINED
+                message = (
+                    "This agreement modification has been declined for Pre-Award. "
+                    "Please make any necessary changes and resubmit for approval."
+                )
+            else:
+                title = PreAwardNotificationTitle.APPROVAL_DECLINED
+                message = (
+                    "This agreement has been declined for Pre-Award. "
+                    "Please do not upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS) "
+                    "until changes have been made and re-submitted for approval."
+                )
             if step.pre_award_approval_reviewer_notes and step.pre_award_approval_reviewer_notes.strip():
                 reviewer_notes_text = step.pre_award_approval_reviewer_notes.strip()
                 # Escape Markdown metacharacters to ensure notes display literally in both
@@ -746,7 +771,7 @@ class ProcurementTrackerStepService:
 
             notification_service.create(
                 {
-                    "title": PreAwardNotificationTitle.APPROVAL_DECLINED,
+                    "title": title,
                     "message": message,
                     "is_read": False,
                     "recipient_id": step.pre_award_approval_requested_by,

@@ -838,3 +838,91 @@ class TestDraftSaveFeature:
         # Verify is_draft is NOT an attribute on the model
         assert not hasattr(test_pre_award_step, "is_draft")
         assert not hasattr(test_pre_award_step, "pre_award_is_draft")
+
+
+@pytest.fixture
+def mod_pre_award_step(app_ctx, loaded_db):
+    """A requested PRE_AWARD step on a contract mod's tracker (the seeded As-Is mod on contract 523)."""
+    from models import ProcurementAction
+
+    tracker = loaded_db.execute(
+        select(ProcurementTracker)
+        .join(ProcurementAction, ProcurementAction.id == ProcurementTracker.procurement_action)
+        .where(ProcurementAction.agreement_mod_id.isnot(None))
+        .order_by(ProcurementTracker.id)
+        .limit(1)
+    ).scalar_one()
+    step = DefaultProcurementTrackerStep(
+        procurement_tracker=tracker,
+        step_number=999,
+        step_type=ProcurementTrackerStepType.PRE_AWARD,
+        status=ProcurementTrackerStepStatus.ACTIVE,
+        pre_award_approval_requested=True,
+        pre_award_approval_requested_by=500,
+        pre_award_approval_requested_date=date.today(),
+        pre_award_approval_status=None,
+    )
+    loaded_db.add(step)
+    loaded_db.commit()
+    loaded_db.refresh(step)
+
+    yield step
+
+    loaded_db.rollback()
+    loaded_db.delete(step)
+    loaded_db.commit()
+
+
+def _latest_notification_for(loaded_db, recipient_id):
+    return loaded_db.execute(
+        select(Notification)
+        .where(Notification.recipient_id == recipient_id)
+        .order_by(Notification.created_on.desc(), Notification.id.desc())
+        .limit(1)
+    ).scalar_one()
+
+
+class TestContractModPreAwardNotifications:
+    """OPS-6513: a contract mod's Pre-Award outcome alerts use the modification copy from Figma."""
+
+    def test_budget_team_approval_tells_the_requester_the_modification_was_approved(
+        self, budget_team_auth_client, mod_pre_award_step, loaded_db
+    ):
+        mod_pre_award_step.pre_award_approval_status = "APPROVED"
+        mod_pre_award_step.pre_award_approval_responded_by = 503
+        mod_pre_award_step.pre_award_approval_responded_date = date.today()
+        mod_pre_award_step.pre_award_approval_reviewer_notes = "Looks good!"
+        loaded_db.commit()
+
+        response = budget_team_auth_client.patch(
+            f"/api/v1/procurement-tracker-steps/{mod_pre_award_step.id}",
+            json={"status": "ACTIVE", "requisition_number": "REQ-MOD-1", "requisition_date": "2026-04-30"},
+        )
+        assert response.status_code == 200
+
+        notification = _latest_notification_for(loaded_db, 500)
+        assert notification.procurement_tracker_step_id == mod_pre_award_step.id
+        assert notification.title == "Modification Pre-Award Approved"
+        assert notification.message == (
+            "This agreement modification has been approved for Pre-Award. The Division Director has approved and "
+            "the Budget Team has submitted the requisition. Please continue your progress in the Procurement "
+            "Tracker.\n\nNotes: Looks good\\!"
+        )
+
+    def test_division_director_decline_tells_the_requester_the_modification_was_declined(
+        self, auth_client, mod_pre_award_step, loaded_db
+    ):
+        response = auth_client.patch(
+            f"/api/v1/procurement-tracker-steps/{mod_pre_award_step.id}",
+            json={"approval_status": "DECLINED", "reviewer_notes": "Need to decrease the amount"},
+        )
+        assert response.status_code == 200
+
+        notification = _latest_notification_for(loaded_db, 500)
+        assert notification.procurement_tracker_step_id == mod_pre_award_step.id
+        assert notification.title == "Modification Pre-Award Declined"
+        assert notification.message == (
+            "This agreement modification has been declined for Pre-Award. Please make any necessary changes and "
+            "resubmit for approval.\n\nNotes:\nNeed to decrease the amount"
+        )
+        assert "HCAS" not in notification.message

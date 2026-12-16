@@ -185,8 +185,14 @@ export const RequestPreAwardApproval = () => {
             {isApprovalPending && (
                 <SimpleAlert
                     type="warning"
-                    heading="Pre-Award Approval In Review"
-                    message="This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    heading={
+                        isContractMod ? "Modification Pre-Award Approval In Review" : "Pre-Award Approval In Review"
+                    }
+                    message={
+                        isContractMod
+                            ? "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                            : "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    }
                     isClosable={false}
                     headingLevel={2}
                 />
