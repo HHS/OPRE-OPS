@@ -170,6 +170,18 @@ describe("Alert as a toast", () => {
         expect(addButton).toHaveFocus();
     });
 
+    it("leaves focus alone when Escape closes the toast while focus is elsewhere", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showToast(store);
+        expect(document.body).toHaveFocus();
+
+        await user.keyboard("{Escape}");
+
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+        expect(document.body).toHaveFocus();
+    });
+
     it("sends focus to the next control when the one the user came from is gone", async () => {
         const user = userEvent.setup();
         const store = setupPage();
