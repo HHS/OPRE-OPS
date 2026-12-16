@@ -17,10 +17,11 @@ import { PROCUREMENT_TRACKER_STATUS } from "../../../components/Agreements/Procu
 import {
     PROCUREMENT_STEP_LABELS,
     PROCUREMENT_STEP_ORDER,
-    getCurrentProcurementTracker,
     getRequiredStepTypes,
     getRequiredSteps,
     getTrackerBudgetLines,
+    getTrackerModificationLabel,
+    getViewableProcurementTrackers,
     isContractModTracker
 } from "../../../helpers/procurementTracker.helpers";
 
@@ -45,6 +46,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
         "Award"
     ];
     const [completedStepNumber, setCompletedStepNumber] = React.useState(null);
+    // The tracker picked in the Modification # select; null shows the newest (OPS-6513).
+    const [selectedTrackerId, setSelectedTrackerId] = React.useState(null);
     const completedStepRef = React.useRef(null);
 
     // Navigate-away guard: fires when the user has entered input in the active step
@@ -101,10 +104,12 @@ const AgreementProcurementTracker = ({ agreement }) => {
         return allUsers.filter((user) => agreement.authorized_user_ids.includes(user.id));
     }, [allUsers, agreement?.authorized_user_ids]);
 
-    // Extract tracker data: the most recent tracker, which is the latest contract mod's once there
-    // is one (OPS-6513).
+    // Extract tracker data: the tracker picked in the Modification # select, else the most recent
+    // one, which is the latest contract mod's once there is one (OPS-6513). A completed tracker
+    // shows read-only.
     const trackers = data?.data || [];
-    const displayTracker = getCurrentProcurementTracker(trackers);
+    const viewableTrackers = getViewableProcurementTrackers(trackers);
+    const displayTracker = viewableTrackers.find((tracker) => tracker.id === selectedTrackerId) ?? viewableTrackers[0];
     const isContractMod = isContractModTracker(displayTracker);
     const hasActiveTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.ACTIVE;
     const hasCompletedTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.COMPLETED;
@@ -208,6 +213,35 @@ const AgreementProcurementTracker = ({ agreement }) => {
             )}
             <div className="display-flex flex-justify flex-align-center">
                 <h2 className="font-sans-lg">Procurement Tracker</h2>
+                {viewableTrackers.length > 1 && (
+                    <div className="display-flex flex-align-center">
+                        <label
+                            className="usa-label margin-y-0 margin-right-1"
+                            htmlFor="procurement-tracker-select"
+                        >
+                            Modification #
+                        </label>
+                        <select
+                            id="procurement-tracker-select"
+                            className="usa-select margin-top-0 width-card"
+                            value={displayTracker?.id}
+                            onChange={(e) => {
+                                setSelectedTrackerId(Number(e.target.value));
+                                setCompletedStepNumber(null);
+                            }}
+                            data-cy="procurement-tracker-select"
+                        >
+                            {viewableTrackers.map((tracker) => (
+                                <option
+                                    key={tracker.id}
+                                    value={tracker.id}
+                                >
+                                    {getTrackerModificationLabel(tracker)}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
             </div>
             <p className="font-sans-sm margin-bottom-4">
                 {isContractMod

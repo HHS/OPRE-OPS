@@ -55,14 +55,40 @@ export const isContractModTracker = (tracker) =>
  * @param {ProcurementTracker[] | undefined | null} trackers
  * @returns {ProcurementTracker | undefined}
  */
-export const getCurrentProcurementTracker = (trackers) =>
+export const getCurrentProcurementTracker = (trackers) => getViewableProcurementTrackers(trackers)[0];
+
+/**
+ * The trackers the Procurement Tracker tab's Modification # select offers, newest first: every
+ * active or completed one (the initial award's and each contract mod's, OPS-6513).
+ * @param {ProcurementTracker[] | undefined | null} trackers
+ * @returns {ProcurementTracker[]}
+ */
+export const getViewableProcurementTrackers = (trackers) =>
     [...(trackers ?? [])]
         .filter(
             (tracker) =>
                 tracker.status === PROCUREMENT_TRACKER_STATUS.ACTIVE ||
                 tracker.status === PROCUREMENT_TRACKER_STATUS.COMPLETED
         )
-        .sort(newestFirst)[0];
+        .sort(newestFirst);
+
+/**
+ * A tracker's name in the Modification # select: "Base" for the initial award's, and a contract
+ * mod's Modification # (P00001…). The COR picks the number when requesting the mod's award approval,
+ * which saves it on the Award step; it's copied to the mod (`mod_number`) at award approval. Until
+ * the request is sent the mod has no number, so it shows "TBD".
+ * @param {ProcurementTracker} tracker
+ * @returns {string}
+ */
+export const getTrackerModificationLabel = (tracker) => {
+    if (!isContractModTracker(tracker)) {
+        return "Base";
+    }
+    const awardStepNumber = (tracker.steps ?? [])
+        .map((step) => /** @type {any} */ (step).modification_number ?? "")
+        .find((number) => MOD_NUMBER_PATTERN.test(number));
+    return awardStepNumber || tracker.mod_number || "TBD";
+};
 
 /**
  * One tracker per agreement, for views that list agreements by tracker (the procurement

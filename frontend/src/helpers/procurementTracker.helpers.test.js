@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
     getCurrentProcurementTracker,
+    getTrackerModificationLabel,
+    getViewableProcurementTrackers,
     getCurrentTrackerPerAgreement,
     getNextModificationNumber,
     getUsedModificationNumbers,
@@ -184,5 +186,46 @@ describe("getTrackerAwardRecords", () => {
             awardRecord: {},
             modificationRecord: {}
         });
+    });
+});
+
+describe("getViewableProcurementTrackers", () => {
+    it("lists active and completed trackers newest first, leaving out inactive ones", () => {
+        const trackers = [
+            { id: 1, status: "COMPLETED", created_on: "2024-01-01" },
+            { id: 2, status: "INACTIVE", created_on: "2026-12-01" },
+            { id: 3, status: "ACTIVE", created_on: "2026-11-01" }
+        ];
+
+        expect(getViewableProcurementTrackers(trackers).map((tracker) => tracker.id)).toEqual([3, 1]);
+        expect(getViewableProcurementTrackers(undefined)).toEqual([]);
+    });
+});
+
+describe("getTrackerModificationLabel", () => {
+    const awardStep = (number) => ({ step_type: "AWARD", modification_number: number });
+    const base = { id: 1, award_type: "NEW_AWARD", agreement_mod_id: null, steps: [awardStep("Base")] };
+    const mod = (extra = {}) => ({
+        id: 2,
+        award_type: "MODIFICATION",
+        agreement_mod_id: 20,
+        steps: [awardStep(null)],
+        ...extra
+    });
+
+    it("names the initial award's tracker Base", () => {
+        expect(getTrackerModificationLabel(base)).toBe("Base");
+    });
+
+    it("shows TBD before the mod's award approval is requested", () => {
+        expect(getTrackerModificationLabel(mod())).toBe("TBD");
+    });
+
+    it("uses the number saved on the Award step once award approval is requested", () => {
+        expect(getTrackerModificationLabel(mod({ steps: [awardStep("P00002")] }))).toBe("P00002");
+    });
+
+    it("uses an awarded mod's number", () => {
+        expect(getTrackerModificationLabel(mod({ mod_number: "P00003" }))).toBe("P00003");
     });
 });
