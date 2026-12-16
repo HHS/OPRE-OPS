@@ -23,7 +23,25 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {SafeUser[]} authorizedUsers - List of users authorized for this agreement
  * @property {Function} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
  */
+
+const MOD_INSTRUCTIONS =
+    "The COR will revise the acquisition package in response to Procurement Shop review comments and complete any required reviews and approvals. Once the package is finalized, the COR will upload the final and signed versions and check this step as complete.";
+
+const STEP_COPY = {
+    award: {
+        instructions:
+            "Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents are finalized, go to the Documents Tab, upload the final and signed versions, and check this step as complete. If you have a target completion date for when the package will be finalized, enter it below.",
+        completedInstructions:
+            "Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents are finalized, go to the Documents Tab, upload the final and signed versions, and update the task below."
+    },
+    mod: {
+        instructions: MOD_INSTRUCTIONS,
+        // Not in the designs: the completed view repeats the active step's instructions.
+        completedInstructions: MOD_INSTRUCTIONS
+    }
+};
 
 /**
  * @component
@@ -38,8 +56,10 @@ const ProcurementTrackerStepTwo = ({
     authorizedUsers,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
-    isReadOnly = false
+    isReadOnly = false,
+    isContractMod = false
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const {
         isPreSolicitationPackageFinalized,
         setIsPreSolicitationPackageFinalized,
@@ -115,12 +135,7 @@ const ProcurementTrackerStepTwo = ({
             )}
             {isReadOnly && (
                 <div>
-                    <p>
-                        Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents
-                        are finalized, go to the Documents Tab, upload the final and signed versions, and check this
-                        step as complete. If you have a target completion date for when the package will be finalized,
-                        enter it below.
-                    </p>
+                    <p>{copy.instructions}</p>
                     {stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                         <div className="display-flex flex-align-center margin-top-5">
                             <FontAwesomeIcon
@@ -167,12 +182,7 @@ const ProcurementTrackerStepTwo = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
-                        <p>
-                            Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the
-                            documents are finalized, go to the Documents Tab, upload the final and signed versions, and
-                            check this step as complete. If you have a target completion date for when the package will
-                            be finalized, enter it below.
-                        </p>
+                        <p>{copy.instructions}</p>
                         <div className="display-flex flex-align-end margin-bottom-2">
                             {stepTwoData?.target_completion_date ? (
                                 <TermTag
@@ -356,11 +366,7 @@ const ProcurementTrackerStepTwo = ({
 
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents
-                        are finalized, go to the Documents Tab, upload the final and signed versions, and update the
-                        task below.
-                    </p>
+                    <p>{copy.completedInstructions}</p>
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}
