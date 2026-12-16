@@ -6,7 +6,7 @@ import useAlert from "../../hooks/use-alert.hooks";
 import { useEditAgreement, useEditAgreementDispatch } from "../Agreements/AgreementEditor/AgreementEditorContext.hooks";
 import { isDeletionRoutedToApproval } from "../BudgetLineItems/CreateBLIsAndSCs/CreateBLIsAndSCs.helpers";
 import { initialFormData } from "./ServicesComponents.constants";
-import { formatServiceComponent } from "./ServicesComponents.helpers";
+import { formatServiceComponent, hasInReviewBudgetLines } from "./ServicesComponents.helpers";
 import popValidationSuite from "./ServicesComponentForm/popValidationSuite";
 
 const POP_CONFIRMATION_MESSAGE =
@@ -17,8 +17,9 @@ const POP_CONFIRMATION_MESSAGE =
 const HAS_EXECUTING_BUDGET_LINES_MESSAGE =
     "This services component has Executing or Obligated budget lines. Move them to another services component before deleting it.";
 
-// Mirrors the backend's block (_check_no_in_review_budget_lines): deleting the SC would unassign a
-// budget line that has a pending change request, changing what the Division Director is reviewing.
+// Mirrors the backend's block (_check_no_in_review_budget_lines), but broader: it also counts pending
+// deletions and agreement-level requests. Deleting the SC would unassign a budget line that has a
+// pending change request, changing what the Division Director is reviewing.
 const HAS_IN_REVIEW_BUDGET_LINES_MESSAGE =
     "This services component has a budget line in review. Wait for the review to be decided before deleting it.";
 
@@ -354,12 +355,9 @@ const useServicesComponents = (
             return;
         }
 
-        // Same number-group matching as above, so an in-review line on a sibling legacy
-        // sub-component blocks the parent's delete too.
-        const hasInReviewBudgetLines =
-            selectedServicesComponent?.id != null &&
-            allBudgetLines.some((budgetLine) => isInSameNumberGroup(budgetLine) && budgetLine.in_review === true);
-        if (hasInReviewBudgetLines) {
+        // The same check that disables the delete icon, so the icon and this backstop can't drift
+        // apart. It matches by number group like the check above.
+        if (hasInReviewBudgetLines(selectedServicesComponent, allBudgetLines)) {
             setAlert({
                 type: "error",
                 heading: "This services component can't be deleted",

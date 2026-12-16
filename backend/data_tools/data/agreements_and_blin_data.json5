@@ -1626,7 +1626,7 @@
       id: 68,
       number: 7,
       optional: false,
-      description: "OBE-only SC -- falls through to the plain confirm, not the delete-or-keep modal",
+      description: "OBE-only SC -- shows the OBE-only Continue/Cancel modal, not the delete-or-keep modal",
       period_start: "2044-06-13T14:00:00",
       period_end: "2045-06-13T14:00:00",
       agreement_id: 524,
@@ -19506,7 +19506,7 @@
       closed: false,
     },
     {
-      // SC7 (OBE only, no Draft/Planned) -- falls through to the plain confirm modal. Dated
+      // SC7 (OBE only, no Draft/Planned) -- gets the OBE-only Continue/Cancel modal. Dated
       // outside FY2044/2045 for the same reason as SC6's OBE line above.
       id: 90008,
       budget_line_item_type: "CONTRACT",

@@ -41,7 +41,7 @@ HAS_EXECUTING_BUDGET_LINES_MESSAGE = (
 )
 
 HAS_IN_REVIEW_BUDGET_LINES_MESSAGE = (
-    "This services component has a budget line in review. " "Wait for the review to be decided before deleting it."
+    "This services component has a budget line in review. Wait for the review to be decided before deleting it."
 )
 
 
