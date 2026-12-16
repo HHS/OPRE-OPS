@@ -255,14 +255,16 @@ export const RequestAwardApproval = () => {
                         hasBLIInReview ||
                         !isStep5Completed ||
                         validationResult.hasErrors() ||
-                        !selectedVendor ||
-                        !contractNumber ||
                         !awardAmount ||
                         !awardDate ||
-                        !agreementTitle.trim() ||
                         !modificationNumber ||
-                        !purchaseOrderNumber.trim() ||
-                        !taskOrderNumber.trim() ||
+                        // A contract mod's form has no vendor, contract, title, PO or TO fields (OPS-6513).
+                        (!isContractModAward &&
+                            (!selectedVendor ||
+                                !contractNumber ||
+                                !agreementTitle.trim() ||
+                                !purchaseOrderNumber.trim() ||
+                                !taskOrderNumber.trim())) ||
                         hasMissingCLINs
                     }
                     data-cy="request-award-approval-submit"

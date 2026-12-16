@@ -201,4 +201,38 @@ describe("RequestAwardApproval", () => {
             expect(meta).toHaveAttribute("data-modification-record", JSON.stringify(modificationRecord));
         });
     });
+
+    describe("button for a contract mod's award (OPS-6513)", () => {
+        // Only the fields a mod's form shows; vendor, contract #, title, PO # and TO # stay empty.
+        const modFields = {
+            modificationNumber: "P00001",
+            awardAmount: "5000",
+            awardDate: "12/16/2026",
+            hasMissingCLINs: false
+        };
+
+        it("turns on once the CLINs and Modification fields are filled", () => {
+            renderPage({ isContractModAward: true, ...modFields });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeEnabled();
+        });
+
+        it("stays off while a mod's budget line has no CLIN", () => {
+            renderPage({ isContractModAward: true, ...modFields, hasMissingCLINs: true });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeDisabled();
+        });
+
+        it("stays off while a Modification field is empty", () => {
+            renderPage({ isContractModAward: true, ...modFields, awardAmount: "" });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeDisabled();
+        });
+
+        it("still needs the vendor, contract #, title, PO # and TO # for the initial award", () => {
+            renderPage({ isContractModAward: false, ...modFields });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeDisabled();
+        });
+    });
 });
