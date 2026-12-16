@@ -59,11 +59,14 @@ const Alert = ({ children }) => {
     }, [dispatch, waitTime, isToastMessage]);
 
     const closeToast = useCallback(() => {
-        const cameFrom = cameFromRef.current;
-        pendingFocusRef.current = [
-            ...(cameFrom?.isConnected ? [cameFrom] : []),
-            ...getFocusCandidatesAfterClose(alertRef.current)
-        ];
+        // Only hand focus back if it was in the toast; focus elsewhere (or already lost) isn't ours to move.
+        if (alertRef.current?.contains(document.activeElement)) {
+            const cameFrom = cameFromRef.current;
+            pendingFocusRef.current = [
+                ...(cameFrom?.isConnected ? [cameFrom] : []),
+                ...getFocusCandidatesAfterClose(alertRef.current)
+            ];
+        }
         dispatch(setIsActive(false));
         setIsAlertVisible(false);
     }, [dispatch]);
