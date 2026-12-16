@@ -128,10 +128,10 @@ export const RequestAwardApproval = () => {
             {isContractModAward ? (
                 <p className="margin-y-3">
                     Review the agreement details to make sure everything matches the modification award exactly. If not,
-                    make a note to the budget team on any differences. Add award information, and then send to the
-                    Budget Team for review. The Budget Team will confirm everything has been entered correctly before
-                    changing the agreement modification to Awarded which will also update any budget lines in Executing
-                    Status to Obligated Status.
+                    make a note to the budget team on any differences. Add the CLINs for each budget line, the vendor
+                    and award information, and then send to the Budget Team for review. The Budget Team will confirm
+                    everything has been entered correctly before changing the agreement modification to Awarded which
+                    will also update any budget lines in Executing Status to Obligated Status.
                 </p>
             ) : (
                 <p className="margin-y-3">

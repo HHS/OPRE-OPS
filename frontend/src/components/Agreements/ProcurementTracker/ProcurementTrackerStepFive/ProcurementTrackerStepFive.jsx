@@ -26,6 +26,7 @@ import { PROCUREMENT_STEP_STATUS, ProcurementTrackerPreAwardApprovalStatus } fro
  * @property {string} [agreementName] - The agreement name, shown in the approval page's breadcrumb
  * @property {import("../../../../types/BudgetLineTypes").BudgetLine[] | undefined} [budgetLineItems] - Array of budget line items
  * @property {number} [previousStepNumber=4] - The displayed number of the step before Pre-Award (1 on an As-Is contract mod's tracker)
+ * @property {number} [stepNumber=5] - The step's displayed number (2 on an As-Is contract mod's tracker)
  * @property {((stepNumber: number) => void) | undefined} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
  * @property {boolean} [isContractMod] - A contract mod's tracker: the step's text and alerts use the
@@ -82,6 +83,7 @@ const ProcurementTrackerStepFive = ({
     agreementName,
     budgetLineItems,
     previousStepNumber = 4,
+    stepNumber = 5,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
     isReadOnly = false,
@@ -405,7 +407,7 @@ const ProcurementTrackerStepFive = ({
                                 }}
                                 disabled={isStep5SubmitDisabled}
                             >
-                                Complete Step 5
+                                Complete Step {stepNumber}
                             </button>
                         </div>
                     </fieldset>

@@ -192,6 +192,9 @@ describe("RequestAwardApproval", () => {
                 screen.getByRole("heading", { level: 1, name: "Request Modification Award Approval" })
             ).toBeInTheDocument();
             expect(screen.getByText(/make sure everything matches the modification award exactly/)).toBeInTheDocument();
+            expect(
+                screen.getByText(/Add the CLINs for each budget line, the vendor and award information/)
+            ).toBeInTheDocument();
             const meta = screen.getByTestId("agreement-meta-accordion");
             expect(meta).toHaveTextContent("Please review the agreement details below.");
             expect(meta).toHaveAttribute("data-award-record", JSON.stringify(awardRecord));

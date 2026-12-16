@@ -1251,6 +1251,23 @@ describe("ProcurementTrackerStepFive", () => {
             expect(screen.getByText("Complete Step 5")).toBeInTheDocument();
         });
 
+        it("uses the step's displayed number on an As-Is mod's tracker", () => {
+            render(
+                <ProcurementTrackerStepFive
+                    stepStatus="PENDING"
+                    stepFiveData={mockStepData}
+                    authorizedUsers={mockAllUsers}
+                    isDisabled={false}
+                    isActiveStep={true}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    agreementId={13}
+                    stepNumber={2}
+                />
+            );
+
+            expect(screen.getByText("Complete Step 2")).toBeInTheDocument();
+        });
+
         it("button is disabled when isDisabled is true", () => {
             render(
                 <ProcurementTrackerStepFive

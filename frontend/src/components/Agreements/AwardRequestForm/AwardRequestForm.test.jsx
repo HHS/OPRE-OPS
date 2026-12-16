@@ -386,6 +386,9 @@ describe("AwardRequestForm", () => {
 
             expect(screen.getByTestId("accordion-modification-award-information")).toBeInTheDocument();
             expect(screen.getByText("Add the modification information for this contract.")).toBeInTheDocument();
+            expect(screen.getByTestId("bli-accordion-instructions")).toHaveTextContent(
+                "Hover over each budget line and click Edit CLIN to enter the Contract Line Item Number as outlined in the modification award. The budget team will double check the CLINs match the modification award exactly."
+            );
             expect(screen.getByLabelText("Modification #")).toHaveValue("P00001");
             expect(screen.getByLabelText("Modification Amount")).toBeInTheDocument();
             expect(screen.getByLabelText("Modification Date")).toBeInTheDocument();

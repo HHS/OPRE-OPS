@@ -1050,4 +1050,49 @@ describe("ProcurementTrackerStepSix", () => {
             expect(screen.getByText("None")).toBeInTheDocument();
         });
     });
+
+    describe("Contract mod wording", () => {
+        const MOD_TEXT =
+            "Once the COR receives the signed award from the Procurement Shop, they will send the award document to the Budget Team, update CLINs as they appear in the award if needed, and check this step as complete. The Budget Team will confirm all entries are correct before changing the agreement to Awarded in OPS, which also moves executing budget lines to obligated status.";
+
+        it.each(["ACTIVE", "COMPLETED"])("shows the mod's instructions on the %s step", (stepStatus) => {
+            render(
+                <ProcurementTrackerStepSix
+                    {...defaultProps}
+                    stepStatus={stepStatus}
+                    isContractMod={true}
+                />
+            );
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.queryByText(/update the Vendor and Vendor Type/)).not.toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            render(
+                <ProcurementTrackerStepSix
+                    {...defaultProps}
+                    stepStatus="ACTIVE"
+                />
+            );
+
+            expect(screen.getByText(/update the Vendor and Vendor Type/)).toBeInTheDocument();
+            expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
+        });
+
+        it("labels the step with its displayed number on an As-Is mod's tracker", () => {
+            render(
+                <ProcurementTrackerStepSix
+                    {...defaultProps}
+                    stepStatus="ACTIVE"
+                    stepSixData={{ ...defaultProps.stepSixData, approval_requested: true, approval_status: "PENDING" }}
+                    isContractMod={true}
+                    stepNumber={3}
+                />
+            );
+
+            expect(screen.getByRole("button", { name: "Complete Step 3" })).toBeInTheDocument();
+            expect(screen.getByText(/Please complete step 3 below/)).toBeInTheDocument();
+        });
+    });
 });

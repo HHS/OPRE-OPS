@@ -156,7 +156,9 @@ const AwardRequestForm = ({
                 instructions={
                     isEditMode
                         ? "Hover over each budget line and click Edit CLIN to edit the Contract Line Item Number as outlined in the award."
-                        : "Hover over each budget line and click Add CLIN to enter the Contract Line Item Number as outlined in the award. The budget team will double check the CLINs match the award exactly."
+                        : isContractMod
+                          ? "Hover over each budget line and click Edit CLIN to enter the Contract Line Item Number as outlined in the modification award. The budget team will double check the CLINs match the modification award exactly."
+                          : "Hover over each budget line and click Add CLIN to enter the Contract Line Item Number as outlined in the award. The budget team will double check the CLINs match the award exactly."
                 }
                 budgetLineItems={agreement?.budget_line_items ?? []}
                 agreement={agreement}

@@ -287,6 +287,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isActiveStep={isActiveStep}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_3 && step.step_number === 3 && (
@@ -309,6 +310,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_4 && step.step_number === 4 && (
@@ -332,6 +334,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 agreementName={agreement?.name}
                                 budgetLineItems={trackerBudgetLines}
                                 previousStepNumber={displayNumberOf(step.step_number) - 1}
+                                stepNumber={displayNumberOf(step.step_number)}
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
                                 isContractMod={isContractMod}
@@ -363,6 +366,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
+                                stepNumber={displayNumberOf(step.step_number)}
                             />
                         )}
                     </StepBuilderAccordion>
