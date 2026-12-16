@@ -99,11 +99,12 @@ export const SaveChangesAndExitModal = ({
                 <div
                     className="usa-modal"
                     ref={modalRef}
+                    style={{ maxWidth: "32rem" }}
                 >
                     <div className="usa-modal__content">
-                        <div className="usa-modal__main">
+                        <div className="usa-modal__main padding-top-0">
                             <h2
-                                className="usa-modal__heading font-family-sans"
+                                className="usa-modal__heading font-family-sans line-height-sans-2"
                                 id="ops-modal-heading"
                                 style={{ fontSize: "1.2188rem" }}
                             >
@@ -128,9 +129,12 @@ export const SaveChangesAndExitModal = ({
                                     <p id="ops-modal-description">{description}</p>
                                 </div>
                             )}
-                            <div className="usa-modal__footer">
-                                <ul className="usa-button-group">
-                                    <li className="usa-button-group__item">
+                            <div className="usa-modal__footer margin-top-4">
+                                <ul
+                                    className="usa-button-group margin-x-0"
+                                    style={{ gap: "1.25rem" }}
+                                >
+                                    <li className="usa-button-group__item margin-0">
                                         <button
                                             type="button"
                                             className="usa-button"
@@ -143,7 +147,7 @@ export const SaveChangesAndExitModal = ({
                                             {actionButtonText}
                                         </button>
                                     </li>
-                                    <li className="usa-button-group__item">
+                                    <li className="usa-button-group__item margin-0">
                                         <button
                                             type="button"
                                             data-cy="cancel-action"
@@ -154,7 +158,7 @@ export const SaveChangesAndExitModal = ({
                                         </button>
                                     </li>
                                     {tertiaryButtonText && (
-                                        <li className="usa-button-group__item">
+                                        <li className="usa-button-group__item margin-0">
                                             <button
                                                 type="button"
                                                 data-cy="tertiary-action"

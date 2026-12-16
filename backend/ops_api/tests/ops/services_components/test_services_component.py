@@ -5,7 +5,10 @@ from flask import url_for
 
 from models import (
     AgreementType,
+    BudgetLineItemChangeRequest,
     BudgetLineItemStatus,
+    ChangeRequestStatus,
+    ChangeRequestType,
     ContractAgreement,
     ContractBudgetLineItem,
     ContractType,
@@ -809,6 +812,44 @@ def test_delete_sc_blocked_with_executing_or_obligated_bli_via_api(
     assert unchanged_bli is not None
     assert unchanged_bli.services_component_id == test_service_component.id
 
+    loaded_db.delete(unchanged_bli)
+    loaded_db.commit()
+
+
+def test_delete_sc_blocked_with_in_review_bli_via_api(auth_client, loaded_db, test_service_component):
+    """An SC with a budget line in review (a pending change request) can't be deleted: the delete
+    would unassign a line the Division Director is reviewing. Nothing is mutated."""
+    bli = ContractBudgetLineItem(
+        line_description="In-review BLI blocking SC deletion",
+        agreement_id=test_service_component.agreement_id,
+        services_component_id=test_service_component.id,
+        amount=40000.00,
+        status=BudgetLineItemStatus.PLANNED,
+        created_by=1,
+    )
+    loaded_db.add(bli)
+    loaded_db.commit()
+    change_request = BudgetLineItemChangeRequest(
+        budget_line_item_id=bli.id,
+        agreement_id=test_service_component.agreement_id,
+        change_request_type=ChangeRequestType.BUDGET_LINE_ITEM_CHANGE_REQUEST,
+        status=ChangeRequestStatus.IN_REVIEW,
+        requested_change_data={"amount": 50000.00},
+        created_by=1,
+    )
+    loaded_db.add(change_request)
+    loaded_db.commit()
+    bli_id = bli.id
+
+    response = auth_client.delete(url_for("api.services-component-item", id=test_service_component.id))
+    assert response.status_code == 400
+    assert "budget line in review" in str(response.json)
+
+    assert loaded_db.get(ServicesComponent, test_service_component.id) is not None
+    unchanged_bli = loaded_db.get(ContractBudgetLineItem, bli_id)
+    assert unchanged_bli.services_component_id == test_service_component.id
+
+    loaded_db.delete(change_request)
     loaded_db.delete(unchanged_bli)
     loaded_db.commit()
 

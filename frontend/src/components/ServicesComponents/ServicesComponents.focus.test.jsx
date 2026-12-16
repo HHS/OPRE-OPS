@@ -99,16 +99,16 @@ describe("ServicesComponents — keyboard focus after editing or deleting an SC 
         expect(screen.getByRole("button", { name: "Add Services Component" })).toHaveFocus();
     });
 
-    it("moves focus to Add Services Component after confirming the generic delete modal (SC with only an OBE line)", async () => {
+    it("moves focus to Add Services Component after confirming the OBE-only Continue modal", async () => {
         const user = userEvent.setup();
-        // An OBE line keeps the SC from being "empty" (AC1), so the generic confirm modal still
-        // appears rather than the Draft/Planned choice modal (AC2/AC3 don't apply to OBE-only SCs).
+        // An OBE line keeps the SC from being "empty" (AC1), so the OBE-only Continue modal appears
+        // rather than the Draft/Planned keep-or-delete choice.
         renderServicesComponents({
             allBudgetLines: [{ id: 1, status: "PLANNED", is_obe: true, services_component_id: 12 }]
         });
 
         await user.click(screen.getByRole("button", { name: "Delete Services Component 2" }));
-        await user.click(screen.getByRole("button", { name: "Delete" }));
+        await user.click(screen.getByRole("button", { name: "Continue" }));
 
         expect(screen.queryByRole("button", { name: "Delete Services Component 2" })).not.toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Add Services Component" })).toHaveFocus();
@@ -206,6 +206,18 @@ describe("ServicesComponents — AC4 disabled delete icon, wired end-to-end (OPS
         expect(deleteButton).toHaveAttribute("aria-disabled", "true");
         expect(deleteButton).toHaveAccessibleDescription(
             "This services component has an Executing budget line and can't be deleted."
+        );
+    });
+
+    it("disables the delete icon with the in-review tooltip when allBudgetLines contains a matching line in review", () => {
+        renderServicesComponents({
+            allBudgetLines: [{ services_component_id: 12, status: "PLANNED", in_review: true }]
+        });
+
+        const deleteButton = screen.getByRole("button", { name: "Delete Services Component 2" });
+        expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+        expect(deleteButton).toHaveAccessibleDescription(
+            "This services component has a budget line in review and can't be deleted."
         );
     });
 

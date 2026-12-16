@@ -869,7 +869,8 @@
       // Seeded for manual testing of SC deletion with budget lines (OPS-3268 UX feedback,
       // 11/18 collab): one SC per scenario, pre-seeded with the budget line(s) that scenario
       // needs, so each of the 4 new AC can be exercised in isolation without constructing data
-      // by hand. Modeled on CONTRACT #523 above.
+      // by hand. Modeled on CONTRACT #523 above, and Awarded like it (procurement_action 124),
+      // so a non-superuser's Planned-line delete applies right away as a Modified LOE edit.
       //
       // Their budget lines (below, at the end of contract_budget_line_item) use explicit `id`s
       // rather than relying on auto-increment: BudgetLineItem.id is one sequence shared by every
@@ -888,7 +889,7 @@
       // SC5: AC2 -- a DRAFT + a PLANNED line, both deleted (or kept) together.
       // SC6: AC2 + AC3 -- DRAFT + PLANNED + an OBE line; OBE is always kept/unassigned
       //   regardless of what's chosen for the other two.
-      // SC7: AC3 -- only an OBE line; falls through to the plain confirm, not the 3-way
+      // SC7: AC3 -- only an OBE line; the OBE-only Continue/Cancel modal, not the 3-way
       //   choice modal.
       // SC8: AC4 -- one OBLIGATED line; delete icon is disabled with a tooltip.
       // No SC9/Executing scenario: an Executing line on a genuinely Awarded agreement IS
@@ -1625,7 +1626,7 @@
       id: 68,
       number: 7,
       optional: false,
-      description: "OBE-only SC -- falls through to the plain confirm, not the delete-or-keep modal",
+      description: "OBE-only SC -- shows the OBE-only Continue/Cancel modal, not the delete-or-keep modal",
       period_start: "2044-06-13T14:00:00",
       period_end: "2045-06-13T14:00:00",
       agreement_id: 524,
@@ -1914,6 +1915,19 @@
       need_by_date: "2044-06-20",
       action_description: "Initial award for CONTRACT #530: Contract Mod E2E Fixture",
       comments: "Seeded for the contract mod E2E specs (OPS-6513).",
+      created_by: 503,
+    },
+    {
+      // Makes CONTRACT #524 Awarded, the case OPS-3268 is about: a Planned line's delete then
+      // applies right away (recorded as a Modified LOE edit) instead of going to approval.
+      id: 124,
+      agreement_id: 524,
+      award_type: "NEW_AWARD",
+      status: "AWARDED",
+      date_awarded_obligated: "2044-06-20",
+      need_by_date: "2044-06-20",
+      action_description: "Initial award for CONTRACT #524: SC Deletion Test Fixture (OPS-3268)",
+      comments: "Seeded for manual testing of SC deletion on an Awarded agreement (OPS-3268).",
       created_by: 503,
     },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
@@ -19492,7 +19506,7 @@
       closed: false,
     },
     {
-      // SC7 (OBE only, no Draft/Planned) -- falls through to the plain confirm modal. Dated
+      // SC7 (OBE only, no Draft/Planned) -- gets the OBE-only Continue/Cancel modal. Dated
       // outside FY2044/2045 for the same reason as SC6's OBE line above.
       id: 90008,
       budget_line_item_type: "CONTRACT",
@@ -19525,6 +19539,7 @@
       date_needed: "2044-07-01T14:00:00",
       proc_shop_fee_percentage: 0,
       services_component_id: 69,
+      procurement_action_id: 124,
       on_hold: false,
       certified: false,
       closed: false,
