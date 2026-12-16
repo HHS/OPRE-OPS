@@ -22,7 +22,26 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {SafeUser[]} authorizedUsers - List of users authorized for this agreement
  * @property {boolean} isDisabled - Whether step controls should be disabled
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's text uses the modification wording
  */
+
+const STEP_COPY = {
+    award: {
+        instructions:
+            "Once the pre-solicitation package is sufficiently drafted and signed by all parties, send it to the Procurement Shop and check this step as complete.",
+        completedInstructions:
+            "When the pre-solicitation package has been sufficiently drafted and signed by all parties, send it to the Procurement Shop and update the task below.",
+        checkbox: "The pre-solicitation package has been sent to the Procurement Shop for review"
+    },
+    mod: {
+        instructions:
+            "Once the initial acquisition package (requirements document, market research, IGCE, and acquisition plan) is drafted, the COR will submit it to the Procurement Shop via HCAS and check this step as complete.",
+        // Not in the designs: the completed view repeats the active step's instructions.
+        completedInstructions:
+            "Once the initial acquisition package (requirements document, market research, IGCE, and acquisition plan) is drafted, the COR will submit it to the Procurement Shop via HCAS and check this step as complete.",
+        checkbox: "The initial acquisition package has been sent to the Procurement Shop for review"
+    }
+};
 
 /**
  * @component
@@ -37,8 +56,10 @@ const ProcurementTrackerStepOne = ({
     authorizedUsers,
     isDisabled,
     onDirtyChange = undefined,
-    isReadOnly = false
+    isReadOnly = false,
+    isContractMod = false
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const {
         isPreSolicitationPackageSent,
         setIsPreSolicitationPackageSent,
@@ -79,10 +100,7 @@ const ProcurementTrackerStepOne = ({
             )}
             {isReadOnly && (
                 <div>
-                    <p>
-                        Once the pre-solicitation package is sufficiently drafted and signed by all parties, send it to
-                        the Procurement Shop and check this step as complete.
-                    </p>
+                    <p>{copy.instructions}</p>
                     {stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                         <div className="display-flex flex-align-center margin-top-5">
                             <FontAwesomeIcon
@@ -91,9 +109,7 @@ const ProcurementTrackerStepOne = ({
                                 className="margin-right-1 flex-shrink-0 text-primary-darker"
                                 aria-hidden="true"
                             />
-                            <p className="margin-y-0">
-                                The pre-solicitation package has been sent to the Procurement Shop for review
-                            </p>
+                            <p className="margin-y-0">{copy.checkbox}</p>
                         </div>
                     )}
                     <dl className="display-flex flex-wrap">
@@ -116,10 +132,7 @@ const ProcurementTrackerStepOne = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
-                        <p>
-                            Once the pre-solicitation package is sufficiently drafted and signed by all parties, send it
-                            to the Procurement Shop and check this step as complete.
-                        </p>
+                        <p>{copy.instructions}</p>
                         <div className="usa-checkbox">
                             <input
                                 className="usa-checkbox__input"
@@ -135,7 +148,7 @@ const ProcurementTrackerStepOne = ({
                                 className="usa-checkbox__label"
                                 htmlFor="step-1-checkbox"
                             >
-                                The pre-solicitation package has been sent to the Procurement Shop for review
+                                {copy.checkbox}
                             </label>
                         </div>
                         <div className="display-flex flex-align-center">
@@ -203,10 +216,7 @@ const ProcurementTrackerStepOne = ({
 
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        When the pre-solicitation package has been sufficiently drafted and signed by all parties, send
-                        it to the Procurement Shop and update the task below.
-                    </p>
+                    <p>{copy.completedInstructions}</p>
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}
@@ -214,9 +224,7 @@ const ProcurementTrackerStepOne = ({
                             className="margin-right-1 flex-shrink-0 text-primary-darker"
                             aria-hidden="true"
                         />
-                        <p className="margin-y-0">
-                            The pre-solicitation package has been sent to the Procurement Shop for review
-                        </p>
+                        <p className="margin-y-0">{copy.checkbox}</p>
                     </div>
                     <dl className="display-flex flex-wrap">
                         <TermTag

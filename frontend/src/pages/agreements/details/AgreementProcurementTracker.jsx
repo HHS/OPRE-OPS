@@ -251,6 +251,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isDisabled={isStepDisabled}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
                             />
                         )}
                         {IS_PROCUREMENT_TRACKER_READY_MAP.STEP_2 && step.step_number === 2 && (
