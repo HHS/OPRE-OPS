@@ -379,4 +379,52 @@ describe("AwardRequestForm", () => {
             expect(screen.queryByTestId("summary-box")).not.toBeInTheDocument();
         });
     });
+
+    describe("contract mod (OPS-6513)", () => {
+        it("replaces the title, vendor and award sections with Modification Award Information", () => {
+            renderForm({ isContractMod: true, modificationNumber: "P00001", modificationNumberOptions: ["P00001"] });
+
+            expect(screen.getByTestId("accordion-modification-award-information")).toBeInTheDocument();
+            expect(screen.getByText("Add the modification information for this contract.")).toBeInTheDocument();
+            expect(screen.getByLabelText("Modification #")).toHaveValue("P00001");
+            expect(screen.getByLabelText("Modification Amount")).toBeInTheDocument();
+            expect(screen.getByLabelText("Modification Date")).toBeInTheDocument();
+            for (const testId of [
+                "accordion-update-agreement-title",
+                "accordion-vendor-information",
+                "accordion-current-award-information"
+            ]) {
+                expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+            }
+            for (const label of ["Agreement Title", "Vendor", "Contract #", "Purchase Order #", "Task Order #"]) {
+                expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+            }
+            // The rest of the form stays.
+            expect(screen.getByTestId("accordion-upload-signed-award")).toBeInTheDocument();
+            expect(screen.getByLabelText("Notes (Optional)")).toBeInTheDocument();
+        });
+
+        it("uses Edit copy for the Budget Team", () => {
+            renderForm({ isContractMod: true, mode: "edit" });
+
+            expect(screen.getByText("Edit the modification information for this contract.")).toBeInTheDocument();
+        });
+
+        it("validates the Modification # as it changes", () => {
+            const onModificationNumberChange = vi.fn();
+            const runValidate = vi.fn();
+            renderForm({
+                isContractMod: true,
+                modificationNumber: "P00001",
+                modificationNumberOptions: ["P00001", "P00002"],
+                onModificationNumberChange,
+                runValidate
+            });
+
+            fireEvent.change(screen.getByLabelText("Modification #"), { target: { value: "P00002" } });
+
+            expect(onModificationNumberChange).toHaveBeenCalledWith("P00002");
+            expect(runValidate).toHaveBeenCalledWith("modificationNumber", "P00002");
+        });
+    });
 });

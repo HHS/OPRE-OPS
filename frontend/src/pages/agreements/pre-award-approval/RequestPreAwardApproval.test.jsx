@@ -32,9 +32,12 @@ vi.mock("../../../App", () => ({
 
 vi.mock("../../../components/Agreements/AgreementMetaAccordion", () => ({
     __esModule: true,
-    default: (/** @type {{ awardRecord?: any; modificationRecord?: any; instructions: string }} */ props) => (
+    default: (
+        /** @type {{ awardRecord?: any; modificationRecord?: any; showRequisitionInfo?: boolean; instructions: string }} */ props
+    ) => (
         <div
             data-testid="meta-accordion"
+            data-show-requisition-info={String(props.showRequisitionInfo ?? false)}
             data-award-record={JSON.stringify(props.awardRecord ?? null)}
             data-modification-record={JSON.stringify(props.modificationRecord ?? null)}
         >
@@ -589,6 +592,8 @@ describe("RequestPreAwardApproval", () => {
             const meta = screen.getByTestId("meta-accordion");
             expect(meta).toHaveAttribute("data-award-record", "null");
             expect(meta).toHaveAttribute("data-modification-record", "null");
+            expect(meta).toHaveAttribute("data-show-requisition-info", "false");
+            expect(screen.getByRole("heading", { name: "Upload Final Consensus Memo (optional)" })).toBeInTheDocument();
             expect(screen.getByTestId("budget-lines-review-accordion")).toHaveAttribute(
                 "data-show-clin-column",
                 "false"
@@ -615,6 +620,9 @@ describe("RequestPreAwardApproval", () => {
             expect(meta).toHaveTextContent("Please review the agreement details below.");
             expect(meta).toHaveAttribute("data-award-record", JSON.stringify(awardRecord));
             expect(meta).toHaveAttribute("data-modification-record", JSON.stringify(modificationRecord));
+            expect(meta).toHaveAttribute("data-show-requisition-info", "true");
+            // The mod's design has no Final Consensus Memo upload.
+            expect(screen.queryByRole("heading", { name: "Upload Final Consensus Memo (optional)" })).toBeNull();
             const budgetLines = screen.getByTestId("budget-lines-review-accordion");
             expect(budgetLines).toHaveAttribute("data-show-clin-column", "true");
             expect(budgetLines).toHaveAttribute("data-clin-read-only", "true");

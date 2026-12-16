@@ -228,6 +228,7 @@ export const RequestPreAwardApproval = () => {
                 isAgreementAwarded={isContractMod}
                 awardRecord={isContractMod ? awardRecord : null}
                 modificationRecord={modificationRecord}
+                showRequisitionInfo={isContractMod}
             />
 
             {/* Budget Lines and Executing Total */}
@@ -243,88 +244,90 @@ export const RequestPreAwardApproval = () => {
                 showBudgetLineErrors={!hasBLIInReview}
             />
 
-            {/* Upload Final Consensus Memo */}
-            <Accordion
-                heading="Upload Final Consensus Memo (optional)"
-                level={2}
-            >
-                <p>Please upload the Final Consensus Memo so the Division Director can review it.</p>
+            {/* Upload Final Consensus Memo -- not on a contract mod's page (OPS-6513, per Figma) */}
+            {!isContractMod && (
+                <Accordion
+                    heading="Upload Final Consensus Memo (optional)"
+                    level={2}
+                >
+                    <p>Please upload the Final Consensus Memo so the Division Director can review it.</p>
 
-                <div className="usa-form-group margin-top-3">
-                    <FileUploadButton
-                        id="consensus-memo-upload"
-                        acceptedFileTypes=".pdf,.doc,.docx,.xls,.xlsx"
-                        onFileChange={handleFileChange}
-                        selectedFile={selectedFile}
-                        label="Final Consensus Memo"
-                        disabled={isUploadDisabled}
-                        disabledTooltip={uploadDisabledReason}
-                        buttonText="Upload File"
-                    />
-                </div>
-
-                {uploadError && (
-                    <div className="usa-alert usa-alert--error usa-alert--slim margin-top-2">
-                        <div className="usa-alert__body">
-                            <p className="usa-alert__text">{uploadError}</p>
-                        </div>
+                    <div className="usa-form-group margin-top-3">
+                        <FileUploadButton
+                            id="consensus-memo-upload"
+                            acceptedFileTypes=".pdf,.doc,.docx,.xls,.xlsx"
+                            onFileChange={handleFileChange}
+                            selectedFile={selectedFile}
+                            label="Final Consensus Memo"
+                            disabled={isUploadDisabled}
+                            disabledTooltip={uploadDisabledReason}
+                            buttonText="Upload File"
+                        />
                     </div>
-                )}
 
-                {selectedFile && !isUploading && (
-                    <div className="margin-top-2">
-                        <button
-                            type="button"
-                            className="usa-button"
-                            onClick={handleFileUpload}
-                            disabled={
-                                !ENABLE_UPLOAD_CONSENSUS_MEMO ||
-                                !isStep4Completed ||
-                                isUploading ||
-                                isSubmitting ||
-                                hasApprovalBeenRequested ||
-                                hasBLIInReview
-                            }
-                            title={
-                                !ENABLE_UPLOAD_CONSENSUS_MEMO
-                                    ? "Document upload functionality is currently unavailable"
-                                    : !isStep4Completed
-                                      ? "Step 4 (Evaluation) must be completed before uploading documents"
-                                      : hasApprovalBeenRequested
-                                        ? "Pre-Award approval has already been requested"
-                                        : hasBLIInReview
-                                          ? "Cannot upload documents while budget lines have pending change requests"
-                                          : ""
-                            }
-                        >
-                            Confirm Upload
-                        </button>
-                    </div>
-                )}
-
-                {isUploading && (
-                    <div className="margin-top-2">
-                        <p className="text-bold">Uploading...</p>
-                    </div>
-                )}
-
-                {preAwardMemoDocuments && preAwardMemoDocuments.length > 0 && (
-                    <div className="margin-top-3">
-                        <p className="text-bold">Uploaded Documents:</p>
-                        {preAwardMemoDocuments.map((doc) => (
-                            <div
-                                key={doc.id}
-                                className="padding-2 bg-base-lightest margin-top-1"
-                            >
-                                <p className="margin-0">
-                                    <span className="text-bold">{doc.document_name}</span>
-                                    {doc.document_size && <span> ({doc.document_size} MB)</span>}
-                                </p>
+                    {uploadError && (
+                        <div className="usa-alert usa-alert--error usa-alert--slim margin-top-2">
+                            <div className="usa-alert__body">
+                                <p className="usa-alert__text">{uploadError}</p>
                             </div>
-                        ))}
-                    </div>
-                )}
-            </Accordion>
+                        </div>
+                    )}
+
+                    {selectedFile && !isUploading && (
+                        <div className="margin-top-2">
+                            <button
+                                type="button"
+                                className="usa-button"
+                                onClick={handleFileUpload}
+                                disabled={
+                                    !ENABLE_UPLOAD_CONSENSUS_MEMO ||
+                                    !isStep4Completed ||
+                                    isUploading ||
+                                    isSubmitting ||
+                                    hasApprovalBeenRequested ||
+                                    hasBLIInReview
+                                }
+                                title={
+                                    !ENABLE_UPLOAD_CONSENSUS_MEMO
+                                        ? "Document upload functionality is currently unavailable"
+                                        : !isStep4Completed
+                                          ? "Step 4 (Evaluation) must be completed before uploading documents"
+                                          : hasApprovalBeenRequested
+                                            ? "Pre-Award approval has already been requested"
+                                            : hasBLIInReview
+                                              ? "Cannot upload documents while budget lines have pending change requests"
+                                              : ""
+                                }
+                            >
+                                Confirm Upload
+                            </button>
+                        </div>
+                    )}
+
+                    {isUploading && (
+                        <div className="margin-top-2">
+                            <p className="text-bold">Uploading...</p>
+                        </div>
+                    )}
+
+                    {preAwardMemoDocuments && preAwardMemoDocuments.length > 0 && (
+                        <div className="margin-top-3">
+                            <p className="text-bold">Uploaded Documents:</p>
+                            {preAwardMemoDocuments.map((doc) => (
+                                <div
+                                    key={doc.id}
+                                    className="padding-2 bg-base-lightest margin-top-1"
+                                >
+                                    <p className="margin-0">
+                                        <span className="text-bold">{doc.document_name}</span>
+                                        {doc.document_size && <span> ({doc.document_size} MB)</span>}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </Accordion>
+            )}
 
             {/* Submit Error Alert */}
             {submitError && (

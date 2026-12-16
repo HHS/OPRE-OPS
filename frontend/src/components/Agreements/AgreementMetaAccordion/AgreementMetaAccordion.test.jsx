@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { NO_DATA } from "../../../constants";
 import { convertCodeForDisplay } from "../../../helpers/utils";
@@ -368,41 +368,85 @@ describe("AgreementMetaAccordion", () => {
         });
 
         describe("for a contract modification (OPS-6513)", () => {
-            it("shows the mod's Modification Date, # and Total instead of Award Date and Award Total", () => {
+            const modificationRecord = {
+                award_date: "2026-11-02",
+                modification_number: "P00002",
+                award_amount: "250000.00",
+                purchase_order_number: "PO-MOD",
+                task_order_number: null,
+                requisition_number: "REQ-7",
+                requisition_approval_date: "2026-10-20"
+            };
+            const labels = () => screen.getAllByRole("term").map((term) => term.textContent);
+
+            it("shows the mod's Modification Date, # and Total in the Figma order, instead of Award Date and Award Total", () => {
                 renderAwarded({
-                    awardRecord,
+                    awardRecord: { ...awardRecord, purchase_order_number: "PO-AWARD", task_order_number: "TO-AWARD" },
                     awardTotal: 1234567.5,
-                    modificationRecord: {
-                        award_date: "2026-11-02",
-                        modification_number: "P00002",
-                        award_amount: "250000.00"
-                    }
+                    modificationRecord
                 });
 
                 expect(screen.queryByText("Award Date")).not.toBeInTheDocument();
                 expect(screen.queryByText("Award Total")).not.toBeInTheDocument();
-                expect(screen.getByText("Modification Date")).toBeInTheDocument();
+                const left = labels();
+                const order = [
+                    "Vendor",
+                    "Vendor ID",
+                    "Vendor Type",
+                    "Contract #",
+                    "Purchase Order #",
+                    "Task Order #",
+                    "Modification Date",
+                    "Modification #",
+                    "Modification Total"
+                ];
+                expect(left.filter((label) => order.includes(label))).toEqual(order);
                 expect(screen.getByText("11/2/2026")).toBeInTheDocument();
-                expect(screen.getByText("Modification #")).toBeInTheDocument();
                 expect(screen.getByText("P00002")).toBeInTheDocument();
-                expect(screen.getByText("Modification Total")).toBeInTheDocument();
                 // The mod's own amount, not the initial award's or the agreement total.
                 expect(screen.getByText("$250,000.00")).toBeInTheDocument();
                 expect(screen.queryByText("$1,234,567.50")).not.toBeInTheDocument();
-                expect(screen.queryByText("6/26/2024")).not.toBeInTheDocument();
-                // Contract # and vendor still come from the initial award.
+                // Order numbers: the mod's own, else the initial award's.
+                expect(screen.getByText("PO-MOD")).toBeInTheDocument();
+                expect(screen.getByText("TO-AWARD")).toBeInTheDocument();
+                // Contract # and vendor come from the initial award.
+                expect(screen.getByText("CT-1234567890")).toBeInTheDocument();
                 expect(screen.getByText("123456789")).toBeInTheDocument();
+                // Requisition only where the page asks for it.
+                expect(screen.queryByText("Requisition #")).not.toBeInTheDocument();
+            });
+
+            it("adds the mod's Requisition # and date before the Modification terms when asked (Pre-Award)", () => {
+                renderAwarded({ awardRecord, modificationRecord, showRequisitionInfo: true });
+
+                const left = labels();
+                expect(left.indexOf("Requisition #")).toBeGreaterThan(left.indexOf("Task Order #"));
+                expect(left.indexOf("Requisition Approval Date")).toBe(left.indexOf("Requisition #") + 1);
+                expect(left.indexOf("Modification Date")).toBeGreaterThan(left.indexOf("Requisition Approval Date"));
+                expect(screen.getByText("REQ-7")).toBeInTheDocument();
+                expect(screen.getByText("10/20/2026")).toBeInTheDocument();
             });
 
             it("shows TBD for a mod still in procurement", () => {
-                const { unmount } = renderAwarded({ awardRecord, awardTotal: 1234567.5 });
-                const withAward = screen.queryAllByText(NO_DATA).length;
-                unmount();
+                renderAwarded({ awardRecord, modificationRecord: {}, showRequisitionInfo: true });
+                const valueOf = (label) =>
+                    within(
+                        screen
+                            .getAllByTestId("term-container")
+                            .find((term) => within(term).queryByRole("term")?.textContent === label)
+                    ).getByRole("definition");
 
-                renderAwarded({ awardRecord, awardTotal: 1234567.5, modificationRecord: {} });
-
-                // Award Date and Award Total had values; Modification Date, # and Total are all TBD.
-                expect(screen.queryAllByText(NO_DATA)).toHaveLength(withAward + 3);
+                for (const label of [
+                    "Purchase Order #",
+                    "Task Order #",
+                    "Requisition #",
+                    "Requisition Approval Date",
+                    "Modification Date",
+                    "Modification #",
+                    "Modification Total"
+                ]) {
+                    expect(valueOf(label)).toHaveTextContent(NO_DATA);
+                }
             });
         });
     });

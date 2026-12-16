@@ -200,6 +200,7 @@ export const RequestAwardApproval = () => {
             />
 
             <AwardRequestForm
+                isContractMod={isContractModAward}
                 agreement={agreement}
                 vendors={vendors}
                 selectedVendor={selectedVendor}

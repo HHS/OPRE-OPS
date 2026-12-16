@@ -256,7 +256,7 @@ export default function useRequestAwardApproval(agreementId) {
      * Run validation for a specific field
      */
     const runValidate = (fieldName, value) => {
-        suite.run({ [fieldName]: value }, fieldName);
+        suite.run({ [fieldName]: value, isContractMod: isContractModAward }, fieldName);
         setValidationResult(suite.get());
     };
 
@@ -271,6 +271,7 @@ export default function useRequestAwardApproval(agreementId) {
 
         // Run validation on all fields before submitting
         const allData = {
+            isContractMod: isContractModAward,
             vendor: selectedVendor?.id,
             contractNumber,
             awardAmount,
@@ -313,14 +314,19 @@ export default function useRequestAwardApproval(agreementId) {
                     approval_requested: true,
                     approval_requested_date: getLocalISODate(),
                     requestor_notes: notes.trim() || null,
-                    vendor_id: selectedVendor?.id,
-                    contract_number: contractNumber.trim(),
                     award_amount: parseFloat(awardAmount),
                     award_date: formatDateForApi(awardDate),
-                    agreement_title: agreementTitle.trim(),
                     modification_number: modificationNumber,
-                    purchase_order_number: purchaseOrderNumber.trim(),
-                    task_order_number: taskOrderNumber.trim()
+                    // A contract mod's form doesn't ask for these, so they're left as they are (OPS-6513).
+                    ...(isContractModAward
+                        ? {}
+                        : {
+                              vendor_id: selectedVendor?.id,
+                              contract_number: contractNumber.trim(),
+                              agreement_title: agreementTitle.trim(),
+                              purchase_order_number: purchaseOrderNumber.trim(),
+                              task_order_number: taskOrderNumber.trim()
+                          })
                 }
             }).unwrap();
 

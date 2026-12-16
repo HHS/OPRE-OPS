@@ -95,7 +95,8 @@ export const EditAwardApproval = () => {
         hasMissingCLINs,
         showModal,
         setShowModal,
-        modalProps
+        modalProps,
+        isContractModAward
     } = useEditAwardApproval(agreementId);
 
     if (isLoading) {
@@ -168,6 +169,7 @@ export const EditAwardApproval = () => {
 
             <AwardRequestForm
                 mode="edit"
+                isContractMod={isContractModAward}
                 agreement={agreement}
                 vendors={vendors}
                 selectedVendor={selectedVendor}

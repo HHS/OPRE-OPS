@@ -276,6 +276,72 @@ describe("useRequestAwardApproval — additional award fields (OPS-5892)", () =>
     });
 });
 
+describe("useRequestAwardApproval — contract mod award request (OPS-6513)", () => {
+    it("submits only the Modification #, Amount and Date, without the fields a mod's form doesn't ask for", async () => {
+        const store = setupStore();
+        const wrapper = ({ children }) => (
+            <Provider store={store}>
+                <MemoryRouter>{children}</MemoryRouter>
+            </Provider>
+        );
+
+        const updateStep = vi.fn(() => ({ unwrap: () => Promise.resolve({}) }));
+        useGetAgreementByIdQuery.mockReturnValue({ data: buildAgreement(), isLoading: false });
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: {
+                data: [
+                    {
+                        id: 3,
+                        status: "ACTIVE",
+                        award_type: "MODIFICATION",
+                        agreement_mod_id: 6,
+                        steps: [{ step_number: 6, id: 30 }]
+                    }
+                ]
+            },
+            isLoading: false
+        });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([updateStep, {}]);
+        useGetServicesComponentsListQuery.mockReturnValue({ data: [], isLoading: false });
+        useGetVendorsQuery.mockReturnValue({ data: [], isLoading: false });
+        useUpdateBudgetLineItemMutation.mockReturnValue([vi.fn(), {}]);
+
+        const { result } = renderHook(() => useRequestAwardApproval(1), { wrapper });
+        await waitFor(() => expect(result.current.modificationNumber).toBe("P00001"));
+        expect(result.current.isContractModAward).toBe(true);
+
+        // No vendor, contract #, PO # or Task Order #: the mod's form doesn't show them.
+        act(() => {
+            result.current.setAwardAmount("250000");
+            result.current.setAwardDate("05/01/2026");
+        });
+
+        await act(async () => {
+            await result.current.handleSubmit();
+        });
+
+        expect(updateStep).toHaveBeenCalledTimes(1);
+        const { data } = updateStep.mock.calls[0][0];
+        expect(data).toEqual(
+            expect.objectContaining({
+                approval_requested: true,
+                award_amount: 250000,
+                award_date: "05/01/2026", // formatDateForApi is mocked to pass dates through
+                modification_number: "P00001"
+            })
+        );
+        for (const key of [
+            "vendor_id",
+            "contract_number",
+            "agreement_title",
+            "purchase_order_number",
+            "task_order_number"
+        ]) {
+            expect(data).not.toHaveProperty(key);
+        }
+    });
+});
+
 describe("useRequestAwardApproval — reseeding after a declined request (OPS-5892)", () => {
     /**
      * Render the hook with a step 6 that already holds a previous submission's values,
