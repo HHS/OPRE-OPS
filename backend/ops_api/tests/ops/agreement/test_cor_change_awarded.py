@@ -854,8 +854,8 @@ def _latest_review_event(loaded_db):
 def test_declining_a_cor_change_keeps_the_cor_and_its_card_pending(
     cor_change_in_review, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
 ):
-    """A decline leaves every edit made after award applied and pending (OPS-6673), a COR change
-    included, so the COR can send it again without redoing it. Planned lines stay Planned."""
+    """A decline leaves a COR change applied and pending (OPS-6673), like the other edits made
+    after award, so the COR can send it again without redoing it. Planned lines stay Planned."""
     agreement, request_id = cor_change_in_review(with_planned_line=True)
     [planned] = loaded_db.scalars(
         select(ContractBudgetLineItem).where(

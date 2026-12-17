@@ -3,7 +3,8 @@
 The user bundles the agreement's pending "Edits That Require a Contract Modification" with any
 Planned budget lines they want to execute, and sends them to the Division Director. Approval
 creates the ``AgreementMod``, attaches the edits to it and executes the budget lines; a decline
-leaves every edit, a COR change included, applied and pending for the next request (OPS-6673).
+leaves every edit pending for the next request, with Modified LOE edits and a COR change still
+applied (OPS-6673).
 Only one request per agreement can be in review at a time.
 
 An agreement has one contract mod in procurement at a time (OPS-6513). While one is in
@@ -238,8 +239,10 @@ class ContractModificationRequestService:
         return request
 
     def _decline(self, request: ContractModificationRequest) -> None:
-        """Every edit stays applied and pending, a COR change included, so the user can send it
-        again (OPS-6673). The edits stay on the declined request, as the record of what was declined."""
+        """Every edit stays pending, with Modified LOE edits and a COR change still applied, so the
+        user can send them again (OPS-6673). The request's edits stay linked but keep changing
+        while pending, so the review event and its "Contract Modification Declined" history entry
+        are the record of what was declined."""
         request.status = ContractModificationRequestStatus.DECLINED
 
     def _approve(self, request: ContractModificationRequest, user: User) -> None:

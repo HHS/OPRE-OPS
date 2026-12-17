@@ -55,8 +55,8 @@ class ContractModificationRequest(BaseModel):
     lines the user chose to execute. While IN_REVIEW the edits stay pending
     (``agreement_mod_id IS NULL``) and show as In Review on the Award & Modifications tab.
     Approval creates the ``AgreementMod``, attaches the edits to it, and moves the selected
-    budget lines to Executing. A decline leaves every edit, a COR change included, applied and
-    pending so the user can send them again (OPS-6673).
+    budget lines to Executing. A decline leaves every edit pending so the user can send them
+    again (OPS-6673); Modified LOE edits and a COR change stay applied.
 
     Kept separate from ``ChangeRequest`` on purpose: an ``AgreementChangeRequest`` subtype would
     lock the whole agreement via ``Agreement.change_requests_in_review``.

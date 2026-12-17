@@ -204,7 +204,8 @@ class ContractModificationRequestItemAPI(BaseItemAPI):
 
         Body: ``{"action": "APPROVE" | "DECLINE", "reviewer_notes": str | null}``. Approval
         creates the modification, attaches the edits and executes the selected budget lines. A
-        decline leaves every edit, a COR change included, applied and pending (OPS-6673).
+        decline leaves every edit pending, with Modified LOE edits and a COR change still
+        applied (OPS-6673).
 
         Raises:
             ResourceNotFoundError: The request doesn't exist (404).
