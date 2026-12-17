@@ -17,7 +17,7 @@ This skill commits locally but never pushes or opens the PR. `/create-pr` does t
 
 ## Committing
 
-Running this skill is the developer's go-ahead to commit **locally** at the points the steps name. Commits matter here: `/ops-pr-review` without a PR and `/update-story` both read `git diff origin/main...HEAD`, which shows committed changes only. A fix you don't commit is invisible to the next review round.
+Running this skill is the developer's go-ahead to commit **locally** at the points the steps name. Commits matter here: `/ops-pr-review local` reads `git diff origin/main...HEAD` and `/update-story` reads `git diff main..HEAD`, and both show committed changes only. A fix you don't commit is invisible to the next review round.
 
 - **Never push**, open a PR, or run `gh` commands that change GitHub. The developer pushes after unit and E2E tests pass locally.
 - Never amend, rebase, reset, force or switch branches. Each checkpoint is a new commit, so one round can be undone with `git revert`.
@@ -45,8 +45,8 @@ The running stack only picks up new seed data after a reseed. Don't run Docker c
 ## Step 3 — Review until nothing blocks
 
 1. Run the pre-commit checks from the root `CLAUDE.md` for every side the diff touches (frontend and/or backend). Fix failures before reviewing: the review shouldn't spend effort on things lint and tests already catch. If the checks changed files (formatting, lint fixes), commit them: `style: format and lint fixes`.
-2. Run `/ops-pr-review` through the Skill tool. Pass the PR number if a PR exists. Otherwise pass nothing, and it reviews `git diff origin/main...HEAD`. **Don't post anything to GitHub**, even if the review offers to.
-3. If the verdict is `BLOCKING`, fix each S0/S1 finding and rerun the step 1 checks. Once they pass, commit the round as one commit: `fix: address review findings round <N>`. Then run `/ops-pr-review` again. Leave S2/S3 findings for the report.
+2. Run `/ops-pr-review local` through the Skill tool. Always pass `local`, even if the branch has a PR. Without it, ops-pr-review finds the PR and reviews the pushed code on GitHub, which doesn't have this skill's unpushed commits. **Don't post anything to GitHub**, even if the review offers to.
+3. If the verdict is `BLOCKING`, fix each S0/S1 finding and rerun the step 1 checks. Once they pass, commit the round as one commit: `fix: address review findings round <N>`. Then run `/ops-pr-review local` again. Leave S2/S3 findings for the report.
 
 **Stop after 2 fix rounds** (3 reviews in total). If it still blocks, stop changing code, list the open S0/S1 findings in the report, and don't go on to Step 4. A finding that keeps coming back after a fix usually means the fix was wrong or the finding is wrong, and the developer needs to make that call.
 
@@ -54,14 +54,16 @@ The running stack only picks up new seed data after a reseed. Don't run Docker c
 
 ## Step 4 — Capture proof
 
-Follow `/visual-check` steps 2–3 to find this checkout's URLs and sign in. In a worktree the ports come from `.env`, not 3000/8080. Make a temp dir for captures: `mktemp -d /tmp/playwright-mcp/finish-story.XXXX`.
+Follow `/visual-check` steps 2–3 to find this checkout's URLs and sign in. In a worktree the ports come from `.env`, not 3000/8080.
+
+**Where screenshots go.** Pass `browser_take_screenshot` a filename relative to the repo root, under `.playwright-mcp/finish-story-<issue>/`, e.g. `.playwright-mcp/finish-story-6588/ac1-before.png`. That folder is git-ignored, it's in this checkout (so other worktrees can't overwrite it), and Playwright accepts it however its server is configured. Don't use a bare filename: it lands untracked in the repo root. Don't use a `/tmp` path either: depending on the developer's Playwright config, it's rejected as outside the allowed roots. Before the first capture, delete that folder if an earlier run left it (`rm -rf .playwright-mcp/finish-story-<issue>`), so old captures can't be mistaken for new ones.
 
 For each **UI** row of the Verification Plan, in order:
 
 1. Sign in as the row's role. Sign out first if the previous row used a different role.
-2. Go to the starting record and take a screenshot before acting: `ac<N>-before.png`.
+2. Go to the starting record and take a screenshot before acting: `.playwright-mcp/finish-story-<issue>/ac<N>-before.png`.
 3. Do the steps exactly as written, the way a tester would (click, type, select). Don't call the API or change the DOM to reach the end state.
-4. `browser_wait_for` the expected result, then take a screenshot (`ac<N>-after.png`) and run `browser_snapshot`. The accessibility tree is text evidence of what the screen says.
+4. `browser_wait_for` the expected result, then take a screenshot (`.playwright-mcp/finish-story-<issue>/ac<N>-after.png`) and run `browser_snapshot`. The accessibility tree is text evidence of what the screen says.
 5. Compare against the row's expected result. If it doesn't match, mark the row **FAILED** with what you saw instead. Don't retry with different steps to make it pass. A failed row is a real finding: go back to Step 3 to fix it, counting it as one of the 2 fix rounds, and then capture again.
 
 For each **Test only** row, check that the named test exists and passes (run just that test). If it doesn't exist, mark the row **FAILED**.
@@ -79,16 +81,16 @@ Add or replace a `## Proof` section at the end of the story file:
 
 Review: `/ops-pr-review` → NOT BLOCKING after <N> fix round(s) (<date>)
 Tested at: <short SHA of HEAD when the captures were taken>
-Captures: /tmp/playwright-mcp/finish-story.XXXX (not committed)
+Captures: <absolute path of .playwright-mcp/finish-story-<issue>/> (git-ignored, not committed)
 
 | AC | Result | Evidence |
 |----|--------|----------|
-| 1 | PASS | ac1-before.png, ac1-after.png: banner reads "Agreement updated" |
+| 1 | PASS | <captures path>/ac1-before.png, <captures path>/ac1-after.png: banner reads "Agreement updated" |
 | 2 | PASS | `test_name_here` passed |
 | 3 | FAILED | Clicked Save on agreement ID 9; no banner appeared |
 ```
 
-Screenshots stay in the temp dir. Never commit them: `/create-pr` attaches them with `gh pr create --attach`.
+Screenshots stay in the git-ignored captures folder. Never commit them: `/create-pr` attaches them with `gh pr create --attach`. They're lost if this worktree is removed, so run `/create-pr` from the same checkout.
 
 Commit the story file: `docs: record AC proof in story file`.
 
