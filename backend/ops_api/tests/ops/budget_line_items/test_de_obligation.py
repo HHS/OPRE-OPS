@@ -781,6 +781,40 @@ def test_approval_refuses_when_an_edit_is_removed_while_it_runs(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+def test_save_refused_while_a_legacy_de_obligation_is_still_pending(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """Before migration 7a1e5c9d3b20 runs, a line can still have a de-obligation the old code saved
+    without moving the line. This code would read it as applied (a $0 clear would give back money
+    never taken off), so the save is refused and nothing changes."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="LEGACY")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    loaded_db.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+    loaded_db.commit()
+    try:
+        loaded_db.execute(
+            text("UPDATE ops.budget_line_item SET requested_de_obligation_amount = 100000 WHERE id = :id"),
+            {"id": bli.id},
+        )
+        loaded_db.commit()
+
+        for amount in (0, 50000.00):
+            response = _submit_de_obligation(basic_user_auth_client, bli.id, amount)
+            assert response.status_code == 400, response.json
+            assert "requested_de_obligation_amount" in response.json["errors"]
+
+        loaded_db.expire_all()
+        line = loaded_db.get(BudgetLineItem, bli.id)
+        assert line.amount == Decimal("500000.00")
+        assert line.total_de_obligated_amount == Decimal("0")
+        assert _get_edit(loaded_db, bli.id) is None
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("ALTER TABLE ops.budget_line_item DROP COLUMN requested_de_obligation_amount"))
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
 def test_a_save_that_loaded_the_agreement_before_an_approval_doesnt_apply_it_twice(
     modified_loe_enabled,
     basic_user_auth_client,

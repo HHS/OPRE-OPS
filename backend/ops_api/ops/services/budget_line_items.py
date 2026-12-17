@@ -7,7 +7,7 @@ from typing import Any, Optional, Tuple
 from flask import current_app
 from flask_jwt_extended import current_user, get_current_user
 from loguru import logger
-from sqlalchemy import Select, String, case, cast, func, or_, select
+from sqlalchemy import Select, String, case, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectin_polymorphic, selectinload
 
@@ -142,6 +142,38 @@ def _check_line_can_be_de_obligated(agreement, budget_line_item: BudgetLineItem)
     if budget_line_item.in_review:
         raise ValidationError(
             {"status": "This budget line has a change in review. Wait for it to be approved or declined."}
+        )
+
+
+def _check_no_legacy_de_obligation(db_session, budget_line_item_id: int) -> None:
+    """Raise ValidationError while the line still has a de-obligation pending from before OPS-6672.
+
+    The old code saved a request in ``requested_de_obligation_amount`` without moving the line, and
+    migration 7a1e5c9d3b20 applies it. This code reads a pending edit as already applied, so acting
+    on one before the migration runs (the backend and schema deploys are independent) would give
+    back money that was never taken off. The column isn't mapped any more, so read it directly,
+    and only while it still exists.
+    """
+    column_exists = db_session.execute(
+        text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'ops' "
+            "AND table_name = 'budget_line_item' AND column_name = 'requested_de_obligation_amount'"
+        )
+    ).scalar()
+    if not column_exists:
+        return
+    legacy = db_session.execute(
+        text("SELECT requested_de_obligation_amount FROM ops.budget_line_item WHERE id = :id"),
+        {"id": budget_line_item_id},
+    ).scalar()
+    if legacy is not None:
+        raise ValidationError(
+            {
+                "requested_de_obligation_amount": (
+                    "This budget line's de-obligation is being updated to the new way de-obligations "
+                    "are saved. Try again in a few minutes."
+                )
+            }
         )
 
 
@@ -1104,6 +1136,7 @@ class BudgetLineItemService:
                 "BudgetLineItem",
             )
         _check_line_can_be_de_obligated(agreement, budget_line_item)
+        _check_no_legacy_de_obligation(self.db_session, budget_line_item.id)
         # Saving is allowed while a modification request is with the Division Director (the request
         # keeps the corrected edit), but not once the agreement is locked for Pre-Award (OPS-6672).
         # Lock the mod in procurement first, so a Pre-Award request can't land after this check and
