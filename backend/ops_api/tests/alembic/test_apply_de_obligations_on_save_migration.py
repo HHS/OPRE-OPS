@@ -163,32 +163,46 @@ def test_upgrade_refuses_a_pending_de_obligation_on_a_line_no_longer_obligated(l
         loaded_db.rollback()
 
 
-def test_upgrade_refuses_a_pending_de_obligation_beside_one_in_a_mod_in_procurement(loaded_db):
-    """The old code left a later request pending beside an approved one in a mod in procurement;
-    this code edits one per line and mod, so the two must be reconciled first."""
+def _a_line_in_a_mod_in_procurement(connection):
+    agreement_mod_id, agreement_id = connection.execute(
+        text(
+            "SELECT action.agreement_mod_id, action.agreement_id FROM ops.procurement_action AS action "
+            "JOIN ops.procurement_tracker AS tracker ON tracker.procurement_action = action.id "
+            "WHERE action.agreement_mod_id IS NOT NULL AND tracker.status = 'ACTIVE' LIMIT 1"
+        )
+    ).one()
+    bli_id = connection.execute(
+        text("SELECT id FROM ops.budget_line_item WHERE agreement_id = :id ORDER BY id LIMIT 1"),
+        {"id": agreement_id},
+    ).scalar()
+    return bli_id, agreement_id, agreement_mod_id
+
+
+def _add_edit_in_mod(connection, bli_id, agreement_id, agreement_mod_id, new_value):
+    edit_id = _add_pending_edit(connection, bli_id, agreement_id, new_value)
+    connection.execute(
+        text("UPDATE ops.contract_modification_edit SET agreement_mod_id = :mod WHERE id = :id"),
+        {"mod": agreement_mod_id, "id": edit_id},
+    )
+
+
+@pytest.mark.parametrize("second_in_mod", [False, True], ids=["pending-beside-in-mod", "two-in-mod"])
+def test_upgrade_refuses_a_line_with_more_than_one_editable_de_obligation(loaded_db, second_in_mod):
+    """The old code could leave a later request pending beside an approved one in a mod in
+    procurement, or batch two approved ones into it; this code edits one per line, so they must be
+    reconciled first."""
     migration = _load_migration_module()
     connection = loaded_db.connection()
     try:
         connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
-        agreement_mod_id, agreement_id = connection.execute(
-            text(
-                "SELECT action.agreement_mod_id, action.agreement_id FROM ops.procurement_action AS action "
-                "JOIN ops.procurement_tracker AS tracker ON tracker.procurement_action = action.id "
-                "WHERE action.agreement_mod_id IS NOT NULL AND tracker.status = 'ACTIVE' LIMIT 1"
-            )
-        ).one()
-        bli_id = connection.execute(
-            text("SELECT id FROM ops.budget_line_item WHERE agreement_id = :id ORDER BY id LIMIT 1"),
-            {"id": agreement_id},
-        ).scalar()
-        in_mod_id = _add_pending_edit(connection, bli_id, agreement_id, 100.0)
-        connection.execute(
-            text("UPDATE ops.contract_modification_edit SET agreement_mod_id = :mod WHERE id = :id"),
-            {"mod": agreement_mod_id, "id": in_mod_id},
-        )
-        _add_pending_edit(connection, bli_id, agreement_id, 50.0)
+        bli_id, agreement_id, agreement_mod_id = _a_line_in_a_mod_in_procurement(connection)
+        _add_edit_in_mod(connection, bli_id, agreement_id, agreement_mod_id, 100.0)
+        if second_in_mod:
+            _add_edit_in_mod(connection, bli_id, agreement_id, agreement_mod_id, 50.0)
+        else:
+            _add_pending_edit(connection, bli_id, agreement_id, 50.0)
 
-        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*in procurement"):
+        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 budget line"):
             _run(connection, migration.upgrade)
 
         assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
