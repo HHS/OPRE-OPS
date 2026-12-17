@@ -64,6 +64,7 @@ Rules:
 - **Never uncheck an item already marked `[x]`** — only evaluate currently unchecked items
 - Mark an item `[x]` only when you are confident the work is clearly reflected in the code diff — not speculatively based on commit messages alone
 - Leave items unchecked if the diff doesn't clearly cover them, they are UX/manual validation items, or they require human confirmation (deploys, accessibility review, etc.)
+- If the story file has a `## Proof` section from `/finish-story`, count a PASS row as evidence for that AC alongside the diff, including UX items the diff alone can't show, but only while the proof is current. Run the check in `/finish-story` Step 5, "Is the Proof current?" (`.claude/skills/finish-story/SKILL.md`). If the proof is stale, don't use the Proof section, and tell the developer to run `/finish-story` again. Never check an AC whose row is FAILED.
 
 Edit the story file to update the checkboxes. Do not change any other content.
 

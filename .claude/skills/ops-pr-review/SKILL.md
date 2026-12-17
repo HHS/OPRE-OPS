@@ -1,7 +1,7 @@
 ---
 name: ops-pr-review
 description: Run the shared AI review of an OPRE-OPS pull request — Flexion's code-review-orchestrator, held to the team rubric in docs/REVIEW.md (S0–S3 severities, risk tiers, pre-existing findings, the verdict line). Use whenever someone asks to review an OPS PR or branch ("review PR 6436", "review my PR", "run the shared review", "is this ready for human review", "re-review after my changes"). Prefer this over calling code-review-orchestrator directly in this repo, so every review uses the same bar for "done".
-argument-hint: "[pr-number]"
+argument-hint: "[pr-number | local]"
 allowed-tools: Read, Grep, Glob, Bash, Agent, Skill
 ---
 
@@ -15,6 +15,12 @@ Don't restate REVIEW.md from memory: read it at the start of every run, because 
 
 1. **Read `docs/REVIEW.md` in full.** Every reviewer and skeptic gets the whole file by path, not a summary or a hand-picked list of sections, so this skill keeps working when REVIEW.md changes.
 2. **Find the PR.** PR number argument (blank if none was given): $ARGUMENTS. Use it if given; otherwise `gh pr view --json number`. With no PR, review `git diff origin/main...HEAD` and skip the steps that need one (Turn 0, posting).
+   - **`local` argument:** review the local branch the same way as with no PR, even if `gh pr view` finds one. Use this to review unpushed commits; a PR review reads only what's pushed. Run a full review: skip the `gh pr` commands in item 3 below and section 3's mode lookup. In section 4:
+     - Run `git fetch origin main` instead of section 3's `git fetch` line, which needs a PR.
+     - Use `HEAD` for `<headRefOid>`, `origin/main` for `origin/<base>`, and `git diff origin/main...HEAD` for `gh pr diff`.
+     - For `<n>`, use `local-` plus this checkout's folder name (`basename "$(git rev-parse --show-toplevel)"`), e.g. `/tmp/ops-pr-review-local-init-story-deliverables-4004af`, so local reviews in different worktrees don't overwrite each other's scratch copies.
+
+     Take the issue number from the branch name (`OPS-NNNN/...`), or from the `issue:` field of the branch's story file in `.claude/stories/`. Don't post the result.
 3. **Gather context:**
    ```bash
    gh pr view <n> --json number,title,body,author,isDraft,headRefOid,baseRefName,files,labels
