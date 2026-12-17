@@ -25,23 +25,6 @@ def test_agreement_subtotal_sums_non_draft_amounts():
     assert result == Decimal("300")
 
 
-def test_agreement_subtotal_nets_pending_de_obligation():
-    """OPS-6488: a pending, unapproved de-obligation nets out of the agreement subtotal."""
-    bli1 = MagicMock(
-        amount=Decimal("500"), net_amount=Decimal("400"), status=BudgetLineItemStatus.OBLIGATED, is_obe=False
-    )
-    bli2 = MagicMock(
-        amount=Decimal("200"), net_amount=Decimal("200"), status=BudgetLineItemStatus.PLANNED, is_obe=False
-    )
-
-    agreement = MagicMock()
-    agreement.budget_line_items = [bli1, bli2]
-
-    result = Agreement.agreement_subtotal.fget(agreement)
-
-    assert result == Decimal("600")
-
-
 def test_agreement_subtotal_includes_obe_draft():
     bli1 = MagicMock(amount=Decimal("100"), net_amount=Decimal("100"), status=BudgetLineItemStatus.DRAFT, is_obe=True)
     bli2 = MagicMock(amount=Decimal("50"), net_amount=Decimal("50"), status=BudgetLineItemStatus.DRAFT, is_obe=False)
@@ -189,20 +172,6 @@ def test_lifetime_obligated_sums_obligated_only():
     result = Agreement.lifetime_obligated.fget(agreement)
 
     assert result == Decimal("440")
-
-
-def test_lifetime_obligated_nets_pending_de_obligation():
-    """OPS-6488: a pending, unapproved de-obligation nets out of lifetime_obligated."""
-    bli1 = MagicMock(
-        amount=Decimal("500"), net_amount=Decimal("400"), fees=Decimal("0"), status=BudgetLineItemStatus.OBLIGATED
-    )
-
-    agreement = MagicMock()
-    agreement.budget_line_items = [bli1]
-
-    result = Agreement.lifetime_obligated.fget(agreement)
-
-    assert result == Decimal("400")
 
 
 def test_lifetime_obligated_returns_zero_when_none_obligated():

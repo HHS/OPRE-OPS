@@ -26,6 +26,7 @@ import {
 import {
     BLI_STATUS,
     BLILabel,
+    getAmountBeforeDeObligation,
     getNonDRAFTBudgetLines,
     groupByGrantNumber,
     groupByServicesComponent
@@ -798,19 +799,26 @@ const useCreateBLIsAndSCs = (
         if (isDeObligating) {
             if (
                 enteredAmount == null ||
-                deObligationSuite.run({ requestedAmount: enteredAmount }, currentBudgetLine.amount ?? 0).hasErrors()
+                deObligationSuite
+                    .run({ requestedAmount: enteredAmount }, getAmountBeforeDeObligation(currentBudgetLine))
+                    .hasErrors()
             ) {
                 return;
             }
-            // Only the pending de-obligation and the description change -- the real amount is
-            // untouched until a Division Director approves the modification. Sent on Save & Exit via
-            // the de-obligation endpoint, not the generic budget line update (which rejects any edit
-            // to an Obligated line). Figma leaves Description editable here, over the AC's "no other
-            // edits"; see the note on OPS-6488.
+            // Only the de-obligation and the description are staged; `amount` stays the saved one,
+            // and the saved de-obligation is kept beside the staged one so totals show the staged
+            // result. On Save & Exit it's sent to the de-obligation endpoint, which applies it to the
+            // amount right away (OPS-6672) -- not to the generic budget line update, which rejects
+            // any edit to an Obligated line. Figma leaves Description editable here, over the AC's
+            // "no other edits"; see the note on OPS-6488.
             dispatch({
                 type: "UPDATE_BUDGET_LINE_ITEM",
                 payload: {
                     ...currentBudgetLine,
+                    _savedDeObligationAmount:
+                        currentBudgetLine._savedDeObligationAmount ??
+                        currentBudgetLine.requested_de_obligation_amount ??
+                        0,
                     requested_de_obligation_amount: enteredAmount,
                     line_description: enteredDescription,
                     deObligationChanged: true

@@ -96,7 +96,9 @@ vi.mock("../../../helpers/agreement.helpers", () => ({
     UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE: "Unsaved changes will be lost"
 }));
 
-vi.mock("../../../helpers/budgetLines.helpers", () => ({
+vi.mock("../../../helpers/budgetLines.helpers", async (importOriginal) => ({
+    // Real: the de-obligation cap is part of what's under test.
+    getAmountBeforeDeObligation: (await importOriginal()).getAmountBeforeDeObligation,
     BLI_STATUS: { DRAFT: "DRAFT", PLANNED: "PLANNED", EXECUTING: "IN_EXECUTION" },
     BLILabel: vi.fn((bli) => `${bli?.id ?? "Unknown"}`),
     budgetLinesTotal: vi.fn((blis) => blis.reduce((sum, bli) => sum + (bli.amount ?? 0), 0)),
@@ -342,6 +344,35 @@ describe("useCreateBLIsAndSCs", () => {
             const line = result.current.tempBudgetLines.find((bli) => bli.id === obligatedLine.id);
             expect(line.deObligationChanged).toBeUndefined();
             expect(result.current.isDeObligating).toBe(true);
+        });
+
+        // OPS-6672: a saved de-obligation is already off `amount`, so correcting it is capped at the
+        // amount before it, and the staged line keeps the saved amount beside the new one.
+        it("caps a correction at the amount before the saved de-obligation", () => {
+            const savedLine = {
+                ...obligatedLine,
+                amount: 400000,
+                requested_de_obligation_amount: 100000,
+                total_de_obligated_to_date: 100000
+            };
+            const { result } = renderSubject({
+                budgetLines: [savedLine],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            expect(result.current.enteredAmount).toBe(100000);
+
+            stageDeObligation(result, 500000.01);
+            expect(result.current.isDeObligating).toBe(true);
+
+            stageDeObligation(result, 500000);
+            const staged = result.current.tempBudgetLines.find((bli) => bli.id === obligatedLine.id);
+            expect(staged).toMatchObject({
+                amount: 400000,
+                _savedDeObligationAmount: 100000,
+                requested_de_obligation_amount: 500000,
+                deObligationChanged: true
+            });
         });
 
         it("sends a staged de-obligation through its own endpoint on save, not the budget line update", async () => {

@@ -463,6 +463,13 @@ describe("getProcurementShopFees", () => {
         expect(result).toBe(0);
     });
 
+    // OPS-6672: a de-obligation doesn't change the fee, which stays on the original obligated amount.
+    it("charges the fee on a de-obligated line's original amount", () => {
+        const deObligated = [{ amount: 400, total_de_obligated_to_date: 100, status: BLI_STATUS.OBLIGATED }];
+        expect(getProcurementShopFees(agreement, deObligated)).toBe(50);
+        expect(calculateAgreementTotal(deObligated, 10)).toBe(450);
+    });
+
     it("returns only fees (not total) for non-DRAFT budget lines", () => {
         const result = getProcurementShopFees(agreement, budgetLines, false);
         // Only the PLANNED budget line fees: 150 * 10 / 100 = 15

@@ -173,7 +173,7 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
             cy.contains("Contract Modification Declined").should("be.visible");
         });
 
-        it("de-obligates a line and approves it from the Mod Approval page, reducing the obligated amount (OPS-6489)", () => {
+        it("de-obligates a line, which applies on save, and approves its modification from the Mod Approval page (OPS-6672)", () => {
             testLogin("system-owner");
             // An Obligated line needs a future Need By Date; the shared beforeEach's budgetLineId
             // uses today's (fine for the Planned-execute flow in the other two tests), so this test
@@ -203,6 +203,12 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
                 })
                 .its("status")
                 .should("eq", 200);
+            // Applied when saved, before any approval (OPS-6672).
+            cy.then(() =>
+                apiRequest({ url: `/budget-line-items/${obligatedBliId}` }).then((response) => {
+                    expect(Number(response.body.amount)).to.eq(800);
+                })
+            );
             apiRequest({
                 method: "POST",
                 url: `/agreements/${AGREEMENT_ID}/contract-modifications/`,
@@ -230,7 +236,8 @@ describe("Review a Contract Modification from the For Review list (#6546)", () =
             cy.get(".usa-alert__body").contains(/agreement approved for contract modification/i);
 
             testLogin("system-owner");
-            // Wrapped so obligatedBliId is read when this runs, not when the test body queues it.
+            // Approval doesn't apply it again. Wrapped so obligatedBliId is read when this runs, not
+            // when the test body queues it.
             cy.then(() =>
                 apiRequest({ url: `/budget-line-items/${obligatedBliId}` }).then((response) => {
                     expect(Number(response.body.amount)).to.eq(800);

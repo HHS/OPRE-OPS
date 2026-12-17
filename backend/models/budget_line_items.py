@@ -114,14 +114,9 @@ class BudgetLineItem(BaseModel):
 
     amount: Mapped[Optional[decimal]] = mapped_column(Numeric(12, 2))
 
-    # The amount of a pending, unapproved de-obligation request on this line (OPS-6488): how much
-    # of `amount` the agreement's totals should net out while the request is pending review. NULL
-    # when there is no pending de-obligation. Never derived from `amount` and never mutates it --
-    # `amount` stays the real obligated amount until OPS-6489 applies an approved de-obligation.
-    requested_de_obligation_amount: Mapped[Optional[decimal]] = mapped_column(Numeric(12, 2), nullable=True)
-
-    # Cumulative sum of every approved de-obligation on this line (OPS-6489): only ever
-    # incremented, by exactly the approved delta, in `_apply_de_obligation_edits`. Deliberately an
+    # Cumulative sum of every de-obligation on this line (OPS-6489): moved by exactly the saved
+    # delta, together with `amount`, in `record_de_obligation_request` (OPS-6672: a de-obligation
+    # applies when saved; a correction moves both back by the same delta). Deliberately an
     # append-only accumulator rather than a frozen "original amount" snapshot: `amount` can change
     # again after a de-obligation for reasons unrelated to it (a superuser's direct correction, a
     # data-import reconciliation), and a frozen snapshot would silently stop tracking that change.
@@ -189,7 +184,9 @@ class BudgetLineItem(BaseModel):
           4) Otherwise, 0.
         """
         try:
-            amount = Decimal(self.amount or "0")
+            # The fee stays on the line's original obligated amount after a de-obligation (OPS-6672):
+            # can_funding_amount, which is `amount` for a line never de-obligated.
+            amount = Decimal(self.amount or "0") + Decimal(self.total_de_obligated_amount or "0")
         except (ValueError, TypeError):
             amount = Decimal("0")
 
@@ -224,7 +221,8 @@ class BudgetLineItem(BaseModel):
 
         from models import Agreement, BudgetLineItemStatus, ProcurementShopFee
 
-        amount = func.coalesce(cls.amount, 0)
+        # The fee stays on the original obligated amount after a de-obligation (OPS-6672).
+        amount = func.coalesce(cls.amount, 0) + func.coalesce(cls.total_de_obligated_amount, 0)
 
         # 1) Locked-in procurement shop fee
         locked_fee_rate_subq = (
@@ -299,20 +297,14 @@ class BudgetLineItem(BaseModel):
 
     @hybrid_property
     def net_amount(self):
-        """`amount` net of any pending, unapproved de-obligation request (OPS-6488).
-
-        Used for display (the line's own Amount, and the Agreement's totals) so a pending
-        de-obligation is reflected immediately without mutating the real `amount` column. Fees
-        are deliberately NOT netted here (OPS-6488 doesn't recalculate fees); `fees`/`total` stay
-        keyed to the gross `amount`.
-        """
-        amount = Decimal(self.amount or "0")
-        requested = Decimal(self.requested_de_obligation_amount or "0")
-        return amount - requested
+        """The line's obligated amount net of de-obligations: `amount` itself, since a de-obligation
+        applies to `amount` when it's saved (OPS-6672). Kept as the name the Agreement and Project
+        totals use. Fees are not netted (`fees` stays on the original obligated amount)."""
+        return Decimal(self.amount or "0")
 
     @net_amount.expression
     def net_amount(cls):
-        return cls.amount - func.coalesce(cls.requested_de_obligation_amount, 0)
+        return func.coalesce(cls.amount, 0)
 
     @hybrid_property
     def can_funding_amount(self):
@@ -330,8 +322,8 @@ class BudgetLineItem(BaseModel):
 
     @hybrid_property
     def total_de_obligated_to_date(self):
-        """How much has been de-obligated from this line across every approved de-obligation
-        (OPS-6489). Shown alongside the original amount on the line's details, the modification
+        """How much has been de-obligated from this line to date, applied as each de-obligation is
+        saved (OPS-6672). Shown alongside the original amount on the line's details, the modification
         record, and the agreement history."""
         return self.total_de_obligated_amount
 

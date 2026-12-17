@@ -1,0 +1,171 @@
+"""Migration test for 7a1e5c9d3b20 (apply de-obligations on save, OPS-6672).
+
+Its upgrade applies any de-obligation still pending under the old behavior the way a save now
+applies one, without changing the CAN's funding, before dropping the pending column. Its downgrade
+must refuse while a de-obligation applied at save isn't in a modification yet, because the previous
+code would apply it a second time on approval.
+
+Each test runs in the test session's transaction and rolls back, DDL included.
+"""
+
+import importlib.util
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from sqlalchemy import text
+
+MIGRATION_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "alembic"
+    / "versions"
+    / "2026_12_16_1200-7a1e5c9d3b20_apply_de_obligations_on_save.py"
+)
+
+
+def _load_migration_module():
+    spec = importlib.util.spec_from_file_location("apply_de_obligations_on_save_migration", MIGRATION_PATH)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _column_exists(connection, table, column):
+    return bool(
+        connection.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = 'ops' AND table_name = :table AND column_name = :column"
+            ),
+            {"table": table, "column": column},
+        ).scalar()
+    )
+
+
+def _run(connection, step):
+    with Operations.context(MigrationContext.configure(connection)):
+        step()
+
+
+def _a_budget_line(connection):
+    return connection.execute(
+        text(
+            "SELECT id, agreement_id FROM ops.budget_line_item "
+            "WHERE amount >= 1000 AND status = 'OBLIGATED' ORDER BY id LIMIT 1"
+        )
+    ).one()
+
+
+def _add_pending_edit(connection, bli_id, agreement_id, new_value):
+    return connection.execute(
+        text(
+            "INSERT INTO ops.contract_modification_edit "
+            "(agreement_id, modification_type, budget_line_item_id, field, old_value, new_value, created_on) "
+            "VALUES (:agreement_id, 'DE_OBLIGATION', :bli_id, 'requested_de_obligation_amount', "
+            "to_jsonb(0), to_jsonb(CAST(:new_value AS float)), now()) RETURNING id"
+        ),
+        {"agreement_id": agreement_id, "bli_id": bli_id, "new_value": new_value},
+    ).scalar()
+
+
+def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_funding(loaded_db):
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    bli_id, agreement_id = _a_budget_line(connection)
+    try:
+        # The database is already at head: put back the column the upgrade drops.
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        connection.execute(
+            text("ALTER TABLE ops.budget_line_item_version ADD COLUMN requested_de_obligation_amount NUMERIC")
+        )
+        connection.execute(
+            text(
+                "UPDATE ops.budget_line_item "
+                "SET total_de_obligated_amount = 50, requested_de_obligation_amount = 100.005 WHERE id = :id"
+            ),
+            {"id": bli_id},
+        )
+        amount_before, total_before = connection.execute(
+            text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
+        ).one()
+        edit_id = _add_pending_edit(connection, bli_id, agreement_id, 100.005)
+
+        _run(connection, migration.upgrade)
+
+        amount_after, total_after = connection.execute(
+            text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
+        ).one()
+        # Applied cent-rounded, and what the CAN counts (amount + total) doesn't move.
+        assert amount_after == amount_before - Decimal("100.01")
+        assert total_after == total_before + Decimal("100.01")
+        assert amount_after + total_after == amount_before + total_before
+
+        snapshot, new_value = connection.execute(
+            text(
+                "SELECT budget_line_total_de_obligated_to_date, new_value "
+                "FROM ops.contract_modification_edit WHERE id = :id"
+            ),
+            {"id": edit_id},
+        ).one()
+        assert snapshot == Decimal("50")  # the total before this de-obligation
+        assert new_value == 100.01
+        assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+        assert not _column_exists(connection, "budget_line_item_version", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
+def test_upgrade_refuses_a_pending_de_obligation_larger_than_the_line(loaded_db):
+    """A request the old approval would have refused (the amount has since dropped below it)."""
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    bli_id, _ = _a_budget_line(connection)
+    try:
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        connection.execute(
+            text("UPDATE ops.budget_line_item SET requested_de_obligation_amount = amount + 1 WHERE id = :id"),
+            {"id": bli_id},
+        )
+
+        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation"):
+            _run(connection, migration.upgrade)
+
+        assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
+def test_downgrade_refuses_while_a_saved_de_obligation_isnt_in_a_modification(loaded_db):
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    bli_id, agreement_id = _a_budget_line(connection)
+    try:
+        _add_pending_edit(connection, bli_id, agreement_id, 100.0)
+
+        with pytest.raises(RuntimeError, match="Refusing to downgrade: 1 de-obligation"):
+            _run(connection, migration.downgrade)
+
+        assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
+def test_downgrade_restores_the_column_when_nothing_is_pending(loaded_db):
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    try:
+        connection.execute(
+            text(
+                "DELETE FROM ops.contract_modification_edit "
+                "WHERE modification_type = 'DE_OBLIGATION' AND agreement_mod_id IS NULL"
+            )
+        )
+
+        _run(connection, migration.downgrade)
+
+        assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+        assert _column_exists(connection, "budget_line_item_version", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()

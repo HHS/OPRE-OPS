@@ -519,12 +519,15 @@ describe("BLIRow", () => {
     });
     // OPS-6488
     describe("pending de-obligation", () => {
+        // Saved de-obligations are already taken off `amount` (OPS-6672).
         const pendingDeObligation = {
             status: "OBLIGATED",
-            amount: 500_000,
+            amount: 400_000,
             fees: 0,
             requested_de_obligation_amount: 100_000,
-            net_amount: 400_000
+            net_amount: 400_000,
+            original_obligated_amount: 500_000,
+            total_de_obligated_to_date: 100_000
         };
 
         it("shows the net amount and total, with the pending de-obligation icon", () => {
@@ -552,12 +555,12 @@ describe("BLIRow", () => {
         it("shows the true lifetime original, not the already-reduced amount, on a second pending de-obligation", async () => {
             renderComponent([], true, {
                 status: "OBLIGATED",
-                amount: 400_000,
+                amount: 350_000,
                 fees: 0,
                 requested_de_obligation_amount: 50_000,
                 net_amount: 350_000,
                 original_obligated_amount: 500_000,
-                total_de_obligated_to_date: 100_000
+                total_de_obligated_to_date: 150_000
             });
 
             await userEvent.setup().click(screen.getByTestId("expand-row"));
@@ -606,26 +609,31 @@ describe("BLIRow", () => {
             expect(expanded.queryByText("De-obligated Amount")).not.toBeInTheDocument();
         });
 
-        // Regression: undoing a *second* pending de-obligation (staged back to $0) on a line
-        // that already has approved history must fall back to that history, not disappear.
-        it("shows the approved history, not the pending row, when a second request is undone to $0", async () => {
+        // Regression: undoing a *second* de-obligation (staged back to $0) on a line that already
+        // has earlier history must fall back to that history, not disappear.
+        it("shows the earlier history, not the pending row, when a second de-obligation is staged back to $0", async () => {
+            // $100,000 de-obligated in an earlier modification and $50,000 saved in this one, which
+            // the editor has staged back to $0.
             renderComponent([], true, {
                 status: "OBLIGATED",
                 amount: 350_000,
                 fees: 0,
+                _savedDeObligationAmount: 50_000,
                 requested_de_obligation_amount: 0,
                 net_amount: 350_000,
                 original_obligated_amount: 500_000,
                 total_de_obligated_to_date: 150_000
             });
 
-            expect(screen.queryByTestId("pending-de-obligation-icon")).not.toBeInTheDocument();
+            const cells = within(screen.getByTestId("budget-line-row-1")).getAllByRole("cell");
+            expect(cells[4]).toHaveTextContent("$400,000.00"); // the staged result
+            expect(screen.getByTestId("pending-de-obligation-icon")).toBeInTheDocument();
 
             await userEvent.setup().click(screen.getByTestId("expand-row"));
 
             const expanded = screen.getByTestId("expanded-data");
             expect(expanded).toHaveTextContent(/Original Obligated Amount\s*\$500,000\.00/);
-            expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$150,000\.00/);
+            expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$100,000\.00/);
             expect(expanded).toHaveTextContent(/Modification #\s*TBD/);
             expect(expanded).toHaveTextContent(/Modification Date\s*TBD/);
         });
@@ -663,7 +671,8 @@ describe("BLIRow", () => {
             expect(within(expanded).queryByText("Modification Date")).not.toBeInTheDocument();
         });
 
-        it("shows the locked icons, not the pencil, while the line is in a modification in review", async () => {
+        // OPS-6672: a de-obligation can be saved and corrected while its modification is in review.
+        it("still offers De-obligate while the line is in a modification in review", async () => {
             renderComponent(
                 [],
                 true,
@@ -677,8 +686,8 @@ describe("BLIRow", () => {
 
             await userEvent.setup().hover(screen.getByText("Obligated"));
 
-            expect(screen.queryByTestId("de-obligate-row")).not.toBeInTheDocument();
-            expect(screen.getByTestId("edit-row")).toBeDisabled();
+            expect(screen.getByTestId("de-obligate-row")).toBeInTheDocument();
+            expect(screen.queryByTestId("edit-row")).not.toBeInTheDocument();
         });
 
         it("reaches the de-obligate button by keyboard through the expanded row", async () => {

@@ -301,8 +301,8 @@ class Agreement(BaseModel):
 
     @property
     def agreement_subtotal(self) -> Decimal:
-        """Sum of amounts for non-DRAFT (or OBE) budget line items, net of any pending,
-        unapproved de-obligation request (OPS-6488; see BudgetLineItem.net_amount)."""
+        """Sum of amounts for non-DRAFT (or OBE) budget line items, net of de-obligations (applied
+        to `amount` when saved, OPS-6672; see BudgetLineItem.net_amount)."""
         from models.budget_line_items import BudgetLineItemStatus
 
         if not self.budget_line_items:
@@ -338,31 +338,9 @@ class Agreement(BaseModel):
         return self.agreement_subtotal + self.total_agreement_fees
 
     @property
-    def applied_agreement_total(self) -> Decimal:
-        """Like ``agreement_total``, but never nets a pending, unapproved de-obligation
-        request (``BudgetLineItem.net_amount``) -- only an approved change ever touches
-        ``amount`` itself. Used by the Award & Modifications tab's synthesized Pending
-        de-obligation record (OPS-6489 follow-up), so merely submitting (not yet approving) a
-        later de-obligation request doesn't retroactively change an earlier, already-decided
-        record's displayed contract total."""
-        from models.budget_line_items import BudgetLineItemStatus
-
-        if not self.budget_line_items:
-            return Decimal("0")
-        subtotal = sum(
-            (
-                (bli.amount or Decimal("0"))
-                for bli in self.budget_line_items
-                if bli.is_obe or bli.status != BudgetLineItemStatus.DRAFT
-            ),
-            Decimal("0"),
-        )
-        return subtotal + self.total_agreement_fees
-
-    @property
     def lifetime_obligated(self) -> Decimal:
-        """Sum of (net amount + fees) for all OBLIGATED budget line items, net of any pending,
-        unapproved de-obligation request (OPS-6488; see BudgetLineItem.net_amount)."""
+        """Sum of (net amount + fees) for all OBLIGATED budget line items, net of de-obligations
+        (applied to `amount` when saved, OPS-6672; see BudgetLineItem.net_amount)."""
         from models.budget_line_items import BudgetLineItemStatus
 
         if not self.budget_line_items:
@@ -377,8 +355,8 @@ class Agreement(BaseModel):
         )
 
     def fy_obligated(self, fiscal_year: int) -> Decimal:
-        """Sum of (net amount + fees) for OBLIGATED BLIs in the given fiscal year, net of any
-        pending, unapproved de-obligation request (OPS-6488)."""
+        """Sum of (net amount + fees) for OBLIGATED BLIs in the given fiscal year, net of
+        de-obligations (applied to `amount` when saved, OPS-6672)."""
         from models.budget_line_items import BudgetLineItemStatus
 
         if not self.budget_line_items:
@@ -395,7 +373,7 @@ class Agreement(BaseModel):
     @property
     def spending_by_fiscal_year(self) -> dict[int, Decimal]:
         """Sum of (net amount + fees) per fiscal year for non-DRAFT (or OBE) BLIs with a
-        fiscal_year assigned, net of any pending, unapproved de-obligation request (OPS-6488).
+        fiscal_year assigned, net of de-obligations (applied to `amount` when saved, OPS-6672).
 
         Executes a single aggregation query (GROUP BY fiscal_year) rather than
         iterating BLIs in Python, so the cost is independent of how many BLIs
@@ -410,9 +388,7 @@ class Agreement(BaseModel):
             return {}
 
         fiscal_year = BudgetLineItem.fiscal_year
-        net_amount_expr = func.coalesce(BudgetLineItem.amount, 0) - func.coalesce(
-            BudgetLineItem.requested_de_obligation_amount, 0
-        )
+        net_amount_expr = func.coalesce(BudgetLineItem.amount, 0)
         total_expr = func.sum(net_amount_expr + func.coalesce(BudgetLineItem.fees, 0))
 
         stmt = (

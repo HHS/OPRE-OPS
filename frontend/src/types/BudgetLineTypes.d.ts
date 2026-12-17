@@ -7,9 +7,10 @@ export type BudgetLine = {
     agreement_id: number;
     agreement?: SimpleAgreement; // TODO: remove once data is normalized
     amount?: number;
-    // OPS-6488: the amount of a pending, unapproved de-obligation request on this line, if any.
+    // OPS-6672: the line's current de-obligation (not approved yet, or in the mod in procurement),
+    // if any. It's already off `amount`, which is applied when the de-obligation is saved.
     requested_de_obligation_amount?: number | null;
-    // amount net of requested_de_obligation_amount; equals amount when there's no pending request.
+    // equals amount (kept for the API shape).
     net_amount?: number;
     can?: CAN;
     can_id?: number;

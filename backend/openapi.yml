@@ -1004,9 +1004,10 @@ paths:
         (only Admin Changes such as a COR change -> ADMIN; none -> AS_IS; otherwise
         MODIFIED_LOE), except that a request whose only edits are de-obligations and that
         executes no budget lines -> DE_OBLIGATION. Approval attaches the request's edits to
-        the modification, changes the selected budget lines to Executing, and applies each
-        approved de-obligation by reducing its budget line's amount (the line stays Obligated).
-        A decline leaves Modified LOE and de-obligation edits pending and undoes a COR change:
+        the modification and changes the selected budget lines to Executing. De-obligations
+        already applied when they were saved (OPS-6672), so approval changes no amounts. A
+        request a correction has emptied is rejected. A decline leaves Modified LOE and
+        de-obligation edits pending (and applied) and undoes a COR change:
         the COR goes back to the COR on the contract, a cleared Alternate COR is restored, and
         the COR card is removed. The submitter is notified either way.
       parameters:
@@ -5270,10 +5271,12 @@ paths:
         - Budget Line Items
       operationId: submitDeObligation
       description: >-
-        Submit (or clear) a de-obligation request on an Obligated budget line (OPS-6488). A
-        `requested_amount` of 0 or omitted clears a pending de-obligation instead of submitting
-        one. Never touches `amount` -- only the pending `requested_de_obligation_amount` the
-        Agreement's totals net against.
+        Save (or clear) a de-obligation on an Obligated budget line. It applies right away
+        (OPS-6672): `amount` goes down by the de-obligated amount, and the CAN's funding doesn't
+        change. Saving again in the same modification corrects the de-obligation in place; a
+        `requested_amount` of 0 or omitted removes it and restores the amount. A save during an
+        active contract modification joins it; it's rejected once the agreement is locked for
+        Pre-Award Approval.
       requestBody:
         required: false
         content:
@@ -5287,8 +5290,8 @@ paths:
                   nullable: true
                   description: >-
                     The amount to de-obligate (the delta), not the resulting net amount. Must be
-                    greater than $0 and no more than the line's obligated amount, or 0/omitted to
-                    clear a pending request.
+                    greater than $0 and no more than the line's amount before this
+                    modification's de-obligation, or 0/omitted to remove it.
                   example: 100000.00
                 line_description:
                   type: string
@@ -7744,8 +7747,8 @@ components:
           format: float
           nullable: true
           description: >-
-            DE_OBLIGATION edits only: the budget line's cumulative total de-obligated across
-            every approved de-obligation to date. Null for other modification types.
+            DE_OBLIGATION edits only: the budget line's cumulative total de-obligated before
+            this edit. Null for other modification types.
           example: 100000.0
     ContractModificationRequest:
       type: object
@@ -8472,29 +8475,26 @@ components:
           format: float
           nullable: true
           description: >-
-            Amount of a pending, unapproved de-obligation request on this line (OPS-6488). Null
-            when there is no pending request. `amount` stays the real/original obligated amount;
-            this is the delta being requested, not the resulting net amount.
+            The de-obligation saved on this line in its current (pending or not-yet-locked)
+            contract modification, already applied to `amount` (OPS-6672). Null when there is
+            none.
         net_amount:
           type: number
           format: float
           description: >-
-            `amount` minus `requested_de_obligation_amount`; equals `amount` when there is no
-            pending de-obligation request.
+            Equals `amount`: de-obligations apply to `amount` when saved (OPS-6672).
         original_obligated_amount:
           type: number
           format: float
           nullable: true
           description: >-
             The line's lifetime obligated amount (OPS-6489): its current amount plus everything
-            de-obligated from it by approved de-obligations. Null until a de-obligation has been
-            approved on this line.
+            de-obligated from it. Null until a de-obligation has been saved on this line.
         total_de_obligated_to_date:
           type: number
           format: float
           description: >-
-            How much has been de-obligated from this line across every approved de-obligation to
-            date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
+            How much has been de-obligated from this line to date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
             `original_obligated_amount` is null.
         comments:
           type: string
@@ -8593,29 +8593,26 @@ components:
           format: float
           nullable: true
           description: >-
-            Amount of a pending, unapproved de-obligation request on this line (OPS-6488). Null
-            when there is no pending request. `amount` stays the real/original obligated amount;
-            this is the delta being requested, not the resulting net amount.
+            The de-obligation saved on this line in its current (pending or not-yet-locked)
+            contract modification, already applied to `amount` (OPS-6672). Null when there is
+            none.
         net_amount:
           type: number
           format: float
           description: >-
-            `amount` minus `requested_de_obligation_amount`; equals `amount` when there is no
-            pending de-obligation request.
+            Equals `amount`: de-obligations apply to `amount` when saved (OPS-6672).
         original_obligated_amount:
           type: number
           format: float
           nullable: true
           description: >-
             The line's lifetime obligated amount (OPS-6489): its current amount plus everything
-            de-obligated from it by approved de-obligations. Null until a de-obligation has been
-            approved on this line.
+            de-obligated from it. Null until a de-obligation has been saved on this line.
         total_de_obligated_to_date:
           type: number
           format: float
           description: >-
-            How much has been de-obligated from this line across every approved de-obligation to
-            date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
+            How much has been de-obligated from this line to date (OPS-6489): `original_obligated_amount` minus the current `amount`, or 0 when
             `original_obligated_amount` is null.
         comments:
           type: string
@@ -10582,7 +10579,8 @@ components:
           default: false
           description: >-
             Whether the budget line item is selected for, or has edits attached to, a contract
-            modification request that is in review, so it can't be changed or de-obligated.
+            modification request that is in review, so it can't be changed. An Obligated line can
+            still be de-obligated, or its de-obligation corrected, until Pre-Award (OPS-6672).
         total_count:
           type: integer
           description: Total number of budget line items in the system matching the query

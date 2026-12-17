@@ -39,15 +39,21 @@ describe("getAgreementTotalCardValues", () => {
     });
 });
 
-// OPS-6488: matches the Budget Lines tab, which nets pending de-obligations; fees stay on the
-// obligated amount.
-describe("getAgreementTotalCardValues with a pending de-obligation", () => {
-    it("nets the pending de-obligation from the subtotal and total", () => {
+// OPS-6672: a saved de-obligation is already off `amount`, like the Budget Lines tab; fees stay on
+// the original obligated amount.
+describe("getAgreementTotalCardValues with a de-obligation", () => {
+    it("takes the de-obligation off the subtotal and total, but not the fees", () => {
         const withDeObligation = {
             ...agreement,
             budget_line_items: [
                 { id: 1, status: "PLANNED", amount: 1000 },
-                { id: 3, status: "OBLIGATED", amount: 2000, requested_de_obligation_amount: 500 }
+                {
+                    id: 3,
+                    status: "OBLIGATED",
+                    amount: 1500,
+                    requested_de_obligation_amount: 500,
+                    total_de_obligated_to_date: 500
+                }
             ]
         };
 
