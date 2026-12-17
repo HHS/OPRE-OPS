@@ -182,7 +182,8 @@ describe("Alert as a toast", () => {
         expect(document.body).toHaveFocus();
     });
 
-    it("sends focus to the next control when the one the user came from is gone", async () => {
+    it("doesn't send focus elsewhere on the page when the control the user came from is gone", async () => {
+        // On a real page the next control after the toast is near the top, so jumping there loses the user's place.
         const user = userEvent.setup();
         const store = setupPage();
         showToast(store);
@@ -190,7 +191,8 @@ describe("Alert as a toast", () => {
         screen.getByRole("button", { name: "Close notification" }).focus();
         await user.keyboard("{Enter}");
 
-        expect(screen.getByRole("button", { name: "Add budget line" })).toHaveFocus();
+        expect(screen.getByRole("button", { name: "Add budget line" })).not.toHaveFocus();
+        expect(screen.getByRole("main")).not.toHaveFocus();
     });
 
     it("is cleared when the user leaves the page", async () => {
