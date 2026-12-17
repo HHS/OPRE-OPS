@@ -85,6 +85,20 @@ Before composing the story file, spawn three agents in parallel to work out ever
 
   If no seeded record fits a UI AC, say what record is missing and propose adding it to the matching `json5` file. That's a real code change: note in the plan that E2E tests which count or list records may need updating. Don't propose creating records by hand on local Docker, because the preview environment wouldn't have them.
 
+  A proposed record's IDs must not collide with IDs that unmerged PRs add to the same seed files. Before launching the agents, list open PRs that change seed data:
+
+  ```bash
+  gh pr list --state open --limit 100 --json number,title,files --jq '.[] | select(any(.files[]; .path | startswith("backend/data_tools/data/"))) | "\(.number)\t\(.title)"'
+  ```
+
+  For each one, list the IDs it adds:
+
+  ```bash
+  gh pr diff <PR> | awk '/^diff --git/{p = ($0 ~ /backend\/data_tools\/data\//); if (p) print} p && /^\+ *id: [0-9]+/{print}'
+  ```
+
+  Pass Agent 3 both outputs. It reads the surrounding diff to tell new records apart from nested references to existing ones (e.g. a team member's `id`), then picks IDs above every one in use on main and in those PRs. Name each such PR in the story's Constraints, and say the branch should rebase onto main once it merges. If `gh` fails, say in the plan that the IDs weren't checked against open PRs.
+
 Synthesize the three reports into: (a) the approach, key files, testing strategy and verification plan to use — whatever the developer gave, corrected or filled in by the agents — and (b) a list of significant findings, if any.
 
 ## Step 5 — Ask about unclear items only, batched
