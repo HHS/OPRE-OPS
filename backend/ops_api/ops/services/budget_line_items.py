@@ -1080,11 +1080,19 @@ class BudgetLineItemService:
                 is locked for Pre-Award, or the amount is out of range (400).
         """
         budget_line_item = self._get_budget_line_item(id)
-        # Lock the row before reading anything the de-obligation is computed from, so a concurrent
+        agreement = budget_line_item.agreement
+        if agreement is not None:
+            # Lock the agreement first, the same lock a contract mod approval takes, so an approval
+            # either has committed (and its new mod and tracker are re-read below) or waits for this
+            # save. Re-reading matters: a save that saw no mod in procurement would treat the edit
+            # the approval just attached as new and apply it again (OPS-6672 review). FOR NO KEY
+            # UPDATE (key_share), as a COR save takes, so a contract mod being sent isn't blocked.
+            self.db_session.refresh(agreement, with_for_update={"key_share": True})
+            self.db_session.expire(agreement, ["procurement_actions", "procurement_trackers"])
+        # Then the row, before reading anything the de-obligation is computed from, so a concurrent
         # save (double-click/retry) waits and then sees this one's result instead of overwriting it
         # with stale amounts (OPS-6672 review).
         self.db_session.refresh(budget_line_item, with_for_update=True)
-        agreement = budget_line_item.agreement
         user = get_current_user()
         # Decimal, not float, from here on: this is money, and it's compared against and stored
         # alongside budget_line_item.amount (Numeric).

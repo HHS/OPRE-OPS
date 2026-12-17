@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 from flask import url_for
 from sqlalchemy import select, text
+from sqlalchemy.orm.attributes import set_committed_value
 
 from models import (
     CAN,
@@ -47,6 +48,7 @@ from models.procurement_tracker import (
     ProcurementTrackerStepStatus,
     ProcurementTrackerStepType,
 )
+from ops_api.ops.services.budget_line_items import BudgetLineItemService
 from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
 from ops_api.ops.utils.cans import calculate_can_funding
 from ops_api.tests.utils import (
@@ -775,6 +777,52 @@ def test_approval_refuses_when_an_edit_is_removed_while_it_runs(
             loaded_db.get(ContractModificationRequest, mod_request_id).status
             == ContractModificationRequestStatus.IN_REVIEW
         )
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_a_save_that_loaded_the_agreement_before_an_approval_doesnt_apply_it_twice(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+    monkeypatch,
+):
+    """A re-save that read the agreement while its approval was still running would see no mod in
+    procurement, take the edit the approval attached for a new one, and subtract it again. The save
+    locks the agreement (as approval does) and re-reads its mods, so it corrects the edit in the mod."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="STALE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+
+        get_budget_line_item = BudgetLineItemService._get_budget_line_item
+
+        def loaded_before_the_approval(self, id):
+            budget_line_item = get_budget_line_item(self, id)
+            # What the session holds if it loaded these before the approval committed.
+            set_committed_value(budget_line_item.agreement, "procurement_trackers", [])
+            return budget_line_item
+
+        monkeypatch.setattr(BudgetLineItemService, "_get_budget_line_item", loaded_before_the_approval)
+
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        line = loaded_db.get(BudgetLineItem, bli.id)
+        assert line.amount == Decimal("400000.00")
+        assert line.total_de_obligated_amount == Decimal("100000.00")
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).all()
+        assert len(edits) == 1
+        assert edits[0].agreement_mod_id is not None
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
