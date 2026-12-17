@@ -7,14 +7,14 @@ branch: OPS-6672/de-obligation-apply-on-save
 
 ## Goal
 
-Make a saved de-obligation reduce the budget line's obligated amount immediately, like every other post-award edit, so the Division Director's approval only moves Planned lines to Executing and starts procurement. Sub-issue of OPS-6489.
+Make a saved de-obligation reduce the budget line's obligated amount immediately, like every other post-award edit, so the Division Director's approval only moves Planned lines to Executing and starts procurement. The Director approves starting procurement, not the edits; the edits are there for reference, so a correction after approval is expected. Sub-issue of OPS-6489.
 
 ## Acceptance Criteria
 
 - [ ] When I save a de-obligation, the line's obligated amount is reduced right away. A line reduced to $0 stays Obligated.
 - [ ] A de-obligated budget line looks the same as it does today: the D icon on the line, the extra fields on the line's row in the request form, and the highlighted amount in the Division Director's review. The D icon stays on any line that has ever been de-obligated.
 - [ ] The line's details, its edit card, and the Division Director's review show the original obligated amount, the amount de-obligated, and the amount now obligated.
-- [ ] Until a modification is locked at Pre-Award, I can correct a de-obligation in it. The line shows one de-obligated amount for that modification, which I can edit. Lowering it gives that amount back to the line, and setting it to $0 restores the amount the line had before that modification and removes its card. Once the modification is locked, its de-obligations are final.
+- [ ] Until a modification is locked at Pre-Award, I can correct a de-obligation in it, even after the Division Director approves the request: the approval decides whether procurement starts, and the edits are there for reference. The line shows one de-obligated amount for that modification, which I can edit. Lowering it gives that amount back to the line, and setting it to $0 restores the amount the line had before that modification and removes its card. Once the modification is locked, its de-obligations are final.
 - [ ] The de-obligated amount in a modification can't be more than the line's obligated amount before that modification. A later modification can only de-obligate what remains.
 - [ ] As soon as a de-obligation is saved, the agreement's total and its spending by fiscal year show the reduced amount, with the reduction counted in the line's original obligation fiscal year.
 - [ ] The fee stays on the line's original obligated amount. The agreement's total and its spending by fiscal year drop by the de-obligated amount only, not by any fee.
@@ -132,7 +132,7 @@ Left open on purpose. Each needs a product or design call, or data we don't have
   - `PendingDeObligationIcon` and its `pending-de-obligation-icon` test id are now misnomers.
   - The budget line PUT/PATCH responses leave `requested_de_obligation_amount` null. That's harmless, because Obligated lines can't be edited through those endpoints.
 - **Copilot review comments not acted on (PR 6677, 2026-12-17):**
-  - **The approved request's record follows later corrections** *(product call)*: correcting an in-mod de-obligation updates the edit the approved request points to, so that request shows the corrected amount, not the one the Division Director reviewed. Decide whether an approved request should keep a decision-time snapshot.
+  - **The approved request's record follows later corrections** *(decided 2026-12-17: no snapshot)*: correcting an in-mod de-obligation updates the edit the approved request points to. That's intended: the Division Director approves starting the procurement tracker, not the edits, which are there for reference only, so later corrections are expected to show.
   - **Version history of the dropped column** *(team call)*: the migration drops `requested_de_obligation_amount` from `budget_line_item_version` too, so past pending amounts leave the continuum history. The edit rows and agreement history still record them. Decide whether to archive the column first.
   - **Two concurrency edge cases** *(S2, needs a design for a shared lock)*:
     - A save racing a modification approval followed by a Pre-Award request can apply while the agreement is newly locked.
