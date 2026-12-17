@@ -346,10 +346,10 @@ def main() -> int:
     # A reroll that finds nobody changes nothing for the team, so it only updates the PR comment.
     # This also caps Slack posts per PR at the pool size, however many times /reroll is sent.
     # A real label event (ACTOR is the person who labeled it) always notifies, even with nobody
-    # available, so the team knows a review was requested. review_rotation_fallback.yml's
-    # scheduled re-checks (ACTOR=scheduled-fallback) found nothing new if there's still no
-    # new_pick -- without this check, every 15-minute recheck of a PR nobody's available for
-    # would re-post the same "nobody available" notification.
+    # available, so the team knows a review was requested. But review_rotation_fallback.yml's
+    # scheduled re-checks (ACTOR=scheduled-fallback) shouldn't repeat that notification every
+    # time they find nothing new (no new_pick) -- without this check, every 15-minute recheck of
+    # a PR nobody's available for would re-post the same "nobody available" notification.
     if new_pick or (mode == "label" and actor != "scheduled-fallback"):
         try:
             post_slack(

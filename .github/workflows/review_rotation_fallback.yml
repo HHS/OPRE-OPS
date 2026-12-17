@@ -1,12 +1,15 @@
 name: Review Rotation Fallback
 
-# Catch-up for review_rotation.yml's rotate-on-label job, which has failed with startup_failure
-# on every pull_request_target run since 2026-12-02 (see the comment in review_rotation.yml) --
-# splitting that job by trigger (OPS PR #6651) did not fix it. Until the real cause is found,
-# this scheduled job periodically re-checks every open ready-for-human-review PR and re-invokes
-# the picker in "label" mode. review_rotation.py is a safe no-op once a reviewer is already
-# picked for a PR (see main()'s `mode == "label" and picked` check), so re-running it on a PR
-# that already got picked -- by a working /reroll, or a lucky labeled run -- does nothing.
+# Catch-up for cases rotate-on-label (review_rotation.yml) can't cover on its own: fork PRs
+# (which it explicitly skips, since a fork gets no secrets under pull_request anyway) and PRs
+# with merge conflicts (pull_request never fires at all then -- see the comment in
+# review_rotation.yml). It's also insurance against anything else going wrong with
+# rotate-on-label, including the still-unexplained startup_failure every pull_request_target run
+# hit since 2026-12-02 (see review_rotation.yml) -- rotate-on-label now avoids that by using
+# pull_request instead, but the root cause is still unknown. This scheduled job periodically
+# re-checks every open ready-for-human-review PR and re-invokes the picker in "label" mode.
+# review_rotation.py is a safe no-op once a reviewer is already picked for a PR (see main()'s
+# `mode == "label" and picked` check), so re-running it on an already-picked PR does nothing.
 #
 # Two jobs, not one: list-prs only lists PR numbers (no secrets, no picking) and fans out a
 # matrix; catch-up runs once per PR, each in the same `review-rotation-<PR#>` concurrency group
@@ -24,12 +27,13 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   list-prs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      pull-requests: read
     outputs:
       prs: ${{ steps.list.outputs.prs }}
     env:
@@ -43,7 +47,7 @@ jobs:
           # one job per PR and GitHub Actions rejects a workflow run whose matrix exceeds 256
           # jobs outright -- running none of them, for every PR, that cycle. 256 simultaneously
           # open, labeled PRs is far beyond anything this repo sees.
-          prs=$(gh pr list --repo "${{ github.repository }}" --label "ready-for-human-review" --state open --limit 256 --json number | jq -c '[.[].number]')
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --label "ready-for-human-review" --state open --limit 256 --json number | jq -c '[.[].number]')
           echo "prs=$prs" >> "$GITHUB_OUTPUT"
 
   catch-up:
@@ -51,6 +55,9 @@ jobs:
     if: needs.list-prs.outputs.prs != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
     strategy:
       fail-fast: false
       matrix:

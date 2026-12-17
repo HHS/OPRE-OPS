@@ -8,13 +8,21 @@ name: Review Rotation
 # has failed with a bare startup_failure (zero jobs scheduled) since 2026-12-02, cause unknown
 # and likely GitHub-side -- see the jobs: comment below. Unlike pull_request_target, plain
 # pull_request defaults to checking out the PR's own merge ref, not the base branch -- its
-# checkout step below pins `ref` back to the base branch explicitly, so rotate-on-label keeps
-# the same "no PR code is ever checked out" invariant it always had, for a same-repo PR as much
-# as a fork one. The `if` guard (only a PR whose head repo matches this one) is belt-and-suspenders
-# on top of that: GitHub also withholds secrets and write permissions from a fork PR under
-# pull_request, but skipping it here means review_rotation_fallback.yml's scheduled job is the
-# only thing that ever acts on a fork PR, not instantly but without relying on that default.
+# checkout step below pins `ref` to the default branch's current tip instead, so the picker
+# script and its config (review_rotation.json, slack_user_map.json) always come from base, the
+# same as review_rotation_fallback.yml and rotate-on-reroll use. That pin isn't a security
+# boundary against a same-repo PR editing *this workflow file*, though -- under pull_request the
+# workflow YAML itself (unlike under pull_request_target) runs as edited by the PR. It doesn't
+# need to be one: a same-repo PR author already has these repo secrets through any other
+# push-triggered workflow, and a fork PR gets none under pull_request regardless. The `if` guard
+# below (only a PR whose head repo matches this one) just skips the inevitably-failing fork-PR
+# case instead of running it with no secrets; review_rotation_fallback.yml's scheduled job is
+# what actually picks for fork PRs, not instantly but without relying on that default.
 # issue_comment doesn't have any of this, so rotate-on-reroll is unchanged.
+#
+# pull_request also never fires rotate-on-label at all for a PR with a merge conflict (no merge
+# ref for GitHub to compute, even though our own checkout doesn't use it) -- another path where
+# review_rotation_fallback.yml's periodic recheck is the only thing that picks a reviewer.
 on:
   pull_request:
     types: [labeled]
@@ -40,7 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Label name must match "label" in .github/review_rotation.json. The head-repo check skips
-    # a fork PR instead of running its script/config with our secrets -- see the comment above.
+    # a fork PR, which would fail anyway with no secrets under pull_request -- see the comment
+    # above.
     if: >-
       github.event_name == 'pull_request' && github.event.label.name == 'ready-for-human-review' &&
       github.event.pull_request.head.repo.full_name == github.repository
@@ -52,7 +61,10 @@ jobs:
       - name: Checkout config and script (base branch only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          # The default branch's current tip, not github.event.pull_request.base.sha (the base
+          # branch as of this PR's last push/sync) -- the latter can run a stale pool/script if
+          # main has moved since, and disagree with /reroll and the fallback, which both use tip.
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: |
             .github/review_rotation.json
