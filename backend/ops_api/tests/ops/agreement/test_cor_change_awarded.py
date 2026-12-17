@@ -6,7 +6,8 @@ no approval and applies immediately. It is also tracked as one ADMIN_CHANGE
 the COR on the contract to the current COR: a further change updates it, and changing back removes
 it. Promoting the saved Alternate COR clears the Alternate COR, unless the same save picks a new
 one; changing back restores it. While the card is in a contract modification in review, the COR
-can't change. Approving the modification doesn't change the COR; declining it undoes the change.
+can't change. Neither approving nor declining the modification changes the COR: a decline leaves
+the change applied and its card pending for the next modification (OPS-6673).
 
 ``basic_user_auth_client`` (user 521) is a team member on the test agreement.
 ``power_user_auth_client`` (user 528) is a superuser and gets no bypass.
@@ -718,25 +719,30 @@ def test_edit_bundle_alternate_promotion_records_history(
 def cor_change_in_review(modified_loe_enabled, basic_user_auth_client, loaded_db, make_agreement, test_can):
     """Factory: an Awarded agreement with an Obligated budget line (so the Division Director of
     ``test_can`` reviews it), its COR changed to ``NEW_COR_ID``, and a contract modification with
-    only that change sent to approval. Returns ``(agreement, request_id)``."""
+    that change sent to approval. ``with_planned_line`` adds a current-FY Planned budget line and
+    selects it in the modification. Returns ``(agreement, request_id)``."""
 
-    def _make(new_cor=NEW_COR_ID, **agreement_kwargs):
+    def _make(new_cor=NEW_COR_ID, with_planned_line=False, **agreement_kwargs):
         agreement = make_agreement(**agreement_kwargs)
-        loaded_db.add(
+        statuses = [BudgetLineItemStatus.OBLIGATED] + ([BudgetLineItemStatus.PLANNED] if with_planned_line else [])
+        lines = [
             ContractBudgetLineItem(
                 agreement_id=agreement.id,
-                line_description="COR change mod test BLI",
+                line_description=f"COR change mod test {status.name} BLI",
                 amount=100000.00,
                 can_id=test_can.id,
                 date_needed=datetime.date.today(),
-                status=BudgetLineItemStatus.OBLIGATED,
+                status=status,
                 proc_shop_fee_percentage=0,
                 created_by=BASIC_USER_ID,
             )
-        )
+            for status in statuses
+        ]
+        loaded_db.add_all(lines)
         loaded_db.commit()
+        planned_ids = [line.id for line in lines if line.status == BudgetLineItemStatus.PLANNED]
         assert _patch(basic_user_auth_client, agreement.id, {"project_officer_id": new_cor}).status_code == 200
-        response = _submit_mod(basic_user_auth_client, agreement.id)
+        response = _submit_mod(basic_user_auth_client, agreement.id, budget_line_item_ids=planned_ids)
         assert response.status_code == 201, response.json
         return agreement, response.json["id"]
 
@@ -836,111 +842,109 @@ def test_approval_does_not_change_the_cor_or_the_alternate(
     assert agreement.alternate_project_officer_id == OTHER_COR_ID
 
 
-def test_declining_a_cor_change_reverts_the_cor_and_removes_the_card(
-    cor_change_in_review, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
-):
-    agreement, request_id = cor_change_in_review()
-
-    response = _review(division_director_auth_client, request_id, "DECLINE", reviewer_notes="Not yet")
-
-    assert response.status_code == 200, response.json
-    agreement = _reload(loaded_db, agreement.id)
-    assert agreement.project_officer_id == CURRENT_COR_ID  # back to the COR on the contract
-    assert agreement.alternate_project_officer_id == ALTERNATE_COR_ID  # untouched: it wasn't cleared
-    assert _cor_edits(loaded_db, agreement.id) == []
-
-    event = loaded_db.scalars(
+def _latest_review_event(loaded_db):
+    return loaded_db.scalars(
         select(OpsEvent)
         .where(OpsEvent.event_type == OpsEventType.REVIEW_CONTRACT_MODIFICATION)
         .order_by(OpsEvent.id.desc())
         .limit(1)
     ).one()
-    assert event.event_details["project_officer_revert"] == {
-        "from": NEW_COR_ID,
-        "to": CURRENT_COR_ID,
-        "alternate_from": ALTERNATE_COR_ID,
-        "alternate_to": ALTERNATE_COR_ID,
-    }
-    entries = loaded_db.scalars(
-        select(AgreementHistory)
-        .where(AgreementHistory.agreement_id_record == agreement.id, AgreementHistory.ops_event_id == event.id)
-        .order_by(AgreementHistory.id)
-    ).all()
-    assert [entry.history_type for entry in entries] == [
-        AgreementHistoryType.CONTRACT_MODIFICATION_DECLINED,
-        AgreementHistoryType.AGREEMENT_UPDATED,
-    ]
-    assert "It included changing the COR." in entries[0].history_message
-    old_name = loaded_db.get(User, NEW_COR_ID).full_name
-    new_name = loaded_db.get(User, CURRENT_COR_ID).full_name
-    assert entries[1].history_title == "Change to COR"
-    assert entries[1].history_message.startswith(f"The COR changed back from {old_name} to {new_name} because ")
 
-    # Nothing is locked or pending; the COR can be changed again, starting a new card.
+
+def test_declining_a_cor_change_keeps_the_cor_and_its_card_pending(
+    cor_change_in_review, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
+):
+    """A decline leaves every edit made after award applied and pending (OPS-6673), a COR change
+    included, so the COR can send it again without redoing it. Planned lines stay Planned."""
+    agreement, request_id = cor_change_in_review(with_planned_line=True)
+    [planned] = loaded_db.scalars(
+        select(ContractBudgetLineItem).where(
+            ContractBudgetLineItem.agreement_id == agreement.id,
+            ContractBudgetLineItem.status == BudgetLineItemStatus.PLANNED,
+        )
+    ).all()
+    planned_id = planned.id
+
+    response = _review(division_director_auth_client, request_id, "DECLINE", reviewer_notes="Not yet")
+
+    assert response.status_code == 200, response.json
+    assert response.json["status"] == "DECLINED"
+    agreement = _reload(loaded_db, agreement.id)
+    assert agreement.project_officer_id == NEW_COR_ID  # still applied
+    assert agreement.alternate_project_officer_id == ALTERNATE_COR_ID
+    [edit] = _cor_edits(loaded_db, agreement.id)
+    assert (edit.old_value, edit.new_value) == (CURRENT_COR_ID, NEW_COR_ID)
+    assert edit.agreement_mod_id is None
+    # The declined request still shows what was declined.
+    assert [e["id"] for e in response.json["edits"]] == [edit.id]
+    assert loaded_db.get(ContractBudgetLineItem, planned_id).status == BudgetLineItemStatus.PLANNED
+
+    listed = basic_user_auth_client.get(url_for("api.agreements-contract-modification-edits", id=agreement.id))
+    [card] = listed.json["data"]
+    assert card["id"] == edit.id
+    assert card["in_review"] is False
+
+    event = _latest_review_event(loaded_db)
+    assert event.event_details["project_officer_change"] == {"old": CURRENT_COR_ID, "new": NEW_COR_ID}
+    assert "project_officer_revert" not in event.event_details
+    entries = loaded_db.scalars(
+        select(AgreementHistory).where(
+            AgreementHistory.agreement_id_record == agreement.id, AgreementHistory.ops_event_id == event.id
+        )
+    ).all()
+    assert [entry.history_type for entry in entries] == [AgreementHistoryType.CONTRACT_MODIFICATION_DECLINED]
+    assert "It included changing the COR." in entries[0].history_message
+    assert not any(
+        "changed back" in (entry.history_message or "")
+        for entry in loaded_db.scalars(
+            select(AgreementHistory).where(AgreementHistory.agreement_id_record == agreement.id)
+        )
+    )
+
+    # The COR is no longer locked, and the same change can be sent again.
+    meta = basic_user_auth_client.get(url_for("api.agreements-item", id=agreement.id)).json["_meta"]
+    assert meta["projectOfficerLockedMessage"] is None
+    resubmitted = _submit_mod(basic_user_auth_client, agreement.id, budget_line_item_ids=[planned_id])
+    assert resubmitted.status_code == 201, resubmitted.json
+    assert [e["id"] for e in resubmitted.json["edits"]] == [edit.id]
+    assert resubmitted.json["budget_line_item_ids"] == [planned_id]
+
+
+def test_cor_can_change_again_after_a_decline(
+    cor_change_in_review, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
+):
+    """After a decline the pending card works as before: a further change updates its To."""
+    agreement, request_id = cor_change_in_review()
+    assert _review(division_director_auth_client, request_id, "DECLINE").status_code == 200
+
     assert _patch(basic_user_auth_client, agreement.id, {"project_officer_id": OTHER_COR_ID}).status_code == 200
+
     [edit] = _cor_edits(loaded_db, agreement.id)
     assert (edit.old_value, edit.new_value) == (CURRENT_COR_ID, OTHER_COR_ID)
 
 
-def test_declining_a_promoted_alternate_restores_the_alternate(
+def test_declining_a_promoted_alternate_keeps_the_alternate_cleared(
     cor_change_in_review, division_director_auth_client, loaded_db, app_ctx
 ):
-    """Promoting the Alternate COR cleared it; declining puts both back."""
+    """Promoting the Alternate COR cleared it; a decline leaves that as it is, and the card still
+    remembers the cleared Alternate, so changing back to the COR on the contract restores it."""
     agreement, request_id = cor_change_in_review(new_cor=ALTERNATE_COR_ID)
-    assert _reload(loaded_db, agreement.id).alternate_project_officer_id is None
-    [edit] = _cor_edits(loaded_db, agreement.id)
-    assert edit.cleared_alternate_project_officer_id == ALTERNATE_COR_ID
 
     response = _review(division_director_auth_client, request_id, "DECLINE")
 
     assert response.status_code == 200, response.json
     agreement = _reload(loaded_db, agreement.id)
-    assert agreement.project_officer_id == CURRENT_COR_ID
-    assert agreement.alternate_project_officer_id == ALTERNATE_COR_ID
-    assert _cor_edits(loaded_db, agreement.id) == []
-    titles = _history_titles(loaded_db, agreement.id)
-    assert titles[-2:] == ["Change to COR", "Change to Alternate COR"]
-
-
-def test_declining_keeps_an_alternate_picked_after_the_promotion(
-    cor_change_in_review, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
-):
-    agreement, request_id = cor_change_in_review(new_cor=ALTERNATE_COR_ID)
-    # Alternate COR edits stay free while the COR change is in review.
-    assert (
-        _patch(basic_user_auth_client, agreement.id, {"alternate_project_officer_id": OTHER_COR_ID}).status_code == 200
-    )
-
-    assert _review(division_director_auth_client, request_id, "DECLINE").status_code == 200
-
-    agreement = _reload(loaded_db, agreement.id)
-    assert agreement.project_officer_id == CURRENT_COR_ID
-    assert agreement.alternate_project_officer_id == OTHER_COR_ID
-
-
-def test_declining_clears_an_alternate_who_is_the_restored_cor(
-    cor_change_in_review, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
-):
-    """If the Alternate COR was set to the COR on the contract while in review, restoring that COR
-    clears the Alternate COR, so one person isn't both."""
-    agreement, request_id = cor_change_in_review()
-    assert (
-        _patch(basic_user_auth_client, agreement.id, {"alternate_project_officer_id": CURRENT_COR_ID}).status_code
-        == 200
-    )
-
-    assert _review(division_director_auth_client, request_id, "DECLINE").status_code == 200
-
-    agreement = _reload(loaded_db, agreement.id)
-    assert agreement.project_officer_id == CURRENT_COR_ID
+    assert agreement.project_officer_id == ALTERNATE_COR_ID
     assert agreement.alternate_project_officer_id is None
+    [edit] = _cor_edits(loaded_db, agreement.id)
+    assert edit.cleared_alternate_project_officer_id == ALTERNATE_COR_ID
 
 
 def test_a_further_change_keeps_the_first_cleared_alternate(
     modified_loe_enabled, basic_user_auth_client, loaded_db, make_agreement, app_ctx
 ):
     """A→Alternate (clears the Alternate) then →Other: the card still remembers the Alternate it
-    cleared, so a decline can restore the agreement as it was on the contract."""
+    cleared, so changing back to the COR on the contract can restore it."""
     agreement = make_agreement()
     _patch(basic_user_auth_client, agreement.id, {"project_officer_id": ALTERNATE_COR_ID})
     _patch(basic_user_auth_client, agreement.id, {"project_officer_id": OTHER_COR_ID})
@@ -955,7 +959,7 @@ def test_changing_back_restores_the_alternate_the_change_cleared(
     via_other_cor, modified_loe_enabled, basic_user_auth_client, loaded_db, make_agreement, app_ctx
 ):
     """A→Alternate (clears the Alternate), then back to A: the card goes and the Alternate COR
-    comes back, as declining the change would do."""
+    comes back."""
     agreement = make_agreement()
     _patch(basic_user_auth_client, agreement.id, {"project_officer_id": ALTERNATE_COR_ID})
     if via_other_cor:
@@ -974,7 +978,7 @@ def test_changing_back_keeps_an_alternate_picked_after_the_promotion(
     modified_loe_enabled, basic_user_auth_client, loaded_db, make_agreement, app_ctx
 ):
     """A→Alternate (clears it), then a separate save picks a new Alternate COR, then back to A:
-    the new Alternate COR stays, as on a decline."""
+    the new Alternate COR stays."""
     agreement = make_agreement()
     _patch(basic_user_auth_client, agreement.id, {"project_officer_id": ALTERNATE_COR_ID})
     _patch(basic_user_auth_client, agreement.id, {"alternate_project_officer_id": OTHER_COR_ID})
@@ -1004,7 +1008,7 @@ def test_changing_back_keeps_an_alternate_picked_in_the_same_save(
     assert _reload(loaded_db, agreement.id).alternate_project_officer_id == OTHER_COR_ID
 
 
-def test_declining_a_cor_change_with_a_modified_loe_edit_reverts_only_the_cor(
+def test_declining_a_cor_change_with_a_modified_loe_edit_keeps_both_pending(
     modified_loe_enabled,
     basic_user_auth_client,
     division_director_auth_client,
@@ -1013,8 +1017,8 @@ def test_declining_a_cor_change_with_a_modified_loe_edit_reverts_only_the_cor(
     test_can,
     app_ctx,
 ):
-    """Both kinds of edit in one declined modification: the COR change is undone and its card
-    removed, while the Modified LOE edit stays pending for the next modification."""
+    """Both kinds of edit in one declined modification stay applied and pending for the next
+    modification (OPS-6673)."""
     agreement = make_agreement()
     bli = ContractBudgetLineItem(
         agreement_id=agreement.id,
@@ -1049,12 +1053,16 @@ def test_declining_a_cor_change_with_a_modified_loe_edit_reverts_only_the_cor(
     response = _review(division_director_auth_client, submitted.json["id"], "DECLINE")
 
     assert response.status_code == 200, response.json
-    assert _reload(loaded_db, agreement.id).project_officer_id == CURRENT_COR_ID
-    assert _cor_edits(loaded_db, agreement.id) == []
+    assert _reload(loaded_db, agreement.id).project_officer_id == NEW_COR_ID
+    [cor_edit] = _cor_edits(loaded_db, agreement.id)
+    assert cor_edit.agreement_mod_id is None
     loe_edit = loaded_db.get(ContractModificationEdit, loe_edit_id)
     assert loe_edit is not None
     assert loe_edit.agreement_mod_id is None
-    assert [edit["id"] for edit in response.json["edits"]] == [loe_edit_id]
+    assert sorted(edit["id"] for edit in response.json["edits"]) == sorted([loe_edit_id, cor_edit.id])
+    listed = basic_user_auth_client.get(url_for("api.agreements-contract-modification-edits", id=agreement.id))
+    assert sorted(card["id"] for card in listed.json["data"]) == sorted([loe_edit_id, cor_edit.id])
+    assert all(card["in_review"] is False for card in listed.json["data"])
 
 
 @pytest.mark.parametrize("new_cor", [OTHER_COR_ID, ALTERNATE_COR_ID], ids=["change", "promote_alternate"])

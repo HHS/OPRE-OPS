@@ -204,7 +204,7 @@ class ContractModificationRequestItemAPI(BaseItemAPI):
 
         Body: ``{"action": "APPROVE" | "DECLINE", "reviewer_notes": str | null}``. Approval
         creates the modification, attaches the edits and executes the selected budget lines. A
-        decline returns Modified LOE edits to pending, and undoes a COR change (removing its card).
+        decline leaves every edit, a COR change included, applied and pending (OPS-6673).
 
         Raises:
             ResourceNotFoundError: The request doesn't exist (404).
@@ -226,10 +226,7 @@ class ContractModificationRequestItemAPI(BaseItemAPI):
                     "requested_by_user_id": mod_request.created_by,
                     "contract_modification_edit_ids": [edit["id"] for edit in data["edits"]],
                     "services_components_added": _services_components_added(data["edits"]),
-                    # A declined COR change is no longer among the edits: the decline removed it.
-                    "project_officer_change": _project_officer_change(data["edits"])
-                    or service.declined_project_officer_change,
-                    "project_officer_revert": service.project_officer_revert,
+                    "project_officer_change": _project_officer_change(data["edits"]),
                     # Empty on a decline: the edits are still pending, nothing was applied (OPS-6489).
                     "de_obligations_applied": (
                         _de_obligations_applied(data["edits"]) if mod_request.status.name == "APPROVED" else []
