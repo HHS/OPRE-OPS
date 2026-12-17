@@ -14,20 +14,29 @@ from models import (
     AgreementHistory,
     AgreementHistoryType,
     AgreementMod,
+    AgreementReason,
+    AgreementType,
+    AwardType,
+    BudgetLineItem,
     BudgetLineItemStatus,
     ContractBudgetLineItem,
     ContractModificationEdit,
     ContractModificationRequest,
     ContractModificationRequestNotification,
     ContractModificationRequestStatus,
+    GrantAgreement,
+    GrantBudgetLineItem,
     ModificationEditType,
     ModType,
     OpsDBHistory,
     OpsDBHistoryType,
     OpsEvent,
     OpsEventType,
+    ProcurementAction,
+    ProcurementActionStatus,
     ProcurementShopFee,
     Project,
+    User,
 )
 from models.procurement_tracker import (
     DefaultProcurementTracker,
@@ -468,6 +477,61 @@ def test_non_awarded_agreement_rejected(
         assert "agreement_id" in response.json["errors"]
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_grant_agreement_rejected_without_changing_amounts(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A grant's de-obligation edit could never be shown or submitted, so its amounts can't change either."""
+    agreement = GrantAgreement(
+        name="De-obligation Test Grant",
+        agreement_type=AgreementType.GRANT,
+        project_id=test_project.id,
+        agreement_reason=AgreementReason.NEW_REQ,
+        project_officer_id=SYSTEM_OWNER_USER_ID,
+    )
+    loaded_db.add(agreement)
+    loaded_db.flush()
+    agreement.team_members.append(loaded_db.get(User, BASIC_USER_ID))
+    loaded_db.add(
+        ProcurementAction(
+            agreement_id=agreement.id, status=ProcurementActionStatus.AWARDED, award_type=AwardType.NEW_AWARD
+        )
+    )
+    bli = GrantBudgetLineItem(
+        agreement_id=agreement.id,
+        line_description="De-obligation test grant BLI",
+        amount=Decimal("500000.00"),
+        can_id=test_can.id,
+        date_needed=datetime.date(2043, 1, 1),
+        status=BudgetLineItemStatus.OBLIGATED,
+        proc_shop_fee_percentage=0,
+        created_by=SYSTEM_OWNER_USER_ID,
+    )
+    loaded_db.add(bli)
+    loaded_db.commit()
+    try:
+        assert agreement.is_awarded
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
+        assert response.status_code == 400, response.json
+        assert "agreement_type" in response.json["errors"]
+        loaded_db.expire_all()
+        line = loaded_db.get(BudgetLineItem, bli.id)
+        assert line.amount == Decimal("500000.00")
+        assert not line.total_de_obligated_amount
+        assert (
+            loaded_db.scalars(
+                select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+            ).all()
+            == []
+        )
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), {"id": agreement.id})
+        loaded_db.delete(loaded_db.get(BudgetLineItem, bli.id))
+        loaded_db.commit()
+        loaded_db.delete(loaded_db.get(GrantAgreement, agreement.id))
+        loaded_db.commit()
 
 
 def test_unassociated_user_rejected(

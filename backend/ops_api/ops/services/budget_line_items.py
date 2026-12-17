@@ -36,6 +36,7 @@ from ops_api.ops.schemas.budget_line_items import (
     BudgetLineItemListFilterOptionResponseSchema,
     PATCHRequestBodySchema,
 )
+from ops_api.ops.services.agreement_award_history import _SUPPORTED_AGREEMENT_TYPES
 from ops_api.ops.services.change_requests import ChangeRequestService
 from ops_api.ops.services.contract_modification_edits import (
     BLI_IN_REVIEW_MODIFICATION_MESSAGE,
@@ -123,6 +124,18 @@ class BudgetLineItemFilters:
             divisions=data.get("division", []),
             cor_ids=data.get("cor_id", []),
         )
+
+
+def _check_line_can_be_de_obligated(agreement, budget_line_item: BudgetLineItem) -> None:
+    """Raise ValidationError unless the line is Obligated on an Awarded Contract or AA agreement."""
+    if not agreement or not agreement.is_awarded:
+        raise ValidationError({"agreement_id": "Only an Awarded agreement can submit a de-obligation."})
+    # Same rule as reading and submitting contract modification edits: a grant's edit could
+    # never be shown or sent for approval, so don't change its amounts.
+    if agreement.agreement_type not in _SUPPORTED_AGREEMENT_TYPES:
+        raise ValidationError({"agreement_type": "Only a Contract or AA agreement can submit a de-obligation."})
+    if budget_line_item.status != BudgetLineItemStatus.OBLIGATED:
+        raise ValidationError({"status": "Only an Obligated budget line can be de-obligated."})
 
 
 class BudgetLineItemService:
@@ -1056,7 +1069,7 @@ class BudgetLineItemService:
         Raises:
             ResourceNotFoundError: The budget line doesn't exist (404).
             AuthorizationError: The user is not associated with the agreement (403).
-            ValidationError: The agreement isn't Awarded, the line isn't Obligated, the agreement
+            ValidationError: The agreement isn't an Awarded Contract or AA, the line isn't Obligated, the agreement
                 is locked for Pre-Award, or the amount is out of range (400).
         """
         budget_line_item = self._get_budget_line_item(id)
@@ -1075,10 +1088,7 @@ class BudgetLineItemService:
                 f"User is not associated with the agreement {agreement.id if agreement else None}",
                 "BudgetLineItem",
             )
-        if not agreement or not agreement.is_awarded:
-            raise ValidationError({"agreement_id": "Only an Awarded agreement can submit a de-obligation."})
-        if budget_line_item.status != BudgetLineItemStatus.OBLIGATED:
-            raise ValidationError({"status": "Only an Obligated budget line can be de-obligated."})
+        _check_line_can_be_de_obligated(agreement, budget_line_item)
         # Saving is allowed while a modification request is with the Division Director (the request
         # keeps the corrected edit), but not once the agreement is locked for Pre-Award (OPS-6672).
         # Lock the mod in procurement first, so a Pre-Award request can't land after this check and
