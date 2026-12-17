@@ -74,14 +74,25 @@ def _add_pending_edit(connection, bli_id, agreement_id, new_value, old_value=Non
     ).scalar()
 
 
-def _move_into_a_mod(connection, edit_id):
-    """As this code's approval does: the edit joins a mod, and the legacy column is left alone."""
-    connection.execute(
+def _move_into_a_mod(connection, edit_id, agreement_id):
+    """As this code's approval does: the edit joins a new mod on its agreement, and the legacy column
+    is left alone."""
+    agreement_mod_id = connection.execute(
         text(
-            "UPDATE ops.contract_modification_edit "
-            "SET agreement_mod_id = (SELECT min(id) FROM ops.agreement_mod) WHERE id = :id"
+            "INSERT INTO ops.agreement_mod (agreement_id, number, mod_type, created_on) "
+            "VALUES (:agreement_id, 'OPS6672-TEST', 'DE_OBLIGATION', now()) RETURNING id"
         ),
-        {"id": edit_id},
+        {"agreement_id": agreement_id},
+    ).scalar()
+    connection.execute(
+        text("UPDATE ops.contract_modification_edit SET agreement_mod_id = :mod WHERE id = :id"),
+        {"mod": agreement_mod_id, "id": edit_id},
+    )
+    assert (
+        connection.execute(
+            text("SELECT agreement_mod_id FROM ops.contract_modification_edit WHERE id = :id"), {"id": edit_id}
+        ).scalar()
+        == agreement_mod_id
     )
 
 
@@ -156,7 +167,7 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
         if edit != "none":
             edit_id = _add_pending_edit(connection, bli_id, agreement_id, 100.005)
             if edit == "approved-into-a-mod":
-                _move_into_a_mod(connection, edit_id)
+                _move_into_a_mod(connection, edit_id, agreement_id)
             _add_open_edit_version(connection, edit_id)
 
         _run(connection, migration.upgrade)
@@ -232,9 +243,12 @@ def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db,
         )
         edit_id = _add_pending_edit(connection, bli_id, agreement_id, 150.0, old_value=edit_from)
         if in_mod:
-            _move_into_a_mod(connection, edit_id)
+            _move_into_a_mod(connection, edit_id, agreement_id)
 
-        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*don't match"):
+        with pytest.raises(
+            RuntimeError,
+            match=rf"Refusing to upgrade: the de-obligation edit on 1 budget line.*budget line ids {bli_id}\.",
+        ):
             _run(connection, migration.upgrade)
 
         amount_after = connection.execute(

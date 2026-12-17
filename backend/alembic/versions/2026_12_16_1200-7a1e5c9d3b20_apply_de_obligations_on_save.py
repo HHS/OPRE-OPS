@@ -36,10 +36,10 @@ def upgrade() -> None:
     # It refuses to save on a line that still has a legacy amount (_check_no_legacy_de_obligation),
     # but an old worker still serving can correct a de-obligation the new code already applied, and
     # the rows it leaves can't be told apart reliably from a legacy request. So this applies only
-    # untouched legacy requests (the edit's amount equals the column, and its From amount equals the
-    # line's) and refuses the rest for manual reconciliation, rather than guess. The check reads the
-    # line's newest de-obligation edit even if it's in a mod: this code's approval can move one into a
-    # mod without touching the column (it reads every edit as already applied).
+    # untouched legacy requests and refuses the rest for manual reconciliation, rather than guess.
+    # Untouched means the line's newest de-obligation edit, pending or in a mod (this code's approval
+    # can move one into a mod without touching the column), has the column's amount, and its From
+    # amount equals the line's.
 
     # This code edits one de-obligation per line: the pending one, or the one in the agreement's mod
     # in procurement until it's frozen at Pre-Award (contract_mod_is_frozen; a frozen mod's edits are
@@ -112,16 +112,17 @@ def upgrade() -> None:
             "line that's no longer Obligated, or are on an agreement that isn't a Contract or AA. Resolve them "
             "before running this migration."
         )
-    touched = sum(
-        1
+    touched = [
+        row["id"]
         for row in rows
         if row["edit_id"] is not None and (row["saved"] != row["legacy"] or row["edit_from"] != row["amount"])
-    )
+    ]
     if touched:
         raise RuntimeError(
-            f"Refusing to upgrade: {touched} pending de-obligation(s) don't match their budget line (the "
-            "edit's amount differs from the pending column, or its From amount from the line's amount), so "
-            "they may already be partly applied. Reconcile them by hand before running this migration."
+            f"Refusing to upgrade: the de-obligation edit on {len(touched)} budget line(s) doesn't match the "
+            "line (its amount differs from requested_de_obligation_amount, or its From amount from the line's "
+            "amount), so it may already be partly applied. Reconcile these by hand before running this "
+            f"migration: budget line ids {', '.join(str(i) for i in sorted(touched))}."
         )
     # The edit's figures come from the line before the apply (rows was read before any UPDATE). The
     # line then moves by the legacy amount, keeping amount + total_de_obligated_amount (the CAN's

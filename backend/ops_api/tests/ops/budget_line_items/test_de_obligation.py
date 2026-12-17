@@ -801,7 +801,8 @@ def test_save_refused_while_a_legacy_de_obligation_is_still_pending(
         for amount in (0, 50000.00):
             response = _submit_de_obligation(basic_user_auth_client, bli.id, amount)
             assert response.status_code == 400, response.json
-            assert "requested_de_obligation_amount" in response.json["errors"]
+            # Names the line, since one save can send several de-obligations.
+            assert f"Budget line {bli.id} " in response.json["errors"]["requested_de_obligation_amount"]
 
         loaded_db.expire_all()
         line = loaded_db.get(BudgetLineItem, bli.id)

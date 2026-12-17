@@ -170,8 +170,9 @@ def _check_no_legacy_de_obligation(db_session, budget_line_item_id: int) -> None
         raise ValidationError(
             {
                 "requested_de_obligation_amount": (
-                    "This budget line has a de-obligation saved before the latest update that hasn't "
-                    "been moved over yet. Try again later, and contact support if this keeps happening."
+                    f"Budget line {budget_line_item_id} has a de-obligation from before a system update "
+                    "that's still being processed. Try again later, or contact support if this keeps "
+                    "happening."
                 )
             }
         )
