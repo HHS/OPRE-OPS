@@ -79,7 +79,13 @@ Before composing the story file, spawn three agents in parallel to work out ever
   - No tests for trivial code, framework internals, or implementation details
   State the inferred testing strategy as a conclusion. Report a significant finding only for an AC item where no testing approach can be determined even by analogy to existing tests.
 
-Synthesize the three reports into: (a) the approach, key files, and testing strategy to use — whatever the developer gave, corrected or filled in by the agents — and (b) a list of significant findings, if any.
+  Also draft the **verification plan**: how a human reviewer will see each AC is met, separate from the automated tests above (a demo never replaces a required test). For each AC, pick one:
+  - **UI**: the page, the FakeAuth role, the steps, and what the screen should show afterward. Name a specific seeded record that reaches the starting state. Search `backend/data_tools/data/*.json5` for one (e.g. "agreement ID 9, contract in Planned status"), since previews, dev and local Docker all load that seed data.
+  - **Test only**: the AC can't be seen in the UI (backend rule, migration, audit history, an API-only change). Name the test that will prove it.
+
+  If no seeded record fits a UI AC, say what record is missing and propose adding it to the matching `json5` file. That's a real code change: note in the plan that E2E tests which count or list records may need updating. Don't propose creating records by hand on local Docker, because the preview environment wouldn't have them.
+
+Synthesize the three reports into: (a) the approach, key files, testing strategy and verification plan to use — whatever the developer gave, corrected or filled in by the agents — and (b) a list of significant findings, if any.
 
 ## Step 5 — Ask about unclear items only, batched
 
@@ -124,12 +130,24 @@ branch: <BRANCH-NAME>
 ### Constraints
 
 <Developer-volunteered constraints from Step 3, or "None noted" if none given>
+
+## Verification Plan
+
+<One row per AC, in AC order. `/finish-story` walks this table to capture proof for the PR.>
+
+| AC | Proof | Role | Starting record | Steps → expected result |
+|----|-------|------|-----------------|-------------------------|
+| 1 | UI | Budget Team Member | agreement ID 9 | Open agreement → Edit → change X → Save → banner shows "…" |
+| 2 | Test only | — | — | `test_name_here` in `path/to/test_file.py` |
+
+**Seed data to add:** <records missing from `backend/data_tools/data/*.json5`, or "None — existing seed data covers every UI row">
 ```
 
 Rules:
 - Copy AC checkboxes verbatim from the GitHub issue — do not rephrase or reorder
 - All boxes start unchecked `[ ]` regardless of issue state
-- Keep the file short — only sections that help `/update-story` evaluate commits
+- Keep the file short — only sections that help `/update-story` evaluate commits and `/finish-story` capture proof
+- The Verification Plan's example rows above are placeholders: replace them, one row per AC
 
 ## Step 7 — Write the file
 
@@ -142,7 +160,8 @@ Write it immediately — don't ask the developer to confirm first. This file onl
 Tell the developer, in one message:
 - The file path written
 - How many AC items were found
-- Which parts (approach / key files / testing strategy) were inferred versus developer-given — call out inferred parts explicitly, since this is the developer's one chance to catch anything the inference got wrong
+- Which parts (approach / key files / testing strategy / verification plan) were inferred versus developer-given — call out inferred parts explicitly, since this is the developer's one chance to catch anything the inference got wrong
 - That this just created the tracking file — it does **not** start implementation; say so plainly to avoid the file being mistaken for a go-ahead
 - That they can edit the file directly, or ask for changes, if anything's off
-- That they can run `/update-story` at any point to mark progress and sync to GitHub
+- Which ACs are proven through the UI versus by tests only, and any seed data the plan says to add
+- That they can run `/update-story` at any point to mark progress and sync to GitHub, and `/finish-story` once the code is done to get a review with nothing blocking and proof for each AC

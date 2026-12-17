@@ -64,6 +64,7 @@ Rules:
 - **Never uncheck an item already marked `[x]`** — only evaluate currently unchecked items
 - Mark an item `[x]` only when you are confident the work is clearly reflected in the code diff — not speculatively based on commit messages alone
 - Leave items unchecked if the diff doesn't clearly cover them, they are UX/manual validation items, or they require human confirmation (deploys, accessibility review, etc.)
+- If the story file has a `## Proof` section from `/finish-story`, count a PASS row as evidence for that AC alongside the diff, including UX items the diff alone can't show. Never check an AC whose row is FAILED.
 
 Edit the story file to update the checkboxes. Do not change any other content.
 
