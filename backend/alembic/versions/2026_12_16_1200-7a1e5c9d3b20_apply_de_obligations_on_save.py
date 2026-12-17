@@ -28,22 +28,28 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # The old approval refused a request larger than the line's amount, or on a line no longer
-    # Obligated; applying one here would push the amount below zero. Stop for manual handling.
+    # The old approval refused a request larger than the line's amount, on a line no longer
+    # Obligated, or on an agreement other than a Contract or AA (it could be saved, never submitted).
+    # Applying one here would push the amount below zero, or leave an edit this code can't clear or
+    # submit (_check_line_can_be_de_obligated). Stop for manual handling.
     invalid = (
         op.get_bind()
         .execute(
             sa.text(
-                "SELECT count(*) FROM ops.budget_line_item WHERE requested_de_obligation_amount IS NOT NULL "
-                "AND (amount IS NULL OR amount < round(requested_de_obligation_amount, 2) OR status IS DISTINCT FROM 'OBLIGATED')"
+                "SELECT count(*) FROM ops.budget_line_item AS bli WHERE bli.requested_de_obligation_amount IS NOT NULL "
+                "AND (bli.amount IS NULL OR bli.amount < round(bli.requested_de_obligation_amount, 2) "
+                "OR bli.status IS DISTINCT FROM 'OBLIGATED' "
+                "OR NOT EXISTS (SELECT 1 FROM ops.agreement AS agreement WHERE agreement.id = bli.agreement_id "
+                "AND agreement.agreement_type IN ('CONTRACT', 'AA')))"
             )
         )
         .scalar()
     )
     if invalid:
         raise RuntimeError(
-            f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, or are on a "
-            "line that's no longer Obligated. Resolve them before running this migration."
+            f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, are on a "
+            "line that's no longer Obligated, or are on an agreement that isn't a Contract or AA. Resolve them "
+            "before running this migration."
         )
     # This code edits one de-obligation per line: the pending one, or the one in the agreement's mod
     # in procurement until it's frozen at Pre-Award (contract_mod_is_frozen; a frozen mod's edits are

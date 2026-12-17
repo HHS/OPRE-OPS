@@ -52,8 +52,10 @@ def _run(connection, step):
 def _a_budget_line(connection):
     return connection.execute(
         text(
-            "SELECT id, agreement_id FROM ops.budget_line_item "
-            "WHERE amount >= 1000 AND status = 'OBLIGATED' ORDER BY id LIMIT 1"
+            "SELECT bli.id, bli.agreement_id FROM ops.budget_line_item AS bli "
+            "JOIN ops.agreement AS agreement ON agreement.id = bli.agreement_id "
+            "WHERE bli.amount >= 1000 AND bli.status = 'OBLIGATED' "
+            "AND agreement.agreement_type IN ('CONTRACT', 'AA') ORDER BY bli.id LIMIT 1"
         )
     ).one()
 
@@ -159,6 +161,37 @@ def test_upgrade_refuses_a_pending_de_obligation_on_a_line_no_longer_obligated(l
             _run(connection, migration.upgrade)
 
         assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
+def test_upgrade_refuses_a_pending_de_obligation_outside_a_contract_or_aa(loaded_db):
+    """The old code saved a de-obligation on any Awarded agreement but only submitted Contract/AA ones;
+    this code can't clear or submit the rest, so applying one would strand it."""
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    bli_id, agreement_id = _a_budget_line(connection)
+    try:
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        connection.execute(
+            text("UPDATE ops.agreement SET agreement_type = 'GRANT' WHERE id = :id"), {"id": agreement_id}
+        )
+        connection.execute(
+            text("UPDATE ops.budget_line_item SET requested_de_obligation_amount = 100 WHERE id = :id"),
+            {"id": bli_id},
+        )
+        amount_before = connection.execute(
+            text("SELECT amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
+        ).scalar()
+
+        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation"):
+            _run(connection, migration.upgrade)
+
+        assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+        assert (
+            connection.execute(text("SELECT amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}).scalar()
+            == amount_before
+        )
     finally:
         loaded_db.rollback()
 
