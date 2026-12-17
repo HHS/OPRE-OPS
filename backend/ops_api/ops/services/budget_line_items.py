@@ -1863,14 +1863,14 @@ def get_bli_is_editable_meta_data_for_agreements(serialized_agreement):
             bli["_meta"] = {"isEditable": False, "isDeletable": False, "lockedMessage": None}
 
 
-def fill_current_de_obligation_amounts(serialized_blis: list[dict], db_session=None) -> None:
+def fill_current_de_obligation_amounts(serialized_blis: list[dict]) -> None:
     """Set each serialized line's ``requested_de_obligation_amount`` to its de-obligated amount in
     its current modification (OPS-6672): the editable de-obligation edit's amount, or None when the
     line has none. The de-obligation is already applied to ``amount``; this is what the form edits
     and what the line's row and the Division Director's review highlight. One batch of queries for
     all the lines."""
     ids = [bli["id"] for bli in serialized_blis if bli.get("id") and bli.get("status") == "OBLIGATED"]
-    current = ContractModificationEditService(db_session or current_app.db_session).current_de_obligation_edits(ids)
+    current = ContractModificationEditService(current_app.db_session).current_de_obligation_edits(ids)
     for bli in serialized_blis:
         edit = current.get(bli.get("id"))
         bli["requested_de_obligation_amount"] = float(edit.new_value) if edit is not None else None

@@ -35,7 +35,7 @@ def upgrade() -> None:
         .execute(
             sa.text(
                 "SELECT count(*) FROM ops.budget_line_item WHERE requested_de_obligation_amount IS NOT NULL "
-                "AND (amount IS NULL OR amount < round(requested_de_obligation_amount, 2) OR status <> 'OBLIGATED')"
+                "AND (amount IS NULL OR amount < round(requested_de_obligation_amount, 2) OR status IS DISTINCT FROM 'OBLIGATED')"
             )
         )
         .scalar()

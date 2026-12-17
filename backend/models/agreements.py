@@ -302,14 +302,14 @@ class Agreement(BaseModel):
     @property
     def agreement_subtotal(self) -> Decimal:
         """Sum of amounts for non-DRAFT (or OBE) budget line items, net of de-obligations (applied
-        to `amount` when saved, OPS-6672; see BudgetLineItem.net_amount)."""
+        to `amount` when saved, OPS-6672)."""
         from models.budget_line_items import BudgetLineItemStatus
 
         if not self.budget_line_items:
             return Decimal("0")
         return sum(
             (
-                (bli.net_amount or Decimal("0"))
+                (bli.amount or Decimal("0"))
                 for bli in self.budget_line_items
                 if bli.is_obe or bli.status != BudgetLineItemStatus.DRAFT
             ),
@@ -339,15 +339,15 @@ class Agreement(BaseModel):
 
     @property
     def lifetime_obligated(self) -> Decimal:
-        """Sum of (net amount + fees) for all OBLIGATED budget line items, net of de-obligations
-        (applied to `amount` when saved, OPS-6672; see BudgetLineItem.net_amount)."""
+        """Sum of (amount + fees) for all OBLIGATED budget line items, net of de-obligations
+        (applied to `amount` when saved, OPS-6672)."""
         from models.budget_line_items import BudgetLineItemStatus
 
         if not self.budget_line_items:
             return Decimal("0")
         return sum(
             (
-                (bli.net_amount or Decimal("0")) + (bli.fees or Decimal("0"))
+                (bli.amount or Decimal("0")) + (bli.fees or Decimal("0"))
                 for bli in self.budget_line_items
                 if bli.status == BudgetLineItemStatus.OBLIGATED
             ),
@@ -355,7 +355,7 @@ class Agreement(BaseModel):
         )
 
     def fy_obligated(self, fiscal_year: int) -> Decimal:
-        """Sum of (net amount + fees) for OBLIGATED BLIs in the given fiscal year, net of
+        """Sum of (amount + fees) for OBLIGATED BLIs in the given fiscal year, net of
         de-obligations (applied to `amount` when saved, OPS-6672)."""
         from models.budget_line_items import BudgetLineItemStatus
 
@@ -363,7 +363,7 @@ class Agreement(BaseModel):
             return Decimal("0")
         return sum(
             (
-                (bli.net_amount or Decimal("0")) + (bli.fees or Decimal("0"))
+                (bli.amount or Decimal("0")) + (bli.fees or Decimal("0"))
                 for bli in self.budget_line_items
                 if bli.status == BudgetLineItemStatus.OBLIGATED and bli.fiscal_year == fiscal_year
             ),
@@ -372,7 +372,7 @@ class Agreement(BaseModel):
 
     @property
     def spending_by_fiscal_year(self) -> dict[int, Decimal]:
-        """Sum of (net amount + fees) per fiscal year for non-DRAFT (or OBE) BLIs with a
+        """Sum of (amount + fees) per fiscal year for non-DRAFT (or OBE) BLIs with a
         fiscal_year assigned, net of de-obligations (applied to `amount` when saved, OPS-6672).
 
         Executes a single aggregation query (GROUP BY fiscal_year) rather than
@@ -388,8 +388,8 @@ class Agreement(BaseModel):
             return {}
 
         fiscal_year = BudgetLineItem.fiscal_year
-        net_amount_expr = func.coalesce(BudgetLineItem.amount, 0)
-        total_expr = func.sum(net_amount_expr + func.coalesce(BudgetLineItem.fees, 0))
+        amount_expr = func.coalesce(BudgetLineItem.amount, 0)
+        total_expr = func.sum(amount_expr + func.coalesce(BudgetLineItem.fees, 0))
 
         stmt = (
             select(fiscal_year.label("fy"), total_expr.label("total"))

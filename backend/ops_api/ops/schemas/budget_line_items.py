@@ -341,9 +341,8 @@ class BudgetLineItemResponseSchema(Schema):
     amount = fields.Float(required=True)
     total = fields.Float(required=True)
     # The current (not yet approved, or in the active mod) de-obligation edit's amount: null when
-    # there is none. It's already off `amount` (OPS-6672), so `net_amount` equals `amount`.
+    # there is none. It's already off `amount` (OPS-6672).
     requested_de_obligation_amount = fields.Float(load_default=None, dump_default=None, allow_none=True)
-    net_amount = fields.Float(required=True)
     # Set once a de-obligation has been saved (OPS-6672): the amount before any de-obligation, and
     # how much has been de-obligated to date. Null (and 0, respectively) when the line has none.
     original_obligated_amount = fields.Float(load_default=None, dump_default=None, allow_none=True)

@@ -259,9 +259,9 @@ class Project(BaseModel):
 
                 # Money only counts for OBE items (any status) or non-DRAFT items
                 if bli.is_obe or bli.status != BudgetLineItemStatus.DRAFT:
-                    # Include amount + fees for the BLI, net of any pending de-obligation, to match
-                    # agreement_total above (OPS-6488).
-                    bli_total = (bli.net_amount or Decimal("0")) + (bli.fees or Decimal("0"))
+                    # Include amount + fees for the BLI; saved de-obligations are already off
+                    # `amount` (OPS-6672), to match agreement_total above.
+                    bli_total = (bli.amount or Decimal("0")) + (bli.fees or Decimal("0"))
                     total_by_fiscal_year[bli.fiscal_year] += bli_total
                     # Track which agreements have actual spending in a given fiscal year
                     agreements_with_spending_by_fy[bli.fiscal_year].add(agreement.id)

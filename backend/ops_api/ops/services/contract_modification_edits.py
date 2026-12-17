@@ -290,6 +290,8 @@ class ContractModificationEditService:
         )
         # The before_commit history hook only sees columns still dirty at commit, so record the
         # line's amount change before this flush clears it (corrections and $0 don't flush here).
+        # The same hook stamps updated_by, so set it here too.
+        budget_line_item.updated_by = user_id
         user = self.db_session.get(User, user_id)
         self.db_session.add_all(add_obj_to_db_history([budget_line_item], OpsDBHistoryType.UPDATED, user))
         try:

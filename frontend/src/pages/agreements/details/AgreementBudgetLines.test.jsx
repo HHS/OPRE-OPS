@@ -122,13 +122,12 @@ describe("AgreementBudgetLines", () => {
                     id: 10,
                     status: "OBLIGATED",
                     amount: 400000,
-                    net_amount: 400000,
                     requested_de_obligation_amount: 100000,
                     total_de_obligated_to_date: 100000,
                     date_needed: "2045-01-15",
                     fees: 0
                 },
-                { id: 11, status: "PLANNED", amount: 50000, net_amount: 50000, date_needed: "2045-03-15", fees: 0 }
+                { id: 11, status: "PLANNED", amount: 50000, date_needed: "2045-03-15", fees: 0 }
             ]
         };
 

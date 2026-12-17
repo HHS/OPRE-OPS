@@ -296,17 +296,6 @@ class BudgetLineItem(BaseModel):
         return cls.amount + cls.fees
 
     @hybrid_property
-    def net_amount(self):
-        """The line's obligated amount net of de-obligations: `amount` itself, since a de-obligation
-        applies to `amount` when it's saved (OPS-6672). Kept as the name the Agreement and Project
-        totals use. Fees are not netted (`fees` stays on the original obligated amount)."""
-        return Decimal(self.amount or "0")
-
-    @net_amount.expression
-    def net_amount(cls):
-        return func.coalesce(cls.amount, 0)
-
-    @hybrid_property
     def can_funding_amount(self):
         """The amount CAN funding calculations should count for this line (OPS-6489): the live
         `amount` plus everything ever de-obligated from it, so a de-obligation (which only

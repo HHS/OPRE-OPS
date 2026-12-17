@@ -106,3 +106,28 @@ Decided while creating this story (2026-12-16):
 - OQ2 (project spending, Reporting spending summary, portfolio funding): no special handling. Keep each view's current calculation; don't add netting or switch them to the original amount. Revisit when OQ2 is answered.
 - Fees stay on the original obligated amount everywhere, through the single fee definition: agreement, project spending, portfolio and Reporting totals (decided 2026-12-16). This is the one deliberate exception to leaving OQ2 views unchanged; their amount calculations still stay as they are.
 - No `needs UX/UI review` label; check the work with the parent issue's dev owner.
+
+### Open follow-ups (from the PR review, 2026-12-17)
+
+Left open on purpose. Each needs a product or design call, or data we don't have yet:
+
+- **An emptied de-obligation-only mod** *(product call)*:
+  - Setting the only de-obligation in a mod that's already in procurement to $0 leaves the mod empty.
+  - Its type changes to As-Is. No money moves.
+  - Decide whether to keep the mod's type, block the $0, or cancel the empty cycle.
+- **Edit cards for a mod in procurement** *(design needed)*:
+  - No screen shows edit cards for edits inside a mod already in procurement. This applies to every edit type (OPS-6513).
+  - This is why AC "joins that modification and shows an edit card" is only half met.
+- **Re-saving with no change** *(product call)*:
+  - A no-change re-save writes another "De-obligation Saved" history entry.
+  - It also bumps the edit's requested date.
+- **History wording** *(copy call)*:
+  - The "De-obligation Saved" message says "in this contract modification" even while the edit is still pending with no mod yet.
+- **Performance** *(needs data volumes)*:
+  - Loading de-obligation amounts on the budget line list queries `contract_modification_edit` by budget line and field, with no plain index.
+  - It also lazy-loads each affected agreement's trackers one at a time.
+  - Add an index or eager loading if those tables or pages grow large.
+- **Small refactors, not done:**
+  - `submit_de_obligation` calls the private `_current_de_obligation_edit`, so the current-edit lookup runs twice per save.
+  - `PendingDeObligationIcon` and its `pending-de-obligation-icon` test id are now misnomers.
+  - The budget line PUT/PATCH responses leave `requested_de_obligation_amount` null. That's harmless, because Obligated lines can't be edited through those endpoints.

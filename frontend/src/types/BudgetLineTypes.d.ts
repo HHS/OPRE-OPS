@@ -10,8 +10,6 @@ export type BudgetLine = {
     // OPS-6672: the line's current de-obligation (not approved yet, or in the mod in procurement),
     // if any. It's already off `amount`, which is applied when the de-obligation is saved.
     requested_de_obligation_amount?: number | null;
-    // equals amount (kept for the API shape).
-    net_amount?: number;
     can?: CAN;
     can_id?: number;
     change_requests_in_review?: ChangeRequest[];

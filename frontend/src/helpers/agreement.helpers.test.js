@@ -3,6 +3,7 @@ import {
     calculateAgreementTotal,
     calculateFeeTotal,
     cleanAgreementForApi,
+    cleanBudgetLineItemForApi,
     getProcurementShopSubTotal,
     getProcurementShopFees,
     getAgreementType,
@@ -839,5 +840,19 @@ describe("getEditDisabledTooltip", () => {
     // this test just pins the current behavior so a future change to the fallback is deliberate.
     it("uses the defensive fallback message when canUserEdit is true but no reason flag is set", () => {
         expect(getEditDisabledTooltip({ canUserEdit: true })).toBe(EDIT_DISABLED_TOOLTIPS.notTeamMember);
+    });
+});
+
+describe("cleanBudgetLineItemForApi", () => {
+    it("drops the editor's saved de-obligation amount from the payload", () => {
+        const { data: cleaned } = cleanBudgetLineItemForApi({
+            id: 1,
+            amount: 400000,
+            requested_de_obligation_amount: 150000,
+            _savedDeObligationAmount: 100000
+        });
+        expect(cleaned).not.toHaveProperty("_savedDeObligationAmount");
+        expect(cleaned).not.toHaveProperty("requested_de_obligation_amount");
+        expect(cleaned.amount).toBe(400000);
     });
 });

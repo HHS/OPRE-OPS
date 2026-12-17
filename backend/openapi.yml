@@ -8478,11 +8478,6 @@ components:
             The de-obligation saved on this line in its current (pending or not-yet-locked)
             contract modification, already applied to `amount` (OPS-6672). Null when there is
             none.
-        net_amount:
-          type: number
-          format: float
-          description: >-
-            Equals `amount`: de-obligations apply to `amount` when saved (OPS-6672).
         original_obligated_amount:
           type: number
           format: float
@@ -8596,11 +8591,6 @@ components:
             The de-obligation saved on this line in its current (pending or not-yet-locked)
             contract modification, already applied to `amount` (OPS-6672). Null when there is
             none.
-        net_amount:
-          type: number
-          format: float
-          description: >-
-            Equals `amount`: de-obligations apply to `amount` when saved (OPS-6672).
         original_obligated_amount:
           type: number
           format: float

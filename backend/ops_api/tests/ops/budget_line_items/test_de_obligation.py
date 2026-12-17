@@ -113,6 +113,8 @@ def test_a_first_save_writes_the_amount_change_to_db_history(
         ).all()
         amount_changes = [r.changes["amount"] for r in rows if "amount" in (r.changes or {})]
         assert amount_changes == [{"old": 500000.0, "new": 400000.0}]
+        loaded_db.refresh(bli)
+        assert bli.updated_by == BASIC_USER_ID
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 

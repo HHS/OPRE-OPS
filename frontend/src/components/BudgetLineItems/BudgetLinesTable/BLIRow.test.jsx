@@ -525,7 +525,6 @@ describe("BLIRow", () => {
             amount: 400_000,
             fees: 0,
             requested_de_obligation_amount: 100_000,
-            net_amount: 400_000,
             original_obligated_amount: 500_000,
             total_de_obligated_to_date: 100_000
         };
@@ -558,7 +557,6 @@ describe("BLIRow", () => {
                 amount: 350_000,
                 fees: 0,
                 requested_de_obligation_amount: 50_000,
-                net_amount: 350_000,
                 original_obligated_amount: 500_000,
                 total_de_obligated_to_date: 150_000
             });
@@ -568,15 +566,6 @@ describe("BLIRow", () => {
             const expanded = screen.getByTestId("expanded-data");
             expect(expanded).toHaveTextContent(/Original Obligated Amount\s*\$500,000\.00/);
             expect(expanded).toHaveTextContent(/De-obligated Amount\s*-\$50,000\.00/);
-        });
-
-        // Regression: the API's net_amount goes stale once the editor changes amount locally.
-        it("shows a locally edited amount, not the API's stale net_amount", () => {
-            renderComponent([], true, { status: "PLANNED", amount: 999_999, fees: 0, net_amount: 1_000_000 });
-
-            const cells = within(screen.getByTestId("budget-line-row-1")).getAllByRole("cell");
-            expect(cells[4]).toHaveTextContent("$999,999.00");
-            expect(screen.queryByTestId("pending-de-obligation-icon")).not.toBeInTheDocument();
         });
 
         it("leaves the expanded details unchanged when there is no pending de-obligation", async () => {
@@ -596,8 +585,7 @@ describe("BLIRow", () => {
                 status: "OBLIGATED",
                 amount: 500_000,
                 fees: 0,
-                requested_de_obligation_amount: 0,
-                net_amount: 500_000
+                requested_de_obligation_amount: 0
             });
 
             expect(screen.queryByTestId("pending-de-obligation-icon")).not.toBeInTheDocument();
@@ -620,7 +608,6 @@ describe("BLIRow", () => {
                 fees: 0,
                 _savedDeObligationAmount: 50_000,
                 requested_de_obligation_amount: 0,
-                net_amount: 350_000,
                 original_obligated_amount: 500_000,
                 total_de_obligated_to_date: 150_000
             });

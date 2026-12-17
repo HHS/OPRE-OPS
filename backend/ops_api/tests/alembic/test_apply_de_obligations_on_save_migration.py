@@ -137,6 +137,29 @@ def test_upgrade_refuses_a_pending_de_obligation_larger_than_the_line(loaded_db)
         loaded_db.rollback()
 
 
+def test_upgrade_refuses_a_pending_de_obligation_on_a_line_no_longer_obligated(loaded_db):
+    """A request the old approval would have refused (the line has since left Obligated)."""
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    bli_id, _ = _a_budget_line(connection)
+    try:
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        connection.execute(
+            text(
+                "UPDATE ops.budget_line_item SET status = 'IN_EXECUTION', requested_de_obligation_amount = 100 "
+                "WHERE id = :id"
+            ),
+            {"id": bli_id},
+        )
+
+        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation"):
+            _run(connection, migration.upgrade)
+
+        assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
 def test_downgrade_refuses_while_a_saved_de_obligation_isnt_in_a_modification(loaded_db):
     migration = _load_migration_module()
     connection = loaded_db.connection()

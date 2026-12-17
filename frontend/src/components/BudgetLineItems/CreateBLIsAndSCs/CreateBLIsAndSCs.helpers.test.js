@@ -326,10 +326,6 @@ describe("subTotalForCards with a de-obligation", () => {
     it("carries the netted subtotal into the total, with fees unchanged", () => {
         expect(totalsForCards(subTotalForCards(budgetLines), budgetLines)).toBe(477500);
     });
-
-    it("uses the edited amount rather than a stale net_amount from the API", () => {
-        expect(subTotalForCards([{ id: 3, status: "PLANNED", amount: 999999, net_amount: 1000000 }])).toBe(999999);
-    });
 });
 
 describe("getServicesComponentsWithPeriodEdits (OPS-3268)", () => {
