@@ -32,9 +32,9 @@ Find the story file the same way `/update-story` Step 1 does (issue number from 
 
 If it has no `## Verification Plan` section (stories created before `/init-story` added one), draft one now. Use the template and rules in `/init-story` Step 4 (Agent 3) and Step 6. Write it into the story file and carry on. Tell the developer in the final report that you drafted it, so they can check it.
 
-Check `git status --short`. If there are uncommitted changes, list them. Commit the ones that belong to the story as one commit (e.g. `feat: <short story summary>`), so the review sees them. Leave out anything unrelated or secret-looking, and name what you left out in the report. If you can't tell whether a change belongs to the story, ask before committing it.
+Check `git status --short`. If there are uncommitted changes, list them. Commit the ones that belong to the story as one commit (e.g. `feat: <short story summary>`), so the review sees them. Don't commit anything unrelated or secret-looking: the check below stops on it. If you can't tell whether a change belongs to the story, ask before committing it.
 
-Then run `git status --porcelain -- . ':!.claude/stories'` again. If it still prints anything, stop: the running app and the tests would include those uncommitted changes, so the review and the screenshots would cover code that isn't in the commits. List them and ask the developer to commit, set aside or discard them, then continue once it prints nothing.
+Then run `git status --porcelain -- ':/' ':!/.claude/stories'` again. If it still prints anything, stop: the running app and the tests would include those uncommitted changes, so the review and the screenshots would cover code that isn't in the commits. List them and ask the developer to commit, set aside or discard them, then continue once it prints nothing.
 
 If the branch has no commits beyond `origin/main` (`git fetch origin main && git log origin/main..HEAD --oneline`) after that, stop: there's nothing to finish yet.
 
@@ -105,6 +105,6 @@ Tell the developer, in one message:
 - The review verdict, how many fix rounds it took, and the S2/S3 findings left (at most 5)
 - The proof table: which ACs passed and which failed, and the capture directory path
 - The commits this skill made (`git log --oneline` for them), each with a one-line note on what it changed. Nothing has been pushed. Any round can be undone with `git revert <sha>`.
-- Any uncommitted changes it left out in Step 1, and why
+- Any uncommitted changes the developer set aside in Step 1, and why
 - Anything it drafted that the developer should check, such as a Verification Plan it had to write in Step 1
 - Next step: review the commits, run the E2E tests locally, push once they pass, then run `/create-pr`. It builds "How to test" from the Verification Plan and attaches the screenshots. Running `/update-story` first ticks the ACs the proof table shows as PASS.
