@@ -137,3 +137,5 @@ Left open on purpose. Each needs a product or design call, or data we don't have
   - **Two concurrency edge cases** *(S2, needs a design for a shared lock)*:
     - A save racing a modification approval followed by a Pre-Award request can apply while the agreement is newly locked.
     - Approval racing a $0 correction can start an empty mod (see "An emptied de-obligation-only mod" above).
+  - **The migration writes no audit rows** *(team call)*: it applies pending de-obligations with raw SQL, so no `ops_db_history` or version rows record the amount change. No prod rows are expected to qualify. If any might, add one audit row per changed line.
+  - **Deploy ordering** *(team call)*: in prod the migration job and the backend deploy run separately. Between the two, old workers fail on the dropped column. Either split this into two releases (stop using the column now, drop it later) or deploy both together with a short pause.
