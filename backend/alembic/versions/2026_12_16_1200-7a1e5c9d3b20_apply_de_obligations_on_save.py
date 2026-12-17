@@ -84,13 +84,20 @@ def upgrade() -> None:
             f"Refusing to upgrade: {split} budget line(s) have more than one de-obligation that's pending or in the "
             "agreement's modification in procurement. Reconcile them before running this migration."
         )
-    # Snapshot first, while total_de_obligated_amount is still the total before the pending one.
+    # Snapshot first, while amount and total_de_obligated_amount are still from before the apply.
+    # The edit keeps its own amount (``saved``): the old code kept it equal to the column, but if this
+    # code ran before the migration (independent deploy jobs), a correction already moved the line by
+    # ``saved - legacy`` and changed the edit, and the column still has the old amount. Taking the
+    # amount and total before this modification from the line minus that difference keeps the edit
+    # right in both cases; the line UPDATE below then applies the legacy amount on top.
     op.execute("""
         UPDATE ops.contract_modification_edit AS edit
-        SET budget_line_total_de_obligated_to_date = bli.total_de_obligated_amount,
-            new_value = to_jsonb(round(bli.requested_de_obligation_amount, 2)::float),
+        SET new_value = to_jsonb(round((edit.new_value #>> '{}')::numeric, 2)::float),
             -- From the live line, which a superuser may have changed since the request was saved.
-            old_value = to_jsonb(bli.amount::float),
+            old_value = to_jsonb((bli.amount - round(bli.requested_de_obligation_amount, 2)
+                + round((edit.new_value #>> '{}')::numeric, 2))::float),
+            budget_line_total_de_obligated_to_date = bli.total_de_obligated_amount
+                + round(bli.requested_de_obligation_amount, 2) - round((edit.new_value #>> '{}')::numeric, 2),
             budget_line_original_obligated_amount = bli.amount + bli.total_de_obligated_amount
         FROM ops.budget_line_item AS bli
         WHERE edit.budget_line_item_id = bli.id
@@ -103,6 +110,32 @@ def upgrade() -> None:
         SET amount = amount - round(requested_de_obligation_amount, 2),
             total_de_obligated_amount = total_de_obligated_amount + round(requested_de_obligation_amount, 2)
         WHERE requested_de_obligation_amount IS NOT NULL
+        """)
+    # Raw SQL skips the ORM's version and ops_db_history hooks, as in 6f1d2c3b4a59. Keep each changed
+    # row's current version in step (as 3f9c2b7d1e4a does), so the next edit's version isn't the first
+    # to show the applied amount. The "De-obligation Requested" agreement history and the edit cards
+    # stay the record of who asked for it.
+    op.execute("""
+        UPDATE ops.budget_line_item_version AS version
+        SET amount = bli.amount, total_de_obligated_amount = bli.total_de_obligated_amount
+        FROM ops.budget_line_item AS bli
+        WHERE version.id = bli.id
+          AND version.end_transaction_id IS NULL
+          AND bli.requested_de_obligation_amount IS NOT NULL
+        """)
+    op.execute("""
+        UPDATE ops.contract_modification_edit_version AS version
+        SET new_value = edit.new_value,
+            old_value = edit.old_value,
+            budget_line_total_de_obligated_to_date = edit.budget_line_total_de_obligated_to_date,
+            budget_line_original_obligated_amount = edit.budget_line_original_obligated_amount
+        FROM ops.contract_modification_edit AS edit
+        JOIN ops.budget_line_item AS bli ON bli.id = edit.budget_line_item_id
+        WHERE version.id = edit.id
+          AND version.end_transaction_id IS NULL
+          AND edit.field = 'requested_de_obligation_amount'
+          AND edit.agreement_mod_id IS NULL
+          AND bli.requested_de_obligation_amount IS NOT NULL
         """)
     op.drop_column("budget_line_item_version", "requested_de_obligation_amount")
     op.drop_column("budget_line_item", "requested_de_obligation_amount")
