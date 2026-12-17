@@ -234,7 +234,6 @@ export const RequestPreAwardApproval = () => {
                 isAgreementAwarded={isContractMod}
                 awardRecord={isContractMod ? awardRecord : null}
                 modificationRecord={modificationRecord}
-                showRequisitionInfo={isContractMod}
             />
 
             {/* Budget Lines and Executing Total */}
