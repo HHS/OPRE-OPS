@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { useDispatch, useSelector } from "react-redux";
 import { useTrailNavigate } from "../../../hooks/useBreadcrumbTrail.hooks";
 import { clearState, setIsActive } from "./alertSlice";
-import { getFocusCandidatesAfterClose, restoreFocus } from "./focusAfterClose";
+import { restoreFocus } from "./focusAfterClose";
 import styles from "./Alert.module.scss";
 
 /**
@@ -62,10 +62,8 @@ const Alert = ({ children }) => {
         // Only hand focus back if it was in the toast; focus elsewhere (or already lost) isn't ours to move.
         if (alertRef.current?.contains(document.activeElement)) {
             const cameFrom = cameFromRef.current;
-            pendingFocusRef.current = [
-                ...(cameFrom?.isConnected ? [cameFrom] : []),
-                ...getFocusCandidatesAfterClose(alertRef.current)
-            ];
+            // No fallback when it's gone: the next control after the toast is near the top of the page.
+            pendingFocusRef.current = cameFrom?.isConnected ? [cameFrom] : null;
         }
         dispatch(setIsActive(false));
         setIsAlertVisible(false);
