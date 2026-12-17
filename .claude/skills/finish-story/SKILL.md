@@ -34,6 +34,8 @@ If it has no `## Verification Plan` section (stories created before `/init-story
 
 Check `git status --short`. If there are uncommitted changes, list them. Commit the ones that belong to the story as one commit (e.g. `feat: <short story summary>`), so the review sees them. Leave out anything unrelated or secret-looking, and name what you left out in the report. If you can't tell whether a change belongs to the story, ask before committing it.
 
+Then run `git status --porcelain -- . ':!.claude/stories'` again. If it still prints anything, stop: the running app and the tests would include those uncommitted changes, so the review and the screenshots would cover code that isn't in the commits. List them and ask the developer to commit, set aside or discard them, then continue once it prints nothing.
+
 If the branch has no commits beyond `origin/main` (`git fetch origin main && git log origin/main..HEAD --oneline`) after that, stop: there's nothing to finish yet.
 
 ## Step 2 — Seed data
@@ -57,6 +59,8 @@ The running stack only picks up new seed data after a reseed. Don't run Docker c
 Follow `/visual-check` steps 2–3 to find this checkout's URLs and sign in. In a worktree the ports come from `.env`, not 3000/8080.
 
 **Where screenshots go.** Pass `browser_take_screenshot` a filename relative to the repo root, under `.playwright-mcp/finish-story-<issue>/`, e.g. `.playwright-mcp/finish-story-6588/ac1-before.png`. That folder is git-ignored, it's in this checkout (so other worktrees can't overwrite it), and Playwright accepts it however its server is configured. Don't use a bare filename: it lands untracked in the repo root. Don't use a `/tmp` path either: depending on the developer's Playwright config, it's rejected as outside the allowed roots. Before the first capture, delete that folder if an earlier run left it (`rm -rf .playwright-mcp/finish-story-<issue>`), so old captures can't be mistaken for new ones.
+
+After each screenshot, take the saved path from the tool's output and check the file exists there (`ls -l <path>`). Record that absolute path in the Proof table, never a path you assumed. If the tool saved it somewhere other than the captures folder, move it into the folder and record the new path.
 
 For each **UI** row of the Verification Plan, in order:
 
