@@ -570,6 +570,38 @@ describe("useCreateBLIsAndSCs", () => {
         );
     });
 
+    it("tells screen readers the new budget line count, so each add sounds different", () => {
+        const existing = [
+            { id: 1, amount: 100, date_needed: "2026-01-01", can_id: 1, status: "DRAFT" },
+            { id: 2, amount: 200, date_needed: "2026-01-01", can_id: 1, status: "DRAFT" }
+        ];
+        const { result } = renderSubject({ budgetLines: existing });
+
+        act(() => {
+            result.current.handleAddBLI({ preventDefault: vi.fn() });
+        });
+
+        expect(setAlertMock).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                screenReaderMessage: "Budget line added, not yet saved. There are now 3 budget lines."
+            })
+        );
+    });
+
+    it("says 1 budget line, not 1 budget lines, after the first add", () => {
+        const { result } = renderSubject();
+
+        act(() => {
+            result.current.handleAddBLI({ preventDefault: vi.fn() });
+        });
+
+        expect(setAlertMock).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                screenReaderMessage: "Budget line added, not yet saved. There is now 1 budget line."
+            })
+        );
+    });
+
     it("marks a duplicated budget line editable so its row icons stay enabled (issue #6020)", () => {
         // tempBudgetLines is sourced from useEditAgreement()'s budget_line_items, which dispatch()
         // would normally update via the AgreementEditorContext reducer. dispatch is mocked here, so

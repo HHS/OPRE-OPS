@@ -770,6 +770,10 @@ const useCreateBLIsAndSCs = (
         setAlert({
             type: "success",
             message: `Budget line ${BLILabel(newBudgetLine)} was updated. When you're done editing, click ${continueBtnText} below.`,
+            screenReaderMessage:
+                tempBudgetLines.length === 0
+                    ? "Budget line added, not yet saved. There is now 1 budget line."
+                    : `Budget line added, not yet saved. There are now ${tempBudgetLines.length + 1} budget lines.`,
             isCloseable: false,
             isToastMessage: true
         });
