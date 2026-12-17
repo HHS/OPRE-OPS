@@ -11,6 +11,7 @@ import { setAlert as SetAlertAction } from "../components/UI/Alert/alertSlice";
  * @property {string} [redirectUrl] - The URL to redirect to when the alert is dismissed.
  * @property {boolean} [isCloseable] - Indicates if the alert can be closed manually.
  * @property {boolean} [isToastMessage] - Indicates if the alert is a toast message.
+ * @property {string} [screenReaderMessage] - Plain text meant for screen readers. It can vary from what is displayed on screen. Currently, implemented for toasts only.
  */
 
 /**
