@@ -74,10 +74,14 @@ def _add_pending_edit(connection, bli_id, agreement_id, new_value, old_value=Non
     ).scalar()
 
 
-def _set_snapshot(connection, edit_id, snapshot):
+def _move_into_a_mod(connection, edit_id):
+    """As this code's approval does: the edit joins a mod, and the legacy column is left alone."""
     connection.execute(
-        text("UPDATE ops.contract_modification_edit SET budget_line_total_de_obligated_to_date = :s WHERE id = :id"),
-        {"s": snapshot, "id": edit_id},
+        text(
+            "UPDATE ops.contract_modification_edit "
+            "SET agreement_mod_id = (SELECT min(id) FROM ops.agreement_mod) WHERE id = :id"
+        ),
+        {"id": edit_id},
     )
 
 
@@ -125,7 +129,10 @@ def _edit_values(connection, edit_id):
     ).one()
 
 
-def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_funding(loaded_db):
+@pytest.mark.parametrize("edit", ["pending", "approved-into-a-mod", "none"])
+def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_funding(loaded_db, edit):
+    """approved-into-a-mod: this code approved an untouched legacy request before the migration ran,
+    moving its edit into a mod but leaving the column set. none: a column with no edit at all."""
     migration = _load_migration_module()
     connection = loaded_db.connection()
     bli_id, agreement_id = _a_budget_line(connection)
@@ -145,8 +152,12 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
         amount_before, total_before = connection.execute(
             text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
         ).one()
-        edit_id = _add_pending_edit(connection, bli_id, agreement_id, 100.005)
-        _add_open_edit_version(connection, edit_id)
+        edit_id = None
+        if edit != "none":
+            edit_id = _add_pending_edit(connection, bli_id, agreement_id, 100.005)
+            if edit == "approved-into-a-mod":
+                _move_into_a_mod(connection, edit_id)
+            _add_open_edit_version(connection, edit_id)
 
         _run(connection, migration.upgrade)
 
@@ -158,6 +169,10 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
         assert total_after == total_before + Decimal("100.01")
         assert amount_after + total_after == amount_before + total_before
 
+        assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+        assert not _column_exists(connection, "budget_line_item_version", "requested_de_obligation_amount")
+        if edit_id is None:
+            return
         snapshot, new_value, old_value, original = connection.execute(
             text(
                 "SELECT budget_line_total_de_obligated_to_date, new_value, old_value, "
@@ -171,17 +186,16 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
         assert original == amount_before + total_before
         # The edit's current version row is kept in step with it (raw SQL skips the ORM's versioning).
         assert _open_edit_versions(connection, edit_id) == [_edit_values(connection, edit_id)]
-        assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
-        assert not _column_exists(connection, "budget_line_item_version", "requested_de_obligation_amount")
     finally:
         loaded_db.rollback()
 
 
+@pytest.mark.parametrize("in_mod", [False, True], ids=["pending", "approved-into-a-mod"])
 @pytest.mark.parametrize(
     "touched_by",
     ["new-code-correction", "old-worker-correction"],
 )
-def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db, touched_by):
+def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db, touched_by, in_mod):
     """The prod jobs deploy the backend and run this migration independently, so both codes can
     write before it runs, and what's already applied can't be worked out reliably. Refuse instead.
 
@@ -190,6 +204,8 @@ def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db,
     old-worker-correction: this code saved and applied $100, then an old worker corrected it to $150,
     writing the column and re-adding the edit (From carried over, snapshot the live total) but not
     moving the line.
+    approved-into-a-mod: this code's Division Director approval then moved the edit into a mod,
+    leaving the column set.
     """
     migration = _load_migration_module()
     connection = loaded_db.connection()
@@ -203,9 +219,9 @@ def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db,
             text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
         ).one()
         if touched_by == "new-code-correction":
-            legacy, moved, edit_from, snapshot = 100, 50, amount_before + 100, total_before
+            legacy, moved, edit_from = 100, 50, amount_before + 100
         else:
-            legacy, moved, edit_from, snapshot = 150, 100, amount_before, total_before + 100
+            legacy, moved, edit_from = 150, 100, amount_before
         connection.execute(
             text(
                 "UPDATE ops.budget_line_item SET requested_de_obligation_amount = :legacy, "
@@ -215,7 +231,8 @@ def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db,
             {"legacy": legacy, "moved": moved, "id": bli_id},
         )
         edit_id = _add_pending_edit(connection, bli_id, agreement_id, 150.0, old_value=edit_from)
-        _set_snapshot(connection, edit_id, snapshot)
+        if in_mod:
+            _move_into_a_mod(connection, edit_id)
 
         with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*don't match"):
             _run(connection, migration.upgrade)

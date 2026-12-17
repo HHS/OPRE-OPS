@@ -37,7 +37,9 @@ def upgrade() -> None:
     # but an old worker still serving can correct a de-obligation the new code already applied, and
     # the rows it leaves can't be told apart reliably from a legacy request. So this applies only
     # untouched legacy requests (the edit's amount equals the column, and its From amount equals the
-    # line's) and refuses the rest for manual reconciliation, rather than guess.
+    # line's) and refuses the rest for manual reconciliation, rather than guess. The check reads the
+    # line's newest de-obligation edit even if it's in a mod: this code's approval can move one into a
+    # mod without touching the column (it reads every edit as already applied).
 
     # This code edits one de-obligation per line: the pending one, or the one in the agreement's mod
     # in procurement until it's frozen at Pre-Award (contract_mod_is_frozen; a frozen mod's edits are
@@ -83,8 +85,9 @@ def upgrade() -> None:
                 "  edit.id AS edit_id, round((edit.new_value #>> '{}')::numeric, 2) AS saved, "
                 "  round((edit.old_value #>> '{}')::numeric, 2) AS edit_from "
                 "FROM ops.budget_line_item AS bli "
-                "LEFT JOIN ops.contract_modification_edit AS edit ON edit.budget_line_item_id = bli.id "
-                "  AND edit.field = 'requested_de_obligation_amount' AND edit.agreement_mod_id IS NULL "
+                "LEFT JOIN LATERAL (SELECT * FROM ops.contract_modification_edit AS newest "
+                "  WHERE newest.budget_line_item_id = bli.id AND newest.field = 'requested_de_obligation_amount' "
+                "  ORDER BY newest.id DESC LIMIT 1) AS edit ON true "
                 "WHERE bli.requested_de_obligation_amount IS NOT NULL"
             )
         )
@@ -120,8 +123,8 @@ def upgrade() -> None:
             "edit's amount differs from the pending column, or its From amount from the line's amount), so "
             "they may already be partly applied. Reconcile them by hand before running this migration."
         )
-    # Snapshot first, while amount and total_de_obligated_amount are still from before the apply.
-    # The line then moves by the legacy amount, keeping amount + total_de_obligated_amount (the CAN's
+    # The edit's figures come from the line before the apply (rows was read before any UPDATE). The
+    # line then moves by the legacy amount, keeping amount + total_de_obligated_amount (the CAN's
     # funding) unchanged.
     for row in rows:
         if row["edit_id"] is not None:
@@ -142,6 +145,18 @@ def upgrade() -> None:
                     "edit_id": row["edit_id"],
                 },
             )
+            # Raw SQL skips the ORM's versioning: keep the edit's current version row in step.
+            op.get_bind().execute(
+                sa.text(
+                    "UPDATE ops.contract_modification_edit_version AS version "
+                    "SET new_value = edit.new_value, old_value = edit.old_value, "
+                    "    budget_line_total_de_obligated_to_date = edit.budget_line_total_de_obligated_to_date, "
+                    "    budget_line_original_obligated_amount = edit.budget_line_original_obligated_amount "
+                    "FROM ops.contract_modification_edit AS edit "
+                    "WHERE version.id = edit.id AND version.end_transaction_id IS NULL AND edit.id = :edit_id"
+                ),
+                {"edit_id": row["edit_id"]},
+            )
         op.get_bind().execute(
             sa.text(
                 "UPDATE ops.budget_line_item "
@@ -151,7 +166,7 @@ def upgrade() -> None:
             {"legacy": row["legacy"], "id": row["id"]},
         )
     # Raw SQL skips the ORM's version and ops_db_history hooks, as in 6f1d2c3b4a59. Keep each changed
-    # row's current version in step (as 3f9c2b7d1e4a does), so the next edit's version isn't the first
+    # line's current version in step (as 3f9c2b7d1e4a does), so the next edit's version isn't the first
     # to show the applied amount. The "De-obligation Requested" agreement history and the edit cards
     # stay the record of who asked for it.
     op.execute("""
@@ -160,20 +175,6 @@ def upgrade() -> None:
         FROM ops.budget_line_item AS bli
         WHERE version.id = bli.id
           AND version.end_transaction_id IS NULL
-          AND bli.requested_de_obligation_amount IS NOT NULL
-        """)
-    op.execute("""
-        UPDATE ops.contract_modification_edit_version AS version
-        SET new_value = edit.new_value,
-            old_value = edit.old_value,
-            budget_line_total_de_obligated_to_date = edit.budget_line_total_de_obligated_to_date,
-            budget_line_original_obligated_amount = edit.budget_line_original_obligated_amount
-        FROM ops.contract_modification_edit AS edit
-        JOIN ops.budget_line_item AS bli ON bli.id = edit.budget_line_item_id
-        WHERE version.id = edit.id
-          AND version.end_transaction_id IS NULL
-          AND edit.field = 'requested_de_obligation_amount'
-          AND edit.agreement_mod_id IS NULL
           AND bli.requested_de_obligation_amount IS NOT NULL
         """)
     op.drop_column("budget_line_item_version", "requested_de_obligation_amount")

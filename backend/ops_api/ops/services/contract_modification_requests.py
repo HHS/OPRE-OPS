@@ -252,9 +252,10 @@ class ContractModificationRequestService:
         request.status = ContractModificationRequestStatus.DECLINED
 
     def _approve(self, request: ContractModificationRequest, user: User) -> None:
-        # Lock the agreement before anything else, the same lock a de-obligation save takes first
-        # (BudgetLineItemService.submit_de_obligation), so a save running now either finishes before
-        # this approval reads the edits or waits and then sees the new mod.
+        # Lock the agreement before writing, the same lock a de-obligation save takes first
+        # (BudgetLineItemService.submit_de_obligation), so the two don't interleave: a save waiting
+        # on it sees the new mod once this commits. review() loaded request.edits before this lock,
+        # so the lock orders the writes; it doesn't refresh what was already loaded.
         self.db_session.refresh(request.agreement, with_for_update={"key_share": True})
         # Re-run the submit-time checks before writing anything: a budget line may have been
         # executed, edited into review, or moved out of the current FY since the request was sent.
