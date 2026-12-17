@@ -16,16 +16,27 @@ import useSaveNotes from "../useSaveNotes";
  * @param {ProcurementTrackerAcquisitionPlanningStep | undefined} stepOneData - The data for step one of the procurement tracker.
  * @param {(step: number) => void} handleSetCompletedStepNumber - Function to set the completed step number.
  * @param {boolean} isEditable - Whether the current user can edit the agreement.
+ * @param {import("../../../../types/UserTypes").SafeUser} [defaultCompletedBy] - Pre-selects this user as Task Completed By.
+ * @param {string} [defaultDateCompleted] - Pre-fills Date Completed (MM/DD/YYYY).
  */
 export default function useProcurementTrackerStepOne(
     stepOneData,
     handleSetCompletedStepNumber,
     isEditable = true,
-    onDirtyChange = undefined
+    onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = ""
 ) {
     const [isPreSolicitationPackageSent, setIsPreSolicitationPackageSent] = React.useState(false);
-    const [selectedUser, setSelectedUser] = React.useState({});
-    const [step1DateCompleted, setStep1DateCompleted] = React.useState("");
+    const [selectedUser, setSelectedUser] = React.useState(defaultCompletedBy ?? {});
+    // Pre-select the user filling out the tracker; they can still pick someone else.
+    React.useEffect(() => {
+        if (defaultCompletedBy) setSelectedUser(defaultCompletedBy);
+    }, [defaultCompletedBy]);
+    const [step1DateCompleted, setStep1DateCompleted] = React.useState(defaultDateCompleted);
+    React.useEffect(() => {
+        if (defaultDateCompleted) setStep1DateCompleted(defaultDateCompleted);
+    }, [defaultDateCompleted]);
     // A single mutation instance backs both `handleSaveNotes` and
     // `handleStep1Complete`, so `isStepPatchInFlight` is true for either in-flight
     // PATCH. Threading it into both the Save Notes editor and the Complete button
@@ -61,8 +72,8 @@ export default function useProcurementTrackerStepOne(
 
     const hasChanges = Boolean(
         isPreSolicitationPackageSent ||
-        selectedUser?.id ||
-        step1DateCompleted ||
+        (selectedUser?.id && selectedUser.id !== defaultCompletedBy?.id) ||
+        (step1DateCompleted && step1DateCompleted !== defaultDateCompleted) ||
         step1Notes.trim() !== (stepOneData?.notes ?? "").trim()
     );
     React.useEffect(() => {
@@ -95,8 +106,8 @@ export default function useProcurementTrackerStepOne(
     };
     const cancelStep1 = () => {
         setIsPreSolicitationPackageSent(false);
-        setSelectedUser({});
-        setStep1DateCompleted("");
+        setSelectedUser(defaultCompletedBy ?? {});
+        setStep1DateCompleted(defaultDateCompleted);
         // No argument: restore the last committed note. Passing the raw
         // stepOneData?.notes prop would wipe a just-saved note during the window
         // before the invalidation refetch lands.

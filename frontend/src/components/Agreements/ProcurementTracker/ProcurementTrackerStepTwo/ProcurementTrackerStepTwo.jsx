@@ -24,6 +24,8 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {Function} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
  * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
 
 const MOD_INSTRUCTIONS =
@@ -58,6 +60,8 @@ const ProcurementTrackerStepTwo = ({
     authorizedUsers,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
     isReadOnly = false,
     isContractMod = false
 }) => {
@@ -97,7 +101,13 @@ const ProcurementTrackerStepTwo = ({
         isPastDue,
         revisedTargetDate,
         setRevisedTargetDate
-    } = useProcurementTrackerStepTwo(stepTwoData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepTwo(
+        stepTwoData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Disabled flags for form controls
     const isTargetCompletionDateSaveDisabled =

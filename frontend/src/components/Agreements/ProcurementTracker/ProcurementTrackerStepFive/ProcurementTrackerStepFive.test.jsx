@@ -2236,7 +2236,9 @@ describe("ProcurementTrackerStepFive", () => {
             renderStep({});
 
             expect(
-                screen.getByText(/The COR will make any edits or budget line status changes in OPS/)
+                screen.getByText(
+                    "The COR will make any edits or budget line status changes in OPS as needed to reflect the expected modification award. The COR will submit a requisition request via email to their Division Director, who will then submit it through ORBIT. Once the Budget Team submits the funded requisition to the Procurement Shop, this step will be complete."
+                )
             ).toBeInTheDocument();
             expect(
                 screen.getByLabelText(/I made any needed edits or budget line status changes in OPS/)

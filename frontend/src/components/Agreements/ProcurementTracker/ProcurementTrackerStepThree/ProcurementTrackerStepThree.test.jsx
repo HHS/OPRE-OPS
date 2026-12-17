@@ -1493,11 +1493,13 @@ describe("ProcurementTrackerStepThree", () => {
             // Verify component renders without errors with new props
             expect(screen.getByRole("button", { name: /complete step 3/i })).toBeInTheDocument();
 
-            // Verify the hook is called with handleSetCompletedStepNumber (third arg is onDirtyChange, optional)
+            // Verify the hook is called with handleSetCompletedStepNumber (onDirtyChange and the completion defaults are optional)
             expect(useProcurementTrackerStepThree).toHaveBeenCalledWith(
                 mockStepData,
                 mockHandleSetCompletedStepNumber,
-                undefined
+                undefined,
+                undefined,
+                ""
             );
         });
 

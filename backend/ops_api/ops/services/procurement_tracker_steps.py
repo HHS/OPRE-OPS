@@ -654,7 +654,7 @@ class ProcurementTrackerStepService:
                     reviewer_notes_text = step.pre_award_approval_reviewer_notes.strip()
                     # Escape Markdown metacharacters to ensure notes display literally
                     reviewer_notes_text = escape_markdown(reviewer_notes_text)
-                    message += f"\n\nNotes: {reviewer_notes_text}"
+                    message += f"\n\n**Notes:** {reviewer_notes_text}"
 
                 notification_service.create(
                     {
@@ -780,7 +780,7 @@ class ProcurementTrackerStepService:
                 # SimpleAlert (plain text) and NotificationCenter/LogItem (ReactMarkdown).
                 # Prevents user-supplied markdown from rendering as formatting or clickable links.
                 reviewer_notes_text = escape_markdown(reviewer_notes_text)
-                message += f"\n\nNotes:\n{reviewer_notes_text}"
+                message += f"\n\n**Notes:** {reviewer_notes_text}"
 
             notification_service.create(
                 {

@@ -35,6 +35,20 @@ vi.mock("../../../components/Agreements/AgreementBLIAccordion", () => ({
     )
 }));
 
+vi.mock("./BudgetLinesReviewAccordion", () => ({
+    BudgetLinesReviewAccordion: (
+        /** @type {{ showCLINColumn?: boolean; clinReadOnly?: boolean }} */ { showCLINColumn, clinReadOnly }
+    ) => (
+        <div
+            data-testid="budget-lines-review-accordion"
+            data-show-clin-column={String(showCLINColumn ?? false)}
+            data-clin-read-only={String(clinReadOnly ?? false)}
+        >
+            Budget Lines
+        </div>
+    )
+}));
+
 vi.mock("../../../components/Agreements/AgreementCANReviewAccordion", () => ({
     default: () => <div data-testid="agreement-can-review-accordion">CAN Review</div>
 }));
@@ -181,8 +195,22 @@ describe("ApprovePreAwardApproval", () => {
         // ("Agreement 001") renders here, not the raw name ("Test Agreement").
         expect(screen.getByText("Agreement 001")).toBeInTheDocument();
         expect(screen.getByTestId("agreement-meta-accordion")).toBeInTheDocument();
-        expect(screen.getByTestId("agreement-bli-accordion")).toBeInTheDocument();
+        expect(screen.getByTestId("budget-lines-review-accordion")).toBeInTheDocument();
         expect(screen.getByTestId("agreement-can-review-accordion")).toBeInTheDocument();
+    });
+
+    it("shows a contract mod's CLINs, read-only", () => {
+        renderComponent({ ...mockHookData, isContractMod: true });
+
+        const budgetLines = screen.getByTestId("budget-lines-review-accordion");
+        expect(budgetLines).toHaveAttribute("data-show-clin-column", "true");
+        expect(budgetLines).toHaveAttribute("data-clin-read-only", "true");
+    });
+
+    it("hides the CLIN column for the initial award", () => {
+        renderComponent();
+
+        expect(screen.getByTestId("budget-lines-review-accordion")).toHaveAttribute("data-show-clin-column", "false");
     });
 
     it("should display instructional text with HCAS reference", () => {

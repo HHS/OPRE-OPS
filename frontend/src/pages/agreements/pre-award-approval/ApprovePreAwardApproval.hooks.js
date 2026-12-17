@@ -75,7 +75,8 @@ export default function useApprovePreAwardApproval(agreementId) {
         preAwardMemoDocuments,
         step5,
         preAwardRequestorName,
-        preAwardApprovalRequestedDate
+        preAwardApprovalRequestedDate,
+        isContractMod
     } = usePreAwardApprovalData(agreementId);
 
     // Get submitter's notes
@@ -227,6 +228,7 @@ export default function useApprovePreAwardApproval(agreementId) {
     return {
         agreement,
         isLoading,
+        isContractMod,
         allBudgetLines, // All budget lines for display (pre-award happens before IN_EXECUTION)
         executingTotal, // Total calculated from executing budget lines only
         reviewerNotes,

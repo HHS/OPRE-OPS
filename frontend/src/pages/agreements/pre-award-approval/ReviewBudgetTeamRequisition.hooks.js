@@ -18,6 +18,7 @@ const DATE_FORMAT_REGEX = /^(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])\/\d{4}$/;
  * @param {number} agreementId - The agreement ID.
  * @returns {{
  *   agreement: any,
+ *   isContractMod: boolean,
  *   isLoading: boolean,
  *   allBudgetLines: any[],
  *   executingBudgetLines: any[],
@@ -93,7 +94,8 @@ export default function useReviewBudgetTeamRequisition(agreementId) {
         preAwardMemoDocuments,
         step5,
         preAwardRequestorName,
-        preAwardApprovalRequestedDate
+        preAwardApprovalRequestedDate,
+        isContractMod
     } = usePreAwardApprovalData(agreementId);
 
     const isLoading = isLoadingAgreement || isLoadingTrackers;
@@ -347,6 +349,7 @@ export default function useReviewBudgetTeamRequisition(agreementId) {
     return {
         // Data
         agreement,
+        isContractMod,
         isLoading: isLoading || isLoadingTrackers,
         allBudgetLines,
         executingBudgetLines,

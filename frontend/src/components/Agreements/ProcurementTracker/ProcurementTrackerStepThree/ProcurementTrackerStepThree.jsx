@@ -23,6 +23,8 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {boolean} isActiveStep - Whether this is the currently active step
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
  * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
 
 const MOD_INSTRUCTIONS =
@@ -55,6 +57,8 @@ const ProcurementTrackerStepThree = ({
     handleSetCompletedStepNumber,
     isActiveStep,
     onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
     isReadOnly = false,
     isContractMod = false
 }) => {
@@ -91,7 +95,13 @@ const ProcurementTrackerStepThree = ({
         handleSolicitationDatesSubmit,
         handleStep3Complete
         // @ts-expect-error - stepThreeData may be undefined but hook handles it
-    } = useProcurementTrackerStepThree(stepThreeData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepThree(
+        stepThreeData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Check if solicitation dates exist (either saved or entered)
     const hasSavedSolicitationDates =

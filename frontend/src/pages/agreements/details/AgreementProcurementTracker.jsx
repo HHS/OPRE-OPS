@@ -1,4 +1,6 @@
 import React from "react";
+import { useSelector } from "react-redux";
+import { formatDateForScreen, getLocalISODate } from "../../../helpers/utils";
 import { useGetProcurementTrackersByAgreementIdQuery, useGetUsersQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ProcurementTrackerStepOne from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepOne";
 import ProcurementTrackerStepTwo from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepTwo";
@@ -111,6 +113,12 @@ const AgreementProcurementTracker = ({ agreement }) => {
     const viewableTrackers = getViewableProcurementTrackers(trackers);
     const displayTracker = viewableTrackers.find((tracker) => tracker.id === selectedTrackerId) ?? viewableTrackers[0];
     const isContractMod = isContractModTracker(displayTracker);
+    const activeUser = useSelector((state) => state.auth?.activeUser);
+    // On a mod's tracker, each step opens with the person filling it out as Task Completed By and today as
+    // Date Completed, so they don't pick them every time (team decision, 2026-12-17). Both can still be changed.
+    const prefillCompletion = isContractMod && isEditable && Boolean(activeUser);
+    const defaultCompletedBy = prefillCompletion ? activeUser : undefined;
+    const defaultDateCompleted = prefillCompletion ? formatDateForScreen(getLocalISODate()) : "";
     const hasActiveTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.ACTIVE;
     const hasCompletedTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.COMPLETED;
     const activeTracker = hasActiveTracker ? displayTracker : undefined;
@@ -286,6 +294,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
                                 isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {IS_PROCUREMENT_TRACKER_READY_MAP.STEP_2 && step.step_number === 2 && (
@@ -299,6 +309,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
                                 isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_2 && step.step_number === 2 && (
@@ -322,6 +334,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
                                 isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_3 && step.step_number === 3 && (
@@ -345,6 +359,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
                                 isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_4 && step.step_number === 4 && (
@@ -372,6 +388,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
                                 isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                                 onDirtyChange={setIsActiveStepDirty}
                             />
                         )}
@@ -401,6 +419,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
                                 isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                                 stepNumber={displayNumberOf(step.step_number)}
                             />
                         )}

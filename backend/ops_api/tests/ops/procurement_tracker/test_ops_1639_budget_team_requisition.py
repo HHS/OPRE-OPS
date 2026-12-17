@@ -906,7 +906,7 @@ class TestContractModPreAwardNotifications:
         assert notification.message == (
             "This agreement modification has been approved for Pre-Award. The Division Director has approved and "
             "the Budget Team has submitted the requisition. Please continue your progress in the Procurement "
-            "Tracker.\n\nNotes: Looks good\\!"
+            "Tracker.\n\n**Notes:** Looks good\\!"
         )
 
     def test_division_director_decline_tells_the_requester_the_modification_was_declined(
@@ -923,7 +923,7 @@ class TestContractModPreAwardNotifications:
         assert notification.title == "Modification Pre-Award Declined"
         assert notification.message == (
             "This agreement modification has been declined for Pre-Award. Please make any necessary changes and "
-            "resubmit for approval.\n\nNotes:\nNeed to decrease the amount"
+            "resubmit for approval.\n\n**Notes:** Need to decrease the amount"
         )
         assert "HCAS" not in notification.message
 

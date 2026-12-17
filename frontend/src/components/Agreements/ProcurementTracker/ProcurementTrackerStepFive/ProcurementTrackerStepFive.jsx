@@ -31,6 +31,8 @@ import { PROCUREMENT_STEP_STATUS, ProcurementTrackerPreAwardApprovalStatus } fro
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
  * @property {boolean} [isContractMod] - A contract mod's tracker: the step's text and alerts use the
  *   modification copy from the Figma "Step 2 - Pre-Award" frames (OPS-6513)
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
 
 /** The step's copy for the initial award and for a contract mod (OPS-6513). */
@@ -54,7 +56,7 @@ const STEP_COPY = {
     mod: {
         targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
         instructions: [
-            "The COR will make any edits or budget line status changes in OPS as needed to reflect the expected award. The COR will submit a requisition request via email to their Division Director, who will then submit it through ORBIT. Once the Budget Team submits the funded requisition to the Procurement Shop, this step will be complete."
+            "The COR will make any edits or budget line status changes in OPS as needed to reflect the expected modification award. The COR will submit a requisition request via email to their Division Director, who will then submit it through ORBIT. Once the Budget Team submits the funded requisition to the Procurement Shop, this step will be complete."
         ],
         // Not in the designs: the checkbox statement, in the past tense, as the initial award's does.
         completed:
@@ -88,6 +90,8 @@ const ProcurementTrackerStepFive = ({
     stepNumber = 5,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
     isReadOnly = false,
     isContractMod = false
 }) => {
@@ -125,7 +129,13 @@ const ProcurementTrackerStepFive = ({
         handleSaveNotes,
         isStepPatchInFlight,
         handleStepFiveComplete
-    } = useProcurementTrackerStepFive(stepFiveData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepFive(
+        stepFiveData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Disabled flags for form controls
     const isApprovalDeclined = stepFiveData?.approval_status === "DECLINED";

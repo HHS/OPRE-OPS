@@ -26,6 +26,7 @@ export const ApprovePreAwardApproval = () => {
 
     const {
         agreement,
+        isContractMod,
         isLoading,
         allBudgetLines,
         executingTotal,
@@ -139,6 +140,8 @@ export const ApprovePreAwardApproval = () => {
             {/* Budget Lines and Executing Total */}
             <BudgetLinesReviewAccordion
                 budgetLineItems={allBudgetLines}
+                showCLINColumn={isContractMod}
+                clinReadOnly={isContractMod}
                 agreement={agreement}
                 servicesComponents={servicesComponents}
                 groupedBudgetLines={groupedBudgetLinesByServicesComponent}

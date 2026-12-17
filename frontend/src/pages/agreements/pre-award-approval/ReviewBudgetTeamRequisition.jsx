@@ -25,6 +25,7 @@ export const ReviewBudgetTeamRequisition = () => {
 
     const {
         agreement,
+        isContractMod,
         isLoading,
         executingBudgetLines,
         executingTotal,
@@ -135,6 +136,8 @@ export const ReviewBudgetTeamRequisition = () => {
                 relevant to the requisition, so limit the review to those) */}
             <BudgetLinesReviewAccordion
                 budgetLineItems={executingBudgetLines}
+                showCLINColumn={isContractMod}
+                clinReadOnly={isContractMod}
                 agreement={agreement}
                 servicesComponents={servicesComponents}
                 groupedBudgetLines={groupedExecutingBudgetLinesByServicesComponent}
