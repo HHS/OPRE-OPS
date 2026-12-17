@@ -68,7 +68,7 @@ For each **UI** row of the Verification Plan, in order:
 2. Go to the starting record and take a screenshot before acting: `.playwright-mcp/finish-story-<issue>/ac<N>-before.png`.
 3. Do the steps exactly as written, the way a tester would (click, type, select). Don't call the API or change the DOM to reach the end state.
 4. `browser_wait_for` the expected result, then take a screenshot (`.playwright-mcp/finish-story-<issue>/ac<N>-after.png`) and run `browser_snapshot`. The accessibility tree is text evidence of what the screen says.
-5. Compare against the row's expected result. If it doesn't match, mark the row **FAILED** with what you saw instead. Don't retry with different steps to make it pass. A failed row is a real finding: go back to Step 3 to fix it, counting it as one of the 2 fix rounds, and then capture again.
+5. Compare against the row's expected result. If it doesn't match, mark the row **FAILED** with what you saw instead. Don't retry with different steps to make it pass. A failed row is a real finding: go back to Step 3 to fix it, counting it as one of the 2 fix rounds, and then capture again. If Step 3 already used both rounds, don't fix it: keep the row FAILED, finish capturing the other rows, and go on to Step 5. The developer decides what to do next.
 
 For each **Test only** row, check that the named test exists and passes (run just that test). If it doesn't exist, mark the row **FAILED**.
 
@@ -85,6 +85,7 @@ Add or replace a `## Proof` section at the end of the story file:
 
 Review: `/ops-pr-review` → NOT BLOCKING after <N> fix round(s) (<date>)
 Tested at: <short SHA of HEAD when the captures were taken>
+Plan fingerprint: <output of the fingerprint command below>
 Captures: <absolute path of .playwright-mcp/finish-story-<issue>/> (git-ignored, not committed)
 
 | AC | Result | Evidence |
@@ -96,7 +97,23 @@ Captures: <absolute path of .playwright-mcp/finish-story-<issue>/> (git-ignored,
 
 Screenshots stay in the git-ignored captures folder. Never commit them: `/create-pr` attaches them with `gh pr create --attach`. They're lost if this worktree is removed, so run `/create-pr` from the same checkout.
 
+Get the plan fingerprint from the story file's Verification Plan section, ignoring blank lines, so adding the Proof section doesn't change it:
+
+```bash
+awk '/^## /{p=($0=="## Verification Plan")} p && NF' <story file> | git hash-object --stdin
+```
+
 Commit the story file: `docs: record AC proof in story file`.
+
+### Is the Proof current?
+
+`/update-story` and `/create-pr` use this check before trusting a Proof section. The proof is current only when all three hold:
+
+1. `git diff --name-only <Tested at>..HEAD -- ':/' ':!/.claude/stories'` prints nothing: no code committed since the captures.
+2. `git status --porcelain -- ':/' ':!/.claude/stories'` prints nothing: no uncommitted code changes.
+3. The fingerprint command above gives the same value as the Proof's `Plan fingerprint` line: the Verification Plan hasn't been edited since. A Proof with no `Plan fingerprint` line fails this check.
+
+If any fails, the proof is stale: don't use it, and tell the developer to run `/finish-story` again, which reviews the changed code, captures new proof and rewrites this section together.
 
 ## Step 6 — Report
 
