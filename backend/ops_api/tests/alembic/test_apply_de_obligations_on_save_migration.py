@@ -210,6 +210,44 @@ def test_upgrade_refuses_a_line_with_more_than_one_editable_de_obligation(loaded
         loaded_db.rollback()
 
 
+@pytest.mark.parametrize(
+    "freeze",
+    [
+        "status = 'COMPLETED'",
+        "pre_award_approval_requested = true, pre_award_approval_status = NULL",
+    ],
+    ids=["pre-award-completed", "pre-award-requested"],
+)
+def test_upgrade_allows_a_pending_de_obligation_beside_one_in_a_frozen_mod(loaded_db, freeze):
+    """A mod frozen at Pre-Award keeps its de-obligation as final, as the current-edit lookup does,
+    so a later pending one on the same line is the only editable one and the upgrade goes ahead."""
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    try:
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        connection.execute(
+            text("ALTER TABLE ops.budget_line_item_version ADD COLUMN requested_de_obligation_amount NUMERIC")
+        )
+        bli_id, agreement_id, agreement_mod_id = _a_line_in_a_mod_in_procurement(connection)
+        connection.execute(
+            text(
+                f"UPDATE ops.procurement_tracker_step SET {freeze} WHERE step_type = 'PRE_AWARD' "
+                "AND procurement_tracker_id IN (SELECT tracker.id FROM ops.procurement_tracker AS tracker "
+                "JOIN ops.procurement_action AS action ON tracker.procurement_action = action.id "
+                "WHERE action.agreement_mod_id = :mod AND tracker.status = 'ACTIVE')"
+            ),
+            {"mod": agreement_mod_id},
+        )
+        _add_edit_in_mod(connection, bli_id, agreement_id, agreement_mod_id, 100.0)
+        _add_pending_edit(connection, bli_id, agreement_id, 50.0)
+
+        _run(connection, migration.upgrade)
+
+        assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
 def test_downgrade_refuses_while_a_saved_de_obligation_isnt_in_a_modification(loaded_db):
     migration = _load_migration_module()
     connection = loaded_db.connection()

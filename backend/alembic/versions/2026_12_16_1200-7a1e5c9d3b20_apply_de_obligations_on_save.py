@@ -46,7 +46,8 @@ def upgrade() -> None:
             "line that's no longer Obligated. Resolve them before running this migration."
         )
     # This code edits one de-obligation per line: the pending one, or the one in the agreement's mod
-    # in procurement. The old code could leave more than one there -- a later request pending beside
+    # in procurement until it's frozen at Pre-Award (contract_mod_is_frozen; a frozen mod's edits are
+    # final, so they don't count). The old code could leave more than one there -- a later request pending beside
     # an approved one (de-obligations never joined a mod in procurement), or several approved
     # requests batched into that mod (OPS-6513) -- and a correction would treat only the latest as
     # applied. Stop for manual reconciliation.
@@ -59,8 +60,13 @@ def upgrade() -> None:
                 "  LEFT JOIN ops.procurement_action AS action ON action.agreement_mod_id = edit.agreement_mod_id"
                 "  LEFT JOIN ops.procurement_tracker AS tracker"
                 "    ON tracker.procurement_action = action.id AND tracker.status = 'ACTIVE'"
+                "  LEFT JOIN ops.procurement_tracker_step AS pre_award"
+                "    ON pre_award.procurement_tracker_id = tracker.id AND pre_award.step_type = 'PRE_AWARD'"
                 "  WHERE edit.field = 'requested_de_obligation_amount'"
-                "    AND (edit.agreement_mod_id IS NULL OR tracker.id IS NOT NULL)"
+                "    AND (edit.agreement_mod_id IS NULL OR (tracker.id IS NOT NULL AND NOT ("
+                "      pre_award.status IS NOT DISTINCT FROM 'COMPLETED'"
+                "      OR (coalesce(pre_award.pre_award_approval_requested, false)"
+                "          AND pre_award.pre_award_approval_status IS DISTINCT FROM 'DECLINED'))))"
                 "  GROUP BY edit.budget_line_item_id HAVING count(DISTINCT edit.id) > 1"
                 ") AS lines"
             )
@@ -73,8 +79,7 @@ def upgrade() -> None:
             "agreement's modification in procurement. Reconcile them before running this migration."
         )
     # Snapshot first, while total_de_obligated_amount is still the total before the pending one.
-    op.execute(
-        """
+    op.execute("""
         UPDATE ops.contract_modification_edit AS edit
         SET budget_line_total_de_obligated_to_date = bli.total_de_obligated_amount,
             new_value = to_jsonb(round(bli.requested_de_obligation_amount, 2)::float),
@@ -86,16 +91,13 @@ def upgrade() -> None:
           AND edit.field = 'requested_de_obligation_amount'
           AND edit.agreement_mod_id IS NULL
           AND bli.requested_de_obligation_amount IS NOT NULL
-        """
-    )
-    op.execute(
-        """
+        """)
+    op.execute("""
         UPDATE ops.budget_line_item
         SET amount = amount - round(requested_de_obligation_amount, 2),
             total_de_obligated_amount = total_de_obligated_amount + round(requested_de_obligation_amount, 2)
         WHERE requested_de_obligation_amount IS NOT NULL
-        """
-    )
+        """)
     op.drop_column("budget_line_item_version", "requested_de_obligation_amount")
     op.drop_column("budget_line_item", "requested_de_obligation_amount")
 
