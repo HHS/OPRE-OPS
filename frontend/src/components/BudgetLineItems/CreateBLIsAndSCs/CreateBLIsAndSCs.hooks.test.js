@@ -81,7 +81,9 @@ vi.mock("../../../api/opsAPI", () => ({
     useGetServicesComponentsListQuery: (...args) => useGetServicesComponentsListQueryMock(...args)
 }));
 
-vi.mock("../../../helpers/agreement.helpers", () => ({
+vi.mock("../../../helpers/agreement.helpers", async (importOriginal) => ({
+    // The real check, so the De-obligate gate is tested against the actual supported types.
+    isContractOrAaAgreement: (await importOriginal()).isContractOrAaAgreement,
     cleanAgreementForApi: vi.fn(() => ({ cleanData: {} })),
     cleanBudgetLineItemForApi: vi.fn((bli) => ({ id: bli.id, data: bli })),
     cleanBudgetLineItemsForApi: vi.fn((blis) => blis),
@@ -297,6 +299,23 @@ describe("useCreateBLIsAndSCs", () => {
                 result.current.handleEditBLI({ preventDefault: vi.fn() });
             });
         };
+
+        it.each([
+            ["CONTRACT", true],
+            ["AA", true],
+            ["IAA", false],
+            ["GRANT", false],
+            ["DIRECT_OBLIGATION", false]
+        ])("offers De-obligate on an Awarded %s agreement: %s", (agreementType, expected) => {
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine],
+                selectedAgreement: { agreement_type: agreementType, is_awarded: true }
+            });
+
+            // The backend only accepts de-obligations on Contract and AA agreements (OPS-6672 review).
+            expect(result.current.tracksContractModifications).toBe(true);
+            expect(result.current.canDeObligateBudgetLines).toBe(expected);
+        });
 
         it("opens the form in de-obligation mode after the user confirms", () => {
             const { result } = renderSubject({

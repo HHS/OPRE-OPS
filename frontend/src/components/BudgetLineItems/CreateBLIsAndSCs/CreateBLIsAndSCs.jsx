@@ -151,6 +151,7 @@ export const CreateBLIsAndSCs = ({
         requiresFinancialApproval,
         requiresContractModification,
         tracksContractModifications,
+        canDeObligateBudgetLines,
         isSuperUser,
         locksServicesComponentNumbers,
         grantNumberNumber,
@@ -695,7 +696,7 @@ export const CreateBLIsAndSCs = ({
                                     isEditable={isAgreementWorkflowOrCanEditBudgetLines}
                                     isReviewMode={isReviewMode}
                                     showClinColumn={showClinColumn}
-                                    tracksContractModifications={tracksContractModifications}
+                                    tracksContractModifications={canDeObligateBudgetLines}
                                     handleDeObligateBudgetLine={handleDeObligateBudgetLine}
                                 />
                             </ServicesComponentAccordion>

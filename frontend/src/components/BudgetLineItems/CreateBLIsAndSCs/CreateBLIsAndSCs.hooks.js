@@ -21,6 +21,7 @@ import {
 import {
     cleanBudgetLineItemForApi,
     CONTINUE_EDITING_BUTTON_TEXT,
+    isContractOrAaAgreement,
     isNotDevelopedYet
 } from "../../../helpers/agreement.helpers";
 import {
@@ -269,6 +270,10 @@ const useCreateBLIsAndSCs = (
     // Division Director approval). Superusers bypass the whole tracking concept, matching the
     // backend.
     const awardedEditAppliesDirectly = tracksContractModifications && !isSuperUser;
+    // De-obligations are submitted as contract modifications, which only Contract and AA agreements
+    // have; the backend rejects them on other types (OPS-6672 review).
+    const canDeObligateBudgetLines =
+        tracksContractModifications && isContractOrAaAgreement(selectedAgreement?.agreement_type);
     const pendingServicesComponentAdditions = React.useMemo(
         () =>
             awardedEditAppliesDirectly
@@ -1350,6 +1355,7 @@ const useCreateBLIsAndSCs = (
         requiresFinancialApproval,
         requiresContractModification,
         tracksContractModifications,
+        canDeObligateBudgetLines,
         isSuperUser,
         // On an Awarded agreement a non-superuser can't change a saved SC's number or Optional
         // flag (OPS-3268); the backend rejects it too.
