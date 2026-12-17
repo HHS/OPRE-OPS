@@ -725,6 +725,7 @@ describe("ProcurementTrackerStepFour", () => {
             expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
             expect(screen.getByLabelText(MOD_CHECKBOX)).toBeInTheDocument();
             expect(screen.queryByText(/internally selected a vendor/)).not.toBeInTheDocument();
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
         });
 
         it.each([

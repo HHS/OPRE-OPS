@@ -18,3 +18,5 @@ class AwardNotificationTitle:
 
     APPROVAL_REQUEST = "Award Approval Request"
     APPROVED = "Award Approved"
+    # A contract mod's version of the requester's outcome alert (OPS-6513).
+    MOD_APPROVED = "Modification Award Approved"

@@ -1611,6 +1611,12 @@ describe("ProcurementTrackerStepTwo", () => {
             expect(screen.getByLabelText(/pre-solicitation package has been finalized/i)).toBeInTheDocument();
         });
 
+        it("shows the mod's Target Completion Date hint", () => {
+            renderStep("ACTIVE", { stepTwoData: { ...mockStepData, target_completion_date: null } });
+
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
         it("keeps the initial award's wording without the flag", () => {
             renderStep("ACTIVE", { isContractMod: false });
 

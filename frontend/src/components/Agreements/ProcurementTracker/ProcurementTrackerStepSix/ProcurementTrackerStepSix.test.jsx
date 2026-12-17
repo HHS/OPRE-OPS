@@ -1080,6 +1080,18 @@ describe("ProcurementTrackerStepSix", () => {
             expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
         });
 
+        it("shows the mod's Target Completion Date hint", () => {
+            render(
+                <ProcurementTrackerStepSix
+                    {...defaultProps}
+                    stepStatus="ACTIVE"
+                    isContractMod={true}
+                />
+            );
+
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
         it("labels the step with its displayed number on an As-Is mod's tracker", () => {
             render(
                 <ProcurementTrackerStepSix
@@ -1092,7 +1104,11 @@ describe("ProcurementTrackerStepSix", () => {
             );
 
             expect(screen.getByRole("button", { name: "Complete Step 3" })).toBeInTheDocument();
-            expect(screen.getByText(/Please complete step 3 below/)).toBeInTheDocument();
+            expect(
+                screen.getByText(
+                    "This agreement modification has been submitted for Award Approval. Please complete step 3 below."
+                )
+            ).toBeInTheDocument();
         });
     });
 });

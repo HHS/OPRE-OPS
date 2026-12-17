@@ -337,9 +337,13 @@ export default function useRequestAwardApproval(agreementId) {
             });
             setAlert({
                 type: "success",
-                heading: "Agreement Sent to Award Approval",
-                message:
-                    "This agreement has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement will be Awarded.",
+                // A contract mod's copy follows its Pre-Award alerts, with Award in the wording (OPS-6513).
+                heading: isContractModAward
+                    ? "Agreement Modification Sent to Award Approval"
+                    : "Agreement Sent to Award Approval",
+                message: isContractModAward
+                    ? "This agreement modification has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement Modification will be Awarded."
+                    : "This agreement has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement will be Awarded.",
                 redirectUrl: `/agreements/${agreementId}/procurement-tracker`
             });
         } catch (error) {

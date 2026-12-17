@@ -35,12 +35,14 @@ const MOD_INSTRUCTIONS =
 
 const STEP_COPY = {
     award: {
+        targetDateHint: "mm/dd/yyyy",
         instructions:
             "Once you receive the signed award, please send it to the Budget Team and click Request Award Approval below. During this process you will add CLINs, and update the Vendor and Vendor Type. The budget team will review everything has been entered correctly before changing the agreement to Awarded in OPS. Enter the Target Completion Date as the date you expect to receive the signed award, and once you Request Award Approval, check this step as complete.",
         completedInstructions:
             "Once you receive the signed award, please send it to the Budget Team and click Request Award Approval below. During this process you will add CLINs, and update the Vendor and Vendor Type. The budget team will review everything has been entered correctly before changing the agreement to Awarded in OPS."
     },
     mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
         instructions: MOD_INSTRUCTIONS,
         // Not in the designs: the completed view repeats the active step's instructions.
         completedInstructions: MOD_INSTRUCTIONS
@@ -175,7 +177,7 @@ const ProcurementTrackerStepSix = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {
@@ -227,8 +229,8 @@ const ProcurementTrackerStepSix = ({
                             >
                                 <div className="usa-alert__body">
                                     <p className="usa-alert__text">
-                                        This agreement has been submitted for Award Approval. Please complete step{" "}
-                                        {stepNumber} below.
+                                        This agreement{isContractMod ? " modification" : ""} has been submitted for
+                                        Award Approval. Please complete step {stepNumber} below.
                                     </p>
                                 </div>
                             </div>
@@ -257,7 +259,7 @@ const ProcurementTrackerStepSix = ({
                             </div>
 
                             {/* Task Completed By and Date Completed */}
-                            <div className="display-flex flex-align-center">
+                            <div className="display-flex flex-align-end">
                                 <UsersComboBox
                                     className="width-card-lg margin-top-5"
                                     selectedUser={selectedUser}

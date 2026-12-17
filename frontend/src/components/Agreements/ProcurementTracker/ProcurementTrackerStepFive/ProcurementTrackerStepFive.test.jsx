@@ -2244,6 +2244,12 @@ describe("ProcurementTrackerStepFive", () => {
             expect(screen.queryByText(/Final Consensus Memo/)).not.toBeInTheDocument();
         });
 
+        it("shows the mod's Target Completion Date hint", () => {
+            renderStep({ target_completion_date: null });
+
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
         it("shows the mod's In Review alert", () => {
             renderStep({ approval_requested: true });
 

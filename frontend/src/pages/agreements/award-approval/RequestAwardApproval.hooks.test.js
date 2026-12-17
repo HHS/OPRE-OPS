@@ -339,6 +339,11 @@ describe("useRequestAwardApproval — contract mod award request (OPS-6513)", ()
         ]) {
             expect(data).not.toHaveProperty(key);
         }
+        // The success alert uses the modification wording.
+        expect(store.getState().alert.heading).toBe("Agreement Modification Sent to Award Approval");
+        expect(store.getState().alert.message).toBe(
+            "This agreement modification has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement Modification will be Awarded."
+        );
     });
 });
 

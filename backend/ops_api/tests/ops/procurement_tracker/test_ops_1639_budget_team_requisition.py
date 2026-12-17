@@ -926,3 +926,50 @@ class TestContractModPreAwardNotifications:
             "resubmit for approval.\n\nNotes:\nNeed to decrease the amount"
         )
         assert "HCAS" not in notification.message
+
+
+class TestContractModAwardApprovedNotification:
+    """OPS-6513: a contract mod's Award approved alert uses the modification wording."""
+
+    @staticmethod
+    def _award_step(loaded_db, is_mod):
+        from models import ProcurementAction
+
+        query = select(ProcurementTracker).join(
+            ProcurementAction, ProcurementAction.id == ProcurementTracker.procurement_action
+        )
+        query = query.where(
+            ProcurementAction.agreement_mod_id.isnot(None) if is_mod else ProcurementAction.agreement_mod_id.is_(None)
+        )
+        tracker = loaded_db.execute(query.order_by(ProcurementTracker.id).limit(1)).scalar_one()
+        return next(step for step in tracker.steps if step.step_type == ProcurementTrackerStepType.AWARD)
+
+    def test_a_contract_mods_award_approval_uses_the_modification_wording(self, app_ctx, loaded_db):
+        from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerStepService
+
+        step = self._award_step(loaded_db, is_mod=True)
+        agreement = step.procurement_tracker.agreement
+        user = loaded_db.get(User, 503)
+
+        title, message = ProcurementTrackerStepService(loaded_db)._award_approved_title_and_message(
+            step, agreement, user
+        )
+
+        assert title == "Modification Award Approved"
+        assert message == (
+            f"The modification award for Agreement {agreement.display_name} has been approved by {user.full_name}."
+        )
+
+    def test_the_initial_awards_approval_keeps_its_wording(self, app_ctx, loaded_db):
+        from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerStepService
+
+        step = self._award_step(loaded_db, is_mod=False)
+        agreement = step.procurement_tracker.agreement
+        user = loaded_db.get(User, 503)
+
+        title, message = ProcurementTrackerStepService(loaded_db)._award_approved_title_and_message(
+            step, agreement, user
+        )
+
+        assert title == "Award Approved"
+        assert message == f"The award for Agreement {agreement.display_name} has been approved by {user.full_name}."

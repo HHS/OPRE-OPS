@@ -51,7 +51,8 @@ export default function useApproveAwardApproval(agreementId) {
         groupedBudgetLinesByServicesComponent,
         step6,
         requestorName,
-        requestorDate
+        requestorDate,
+        isContractMod
     } = usePreAwardApprovalData(agreementId);
 
     const requestorNotes = step6?.requestor_notes || "";
@@ -147,8 +148,13 @@ export default function useApproveAwardApproval(agreementId) {
                     });
                     setAlert({
                         type: "success",
-                        heading: "Agreement Approved for Award",
-                        message: `Agreement "${escapeHtml(agreement?.display_name)}" has been successfully approved for Award.`,
+                        // A contract mod's copy is from the Figma alert (OPS-6513).
+                        heading: isContractMod
+                            ? "Agreement Modification Approved for Award"
+                            : "Agreement Approved for Award",
+                        message: isContractMod
+                            ? `Agreement "${escapeHtml(agreement?.display_name)}" modification has been successfully approved for Award.`
+                            : `Agreement "${escapeHtml(agreement?.display_name)}" has been successfully approved for Award.`,
                         redirectUrl: "/agreements?filter=change-requests"
                     });
                 } catch (error) {

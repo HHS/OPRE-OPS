@@ -36,6 +36,7 @@ import { PROCUREMENT_STEP_STATUS, ProcurementTrackerPreAwardApprovalStatus } fro
 /** The step's copy for the initial award and for a contract mod (OPS-6513). */
 const STEP_COPY = {
     award: {
+        targetDateHint: "mm/dd/yyyy",
         instructions: [
             "All agreements need Pre-Award Approval before the Final Consensus Memo can be sent to the Procurement Shop. Review the Vendor Price Sheet and make any edits or budget line status changes as needed. After final edits are approved by the Division Director(s), come back here and click Request Pre-Award Approval.",
             "Once you receive Pre-Award Approval, and the Budget Team submits the requisition, upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and check this step as complete. If you have a target completion date for when the Final Consensus Memo will be sent, enter it below."
@@ -51,6 +52,7 @@ const STEP_COPY = {
             "This agreement has been approved for Pre-Award. Please upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and continue your progress in the Procurement Tracker."
     },
     mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
         instructions: [
             "The COR will make any edits or budget line status changes in OPS as needed to reflect the expected award. The COR will submit a requisition request via email to their Division Director, who will then submit it through ORBIT. Once the Budget Team submits the funded requisition to the Procurement Shop, this step will be complete."
         ],
@@ -248,7 +250,7 @@ const ProcurementTrackerStepFive = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {
@@ -342,7 +344,7 @@ const ProcurementTrackerStepFive = ({
                                 {copy.checkbox}
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}

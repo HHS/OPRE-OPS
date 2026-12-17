@@ -271,7 +271,7 @@ const ProcurementTrackerStepThree = ({
                                 evaluations can start
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}

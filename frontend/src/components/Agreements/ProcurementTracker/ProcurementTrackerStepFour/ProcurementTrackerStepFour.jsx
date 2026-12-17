@@ -30,6 +30,7 @@ const MOD_INSTRUCTIONS =
 
 const STEP_COPY = {
     award: {
+        targetDateHint: "mm/dd/yyyy",
         instructions:
             "Complete the technical evaluations and any potential negotiations. If you have a target completion date for when evaluations will be complete, enter it below. Once you internally select a vendor check this task as complete (Internally means internal to OPRE, before you send the Final Consensus Memo to the Procurement Shop).",
         completedInstructions:
@@ -38,6 +39,7 @@ const STEP_COPY = {
             "Evaluations are complete and OPRE has internally selected a vendor (Final Consensus Memo has not been sent)"
     },
     mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
         instructions: MOD_INSTRUCTIONS,
         // Not in the designs: the completed view repeats the active step's instructions.
         completedInstructions: MOD_INSTRUCTIONS,
@@ -173,7 +175,7 @@ const ProcurementTrackerStepFour = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {
@@ -216,7 +218,7 @@ const ProcurementTrackerStepFour = ({
                                 {copy.checkbox}
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}

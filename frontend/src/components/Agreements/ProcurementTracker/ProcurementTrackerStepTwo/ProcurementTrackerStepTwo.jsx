@@ -31,12 +31,14 @@ const MOD_INSTRUCTIONS =
 
 const STEP_COPY = {
     award: {
+        targetDateHint: "mm/dd/yyyy",
         instructions:
             "Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents are finalized, go to the Documents Tab, upload the final and signed versions, and check this step as complete. If you have a target completion date for when the package will be finalized, enter it below.",
         completedInstructions:
             "Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents are finalized, go to the Documents Tab, upload the final and signed versions, and update the task below."
     },
     mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
         instructions: MOD_INSTRUCTIONS,
         // Not in the designs: the completed view repeats the active step's instructions.
         completedInstructions: MOD_INSTRUCTIONS
@@ -196,7 +198,7 @@ const ProcurementTrackerStepTwo = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
                                         value={targetCompletionDate}
                                         onChange={(e) => {
                                             runValidate("targetCompletionDate", e.target.value);
@@ -277,7 +279,7 @@ const ProcurementTrackerStepTwo = ({
                                 and the final version has been uploaded
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}

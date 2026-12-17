@@ -743,6 +743,19 @@ class ProcurementTrackerStepService:
         action_id = step.procurement_tracker.procurement_action if step.procurement_tracker else None
         return _is_contract_mod_action(self.db_session.get(ProcurementAction, action_id) if action_id else None)
 
+    def _award_approved_title_and_message(self, step, agreement, current_user) -> tuple[str, str]:
+        """The Award approved alert: a contract mod's has its own copy (OPS-6513)."""
+        if self._is_contract_mod_step(step):
+            return (
+                AwardNotificationTitle.MOD_APPROVED,
+                f"The modification award for Agreement {agreement.display_name} has been approved by "
+                f"{current_user.full_name}.",
+            )
+        return (
+            AwardNotificationTitle.APPROVED,
+            f"The award for Agreement {agreement.display_name} has been approved by {current_user.full_name}.",
+        )
+
     def _notify_requester_of_decline(self, step, agreement, current_user, notification_service):
         """Notify requester that their pre-award approval request was declined."""
         from models import NotificationType
@@ -1352,15 +1365,13 @@ class ProcurementTrackerStepService:
 
         if award_approved_transitioned:
             recipient_ids = self._get_award_approval_notification_recipients(agreement, step)
+            title, message = self._award_approved_title_and_message(step, agreement, current_user)
 
             for recipient_id in recipient_ids:
                 notification_service.create(
                     {
-                        "title": AwardNotificationTitle.APPROVED,
-                        "message": (
-                            f"The award for Agreement {agreement.display_name} has been approved by "
-                            f"{current_user.full_name}."
-                        ),
+                        "title": title,
+                        "message": message,
                         "is_read": False,
                         "recipient_id": recipient_id,
                         "notification_type": NotificationType.AWARD_APPROVAL_NOTIFICATION,
