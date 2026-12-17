@@ -50,7 +50,10 @@ def upgrade() -> None:
         """
         UPDATE ops.contract_modification_edit AS edit
         SET budget_line_total_de_obligated_to_date = bli.total_de_obligated_amount,
-            new_value = to_jsonb(round(bli.requested_de_obligation_amount, 2)::float)
+            new_value = to_jsonb(round(bli.requested_de_obligation_amount, 2)::float),
+            -- From the live line, which a superuser may have changed since the request was saved.
+            old_value = to_jsonb(bli.amount::float),
+            budget_line_original_obligated_amount = bli.amount + bli.total_de_obligated_amount
         FROM ops.budget_line_item AS bli
         WHERE edit.budget_line_item_id = bli.id
           AND edit.field = 'requested_de_obligation_amount'

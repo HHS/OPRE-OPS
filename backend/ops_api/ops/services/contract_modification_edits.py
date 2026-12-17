@@ -265,6 +265,9 @@ class ContractModificationEditService:
                 return
             # old_value/new_value are JSONB: floats, never Decimal, same as record_direct_edit's values.
             edit.new_value = float(target)
+            # The amount before this modification, from the live line: a superuser may have changed
+            # the amount since the first save, and the card shows old_value -> old_value - new_value.
+            edit.old_value = float(budget_line_item.amount + target)
             edit.requested_by_id = user_id
             edit.requested_on = datetime.now()  # a Python value: the history hook serializes it pre-flush
             edit.updated_by = user_id

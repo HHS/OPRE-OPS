@@ -102,15 +102,18 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
         assert total_after == total_before + Decimal("100.01")
         assert amount_after + total_after == amount_before + total_before
 
-        snapshot, new_value = connection.execute(
+        snapshot, new_value, old_value, original = connection.execute(
             text(
-                "SELECT budget_line_total_de_obligated_to_date, new_value "
-                "FROM ops.contract_modification_edit WHERE id = :id"
+                "SELECT budget_line_total_de_obligated_to_date, new_value, old_value, "
+                "budget_line_original_obligated_amount FROM ops.contract_modification_edit WHERE id = :id"
             ),
             {"id": edit_id},
         ).one()
         assert snapshot == Decimal("50")  # the total before this de-obligation
         assert new_value == 100.01
+        # Refreshed from the live line (the pending edit was recorded with old_value 0).
+        assert old_value == float(amount_before)
+        assert original == amount_before + total_before
         assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
         assert not _column_exists(connection, "budget_line_item_version", "requested_de_obligation_amount")
     finally:

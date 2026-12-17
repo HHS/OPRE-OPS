@@ -1686,37 +1686,39 @@ class BudgetLineItemService:
 
 def _get_totals_with_or_without_fees(all_results, include_fees):
     if include_fees and True in include_fees:
-        total_amount = sum([result.amount + result.fees for result in all_results if result.amount])
+        # A fully de-obligated line ($0) still carries its fee on the original obligated amount
+        # (OPS-6672), so only a missing amount is skipped here.
+        total_amount = sum([result.amount + result.fees for result in all_results if result.amount is not None])
         total_draft_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.DRAFT
+                if result.amount is not None and result.status == BudgetLineItemStatus.DRAFT
             ]
         )
         total_planned_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.PLANNED
+                if result.amount is not None and result.status == BudgetLineItemStatus.PLANNED
             ]
         )
         total_in_execution_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.IN_EXECUTION
+                if result.amount is not None and result.status == BudgetLineItemStatus.IN_EXECUTION
             ]
         )
         total_obligated_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.OBLIGATED
+                if result.amount is not None and result.status == BudgetLineItemStatus.OBLIGATED
             ]
         )
         total_overcome_by_events_amount = sum(
-            [result.amount + result.fees for result in all_results if result.amount and result.is_obe]
+            [result.amount + result.fees for result in all_results if result.amount is not None and result.is_obe]
         )
     else:
         total_amount = sum([result.amount for result in all_results if result.amount])

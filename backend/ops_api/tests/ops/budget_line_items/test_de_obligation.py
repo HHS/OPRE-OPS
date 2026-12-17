@@ -222,6 +222,46 @@ def test_the_fee_stays_on_the_original_obligated_amount(
         loaded_db.commit()
 
 
+def test_a_correction_refreshes_the_amount_before_the_modification(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A correction after a superuser changed the amount shows the live amount before this
+    modification on its card (old_value), not the one from the first save."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="OLDV")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        loaded_db.refresh(bli)
+        bli.amount = Decimal("450000.00")  # a superuser correction to the remaining amount
+        loaded_db.commit()
+
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 150000.00).status_code == 200
+        loaded_db.expire_all()
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("400000.00")
+        edit = _get_edit(loaded_db, bli.id)
+        assert float(edit.old_value) == 550000.00
+        assert float(edit.old_value) - float(edit.new_value) == 400000.00
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_fee_inclusive_totals_keep_a_fully_de_obligated_lines_fee():
+    """A $0 line (fully de-obligated) still carries its fee on the original amount (OPS-6672)."""
+    from types import SimpleNamespace
+
+    from ops_api.ops.services.budget_line_items import _get_totals_with_or_without_fees
+
+    zero = SimpleNamespace(
+        amount=Decimal("0"), fees=Decimal("25000"), status=BudgetLineItemStatus.OBLIGATED, is_obe=False
+    )
+    other = SimpleNamespace(
+        amount=Decimal("100"), fees=Decimal("5"), status=BudgetLineItemStatus.OBLIGATED, is_obe=False
+    )
+    totals = _get_totals_with_or_without_fees([zero, other], [True])
+    assert totals["total_amount"] == Decimal("25105")
+    assert totals["total_obligated_amount"] == Decimal("25105")
+
+
 def test_project_spending_reflects_the_saved_de_obligation(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
