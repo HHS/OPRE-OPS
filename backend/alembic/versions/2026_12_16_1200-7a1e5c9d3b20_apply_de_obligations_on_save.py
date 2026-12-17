@@ -28,63 +28,17 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    # How much of each pending de-obligation is still to apply. The old code applied nothing until
-    # approval, but this code may already be serving (the schema and backend deploy jobs are
-    # independent), and its saves move the line as soon as they're made. Either code can write last:
-    # a save here can correct a legacy request, and an old worker can correct a de-obligation this
-    # code already applied (it writes the column and the edit, but not the line). The line's total
-    # minus the edit's snapshot (the total before this de-obligation) is what's already applied,
-    # whichever wrote last, so only the rest is applied below. Without a snapshot, nothing but the
-    # legacy column can have been applied by this code, as the difference from the edit's amount.
-    rows = (
-        op.get_bind()
-        .execute(
-            sa.text(
-                "SELECT bli.id, bli.amount, bli.total_de_obligated_amount AS total, bli.status::text AS status, "
-                "  round(bli.requested_de_obligation_amount, 2) AS legacy, "
-                "  EXISTS (SELECT 1 FROM ops.agreement AS agreement WHERE agreement.id = bli.agreement_id "
-                "    AND agreement.agreement_type IN ('CONTRACT', 'AA')) AS supported, "
-                "  edit.id AS edit_id, round((edit.new_value #>> '{}')::numeric, 2) AS saved, "
-                "  edit.budget_line_total_de_obligated_to_date AS snapshot "
-                "FROM ops.budget_line_item AS bli "
-                "LEFT JOIN ops.contract_modification_edit AS edit ON edit.budget_line_item_id = bli.id "
-                "  AND edit.field = 'requested_de_obligation_amount' AND edit.agreement_mod_id IS NULL "
-                "WHERE bli.requested_de_obligation_amount IS NOT NULL"
-            )
-        )
-        .mappings()
-        .all()
-    )
-    plans = []
-    for row in rows:
-        total = row["total"] or 0
-        if row["edit_id"] is None:
-            applied, remaining = 0, row["legacy"]
-        else:
-            if row["snapshot"] is not None:
-                applied = total - round(row["snapshot"], 2)
-            else:
-                applied = row["saved"] - row["legacy"]
-            remaining = row["saved"] - applied
-        plans.append({**row, "total": total, "applied": applied, "remaining": remaining})
-    # The old approval refused a request larger than the line's amount, on a line no longer
-    # Obligated, or on an agreement other than a Contract or AA (it could be saved, never submitted).
-    # Applying one here would push the amount below zero, or leave an edit this code can't clear or
-    # submit (_check_line_can_be_de_obligated). Stop for manual handling.
-    invalid = sum(
-        1
-        for plan in plans
-        if plan["amount"] is None
-        or plan["amount"] < plan["remaining"]
-        or plan["status"] != "OBLIGATED"
-        or not plan["supported"]
-    )
-    if invalid:
-        raise RuntimeError(
-            f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, are on a "
-            "line that's no longer Obligated, or are on an agreement that isn't a Contract or AA. Resolve them "
-            "before running this migration."
-        )
+    # This code applies a de-obligation as soon as it's saved; the old code saved it in
+    # requested_de_obligation_amount and left the line alone until approval. Apply each one the old
+    # code left pending, once, here.
+    #
+    # The backend and schema deploys are independent, so the new code may serve before this runs.
+    # It refuses to save on a line that still has a legacy amount (_check_no_legacy_de_obligation),
+    # but an old worker still serving can correct a de-obligation the new code already applied, and
+    # the rows it leaves can't be told apart reliably from a legacy request. So this applies only
+    # untouched legacy requests (the edit's amount equals the column, and its From amount equals the
+    # line's) and refuses the rest for manual reconciliation, rather than guess.
+
     # This code edits one de-obligation per line: the pending one, or the one in the agreement's mod
     # in procurement until it's frozen at Pre-Award (contract_mod_is_frozen; a frozen mod's edits are
     # final, so they don't count). The old code could leave more than one there -- a later request pending beside
@@ -118,36 +72,83 @@ def upgrade() -> None:
             f"Refusing to upgrade: {split} budget line(s) have more than one de-obligation that's pending or in the "
             "agreement's modification in procurement. Reconcile them before running this migration."
         )
-    # The edit keeps its own amount; its before-amounts come from the line minus what's already
-    # applied. Then the line moves by the rest, keeping amount + total_de_obligated_amount (the CAN's
+    rows = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT bli.id, bli.amount, bli.total_de_obligated_amount AS total, bli.status::text AS status, "
+                "  round(bli.requested_de_obligation_amount, 2) AS legacy, "
+                "  EXISTS (SELECT 1 FROM ops.agreement AS agreement WHERE agreement.id = bli.agreement_id "
+                "    AND agreement.agreement_type IN ('CONTRACT', 'AA')) AS supported, "
+                "  edit.id AS edit_id, round((edit.new_value #>> '{}')::numeric, 2) AS saved, "
+                "  round((edit.old_value #>> '{}')::numeric, 2) AS edit_from "
+                "FROM ops.budget_line_item AS bli "
+                "LEFT JOIN ops.contract_modification_edit AS edit ON edit.budget_line_item_id = bli.id "
+                "  AND edit.field = 'requested_de_obligation_amount' AND edit.agreement_mod_id IS NULL "
+                "WHERE bli.requested_de_obligation_amount IS NOT NULL"
+            )
+        )
+        .mappings()
+        .all()
+    )
+    # The old approval refused a request larger than the line's amount, on a line no longer
+    # Obligated, or on an agreement other than a Contract or AA (it could be saved, never submitted).
+    # Applying one here would push the amount below zero, or leave an edit this code can't clear or
+    # submit (_check_line_can_be_de_obligated). Stop for manual handling.
+    invalid = sum(
+        1
+        for row in rows
+        if row["amount"] is None
+        or row["amount"] < row["legacy"]
+        or row["status"] != "OBLIGATED"
+        or not row["supported"]
+    )
+    if invalid:
+        raise RuntimeError(
+            f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, are on a "
+            "line that's no longer Obligated, or are on an agreement that isn't a Contract or AA. Resolve them "
+            "before running this migration."
+        )
+    touched = sum(
+        1
+        for row in rows
+        if row["edit_id"] is not None and (row["saved"] != row["legacy"] or row["edit_from"] != row["amount"])
+    )
+    if touched:
+        raise RuntimeError(
+            f"Refusing to upgrade: {touched} pending de-obligation(s) don't match their budget line (the "
+            "edit's amount differs from the pending column, or its From amount from the line's amount), so "
+            "they may already be partly applied. Reconcile them by hand before running this migration."
+        )
+    # Snapshot first, while amount and total_de_obligated_amount are still from before the apply.
+    # The line then moves by the legacy amount, keeping amount + total_de_obligated_amount (the CAN's
     # funding) unchanged.
-    for plan in plans:
-        if plan["edit_id"] is not None:
+    for row in rows:
+        if row["edit_id"] is not None:
             op.get_bind().execute(
                 sa.text(
                     "UPDATE ops.contract_modification_edit "
-                    "SET new_value = to_jsonb(CAST(:saved AS float)), "
-                    # From the live line, which a superuser may have changed since the request was saved.
-                    "    old_value = to_jsonb(CAST(:before_amount AS float)), "
-                    "    budget_line_total_de_obligated_to_date = :before_total, "
+                    "SET new_value = to_jsonb(CAST(:legacy AS float)), "
+                    "    old_value = to_jsonb(CAST(:amount AS float)), "
+                    "    budget_line_total_de_obligated_to_date = :total, "
                     "    budget_line_original_obligated_amount = :original "
                     "WHERE id = :edit_id"
                 ),
                 {
-                    "saved": plan["saved"],
-                    "before_amount": plan["amount"] + plan["applied"],
-                    "before_total": plan["total"] - plan["applied"],
-                    "original": plan["amount"] + plan["total"],
-                    "edit_id": plan["edit_id"],
+                    "legacy": row["legacy"],
+                    "amount": row["amount"],
+                    "total": row["total"],
+                    "original": row["amount"] + row["total"],
+                    "edit_id": row["edit_id"],
                 },
             )
         op.get_bind().execute(
             sa.text(
                 "UPDATE ops.budget_line_item "
-                "SET amount = amount - :remaining, total_de_obligated_amount = total_de_obligated_amount + :remaining "
+                "SET amount = amount - :legacy, total_de_obligated_amount = total_de_obligated_amount + :legacy "
                 "WHERE id = :id"
             ),
-            {"remaining": plan["remaining"], "id": plan["id"]},
+            {"legacy": row["legacy"], "id": row["id"]},
         )
     # Raw SQL skips the ORM's version and ops_db_history hooks, as in 6f1d2c3b4a59. Keep each changed
     # row's current version in step (as 3f9c2b7d1e4a does), so the next edit's version isn't the first

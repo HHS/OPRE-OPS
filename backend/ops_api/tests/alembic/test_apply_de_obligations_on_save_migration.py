@@ -60,15 +60,17 @@ def _a_budget_line(connection):
     ).one()
 
 
-def _add_pending_edit(connection, bli_id, agreement_id, new_value):
+def _add_pending_edit(connection, bli_id, agreement_id, new_value, old_value=None):
+    """A pending de-obligation edit as the old code wrote it: From is the line's amount unless given."""
     return connection.execute(
         text(
             "INSERT INTO ops.contract_modification_edit "
             "(agreement_id, modification_type, budget_line_item_id, field, old_value, new_value, created_on) "
             "VALUES (:agreement_id, 'DE_OBLIGATION', :bli_id, 'requested_de_obligation_amount', "
-            "to_jsonb(0), to_jsonb(CAST(:new_value AS float)), now()) RETURNING id"
+            "to_jsonb(CAST(coalesce(:old_value, (SELECT amount FROM ops.budget_line_item WHERE id = :bli_id)) "
+            "AS float)), to_jsonb(CAST(:new_value AS float)), now()) RETURNING id"
         ),
-        {"agreement_id": agreement_id, "bli_id": bli_id, "new_value": new_value},
+        {"agreement_id": agreement_id, "bli_id": bli_id, "new_value": new_value, "old_value": old_value},
     ).scalar()
 
 
@@ -144,6 +146,7 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
             text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
         ).one()
         edit_id = _add_pending_edit(connection, bli_id, agreement_id, 100.005)
+        _add_open_edit_version(connection, edit_id)
 
         _run(connection, migration.upgrade)
 
@@ -164,22 +167,30 @@ def test_upgrade_applies_a_pending_de_obligation_without_changing_the_can_fundin
         ).one()
         assert snapshot == Decimal("50")  # the total before this de-obligation
         assert new_value == 100.01
-        # Refreshed from the live line (the pending edit was recorded with old_value 0).
         assert old_value == float(amount_before)
         assert original == amount_before + total_before
+        # The edit's current version row is kept in step with it (raw SQL skips the ORM's versioning).
+        assert _open_edit_versions(connection, edit_id) == [_edit_values(connection, edit_id)]
         assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
         assert not _column_exists(connection, "budget_line_item_version", "requested_de_obligation_amount")
     finally:
         loaded_db.rollback()
 
 
-@pytest.mark.parametrize("with_snapshot", [True, False], ids=["snapshot", "no-snapshot"])
-def test_upgrade_keeps_a_correction_saved_before_it_ran(loaded_db, with_snapshot):
-    """The prod jobs deploy the backend and run this migration independently. If this code served
-    first, a correction moved the line by (saved - legacy) and changed the edit while the legacy
-    column kept the old amount. The edit keeps the corrected amount, and the line ends up reduced by
-    it. The current version rows of the line and its edit are kept in step with them. Without a
-    snapshot (older legacy edits), what's applied is worked out from the legacy column."""
+@pytest.mark.parametrize(
+    "touched_by",
+    ["new-code-correction", "old-worker-correction"],
+)
+def test_upgrade_refuses_a_pending_de_obligation_the_new_code_touched(loaded_db, touched_by):
+    """The prod jobs deploy the backend and run this migration independently, so both codes can
+    write before it runs, and what's already applied can't be worked out reliably. Refuse instead.
+
+    new-code-correction: a legacy $100 request corrected to $150 by this code, which moved the line
+    by the $50 difference (it reads a pending edit as applied).
+    old-worker-correction: this code saved and applied $100, then an old worker corrected it to $150,
+    writing the column and re-adding the edit (From carried over, snapshot the live total) but not
+    moving the line.
+    """
     migration = _load_migration_module()
     connection = loaded_db.connection()
     bli_id, agreement_id = _a_budget_line(connection)
@@ -191,85 +202,29 @@ def test_upgrade_keeps_a_correction_saved_before_it_ran(loaded_db, with_snapshot
         amount_before, total_before = connection.execute(
             text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
         ).one()
-        # Legacy $100 pending, then this code corrected it to $150: it applied the $50 difference.
+        if touched_by == "new-code-correction":
+            legacy, moved, edit_from, snapshot = 100, 50, amount_before + 100, total_before
+        else:
+            legacy, moved, edit_from, snapshot = 150, 100, amount_before, total_before + 100
         connection.execute(
             text(
-                "UPDATE ops.budget_line_item SET requested_de_obligation_amount = 100, "
-                "amount = amount - 50, total_de_obligated_amount = total_de_obligated_amount + 50 WHERE id = :id"
+                "UPDATE ops.budget_line_item SET requested_de_obligation_amount = :legacy, "
+                "amount = amount - :moved, total_de_obligated_amount = total_de_obligated_amount + :moved "
+                "WHERE id = :id"
             ),
-            {"id": bli_id},
+            {"legacy": legacy, "moved": moved, "id": bli_id},
         )
-        edit_id = _add_pending_edit(connection, bli_id, agreement_id, 150.0)
-        if with_snapshot:
-            _set_snapshot(connection, edit_id, total_before)
-        _add_open_edit_version(connection, edit_id)
+        edit_id = _add_pending_edit(connection, bli_id, agreement_id, 150.0, old_value=edit_from)
+        _set_snapshot(connection, edit_id, snapshot)
 
-        _run(connection, migration.upgrade)
+        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*don't match"):
+            _run(connection, migration.upgrade)
 
-        amount_after, total_after = connection.execute(
-            text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
-        ).one()
-        assert amount_after == amount_before - Decimal("150")
-        assert total_after == total_before + Decimal("150")
-        snapshot, new_value, old_value = connection.execute(
-            text(
-                "SELECT budget_line_total_de_obligated_to_date, new_value, old_value "
-                "FROM ops.contract_modification_edit WHERE id = :id"
-            ),
-            {"id": edit_id},
-        ).one()
-        assert new_value == 150.0
-        assert old_value == float(amount_before)
-        assert snapshot == total_before
-        open_versions = connection.execute(
-            text(
-                "SELECT amount, total_de_obligated_amount FROM ops.budget_line_item_version "
-                "WHERE id = :id AND end_transaction_id IS NULL"
-            ),
-            {"id": bli_id},
-        ).all()
-        assert open_versions
-        assert all(row == (amount_after, total_after) for row in open_versions)
-        edit_versions = _open_edit_versions(connection, edit_id)
-        assert edit_versions == [_edit_values(connection, edit_id)]
-        assert edit_versions[0][:3] == (150.0, float(amount_before), total_before)
-    finally:
-        loaded_db.rollback()
-
-
-def test_upgrade_applies_only_the_rest_of_a_de_obligation_an_old_worker_corrected(loaded_db):
-    """This code saved $100 (and applied it) before the migration ran; an old worker then corrected
-    it to $150, writing the legacy column and the edit but not the line. Only the other $50 is
-    applied, not another $150."""
-    migration = _load_migration_module()
-    connection = loaded_db.connection()
-    bli_id, agreement_id = _a_budget_line(connection)
-    try:
-        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
-        connection.execute(
-            text("ALTER TABLE ops.budget_line_item_version ADD COLUMN requested_de_obligation_amount NUMERIC")
-        )
-        amount_before, total_before = connection.execute(
-            text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
-        ).one()
-        connection.execute(
-            text(
-                "UPDATE ops.budget_line_item SET requested_de_obligation_amount = 150, "
-                "amount = amount - 100, total_de_obligated_amount = total_de_obligated_amount + 100 WHERE id = :id"
-            ),
-            {"id": bli_id},
-        )
-        edit_id = _add_pending_edit(connection, bli_id, agreement_id, 150.0)
-        _set_snapshot(connection, edit_id, total_before)
-
-        _run(connection, migration.upgrade)
-
-        amount_after, total_after = connection.execute(
-            text("SELECT amount, total_de_obligated_amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
-        ).one()
-        assert amount_after == amount_before - Decimal("150")
-        assert total_after == total_before + Decimal("150")
-        assert _edit_values(connection, edit_id)[:3] == (150.0, float(amount_before), total_before)
+        amount_after = connection.execute(
+            text("SELECT amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
+        ).scalar()
+        assert amount_after == amount_before - moved
+        assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
     finally:
         loaded_db.rollback()
 
