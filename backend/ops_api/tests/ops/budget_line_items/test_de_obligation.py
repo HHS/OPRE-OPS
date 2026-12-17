@@ -44,6 +44,7 @@ from models.procurement_tracker import (
     ProcurementTrackerStepStatus,
     ProcurementTrackerStepType,
 )
+from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
 from ops_api.ops.utils.cans import calculate_can_funding
 from ops_api.tests.utils import (
     BASIC_USER_ID,
@@ -688,6 +689,55 @@ def test_a_request_emptied_by_a_correction_cant_be_approved(
             == ContractModificationRequestStatus.IN_REVIEW
         )
         assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("500000.00")
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_approval_refuses_when_an_edit_is_removed_while_it_runs(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+    monkeypatch,
+):
+    """A $0 correction that lands after approval read the request's edits removes the edit before
+    approval moves it into the new mod. Approval refuses instead of starting an empty mod."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="RACE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+
+        attach = ContractModificationEditService.attach_pending_edits_to_mod
+
+        def correction_lands_first(self, agreement_id, agreement_mod_id, edit_ids):
+            # What a concurrent $0 correction committing at this point leaves in the database.
+            self.db_session.execute(
+                text("DELETE FROM contract_modification_edit WHERE id = ANY(:ids)"), {"ids": edit_ids}
+            )
+            return attach(self, agreement_id, agreement_mod_id, edit_ids)
+
+        monkeypatch.setattr(ContractModificationEditService, "attach_pending_edits_to_mod", correction_lands_first)
+
+        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
+        assert response.status_code == 400, response.json
+        assert "action" in response.json["errors"]
+
+        loaded_db.expire_all()
+        assert loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all() == []
+        assert (
+            loaded_db.scalars(
+                select(DefaultProcurementTracker).where(DefaultProcurementTracker.agreement_id == agreement.id)
+            ).all()
+            == []
+        )
+        assert (
+            loaded_db.get(ContractModificationRequest, mod_request_id).status
+            == ContractModificationRequestStatus.IN_REVIEW
+        )
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 

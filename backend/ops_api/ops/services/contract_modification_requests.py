@@ -290,9 +290,18 @@ class ContractModificationRequestService:
         )
         self.db_session.add(agreement_mod)
         self.db_session.flush()
-        self._edit_service.attach_pending_edits_to_mod(
+        attached = self._edit_service.attach_pending_edits_to_mod(
             request.agreement_id, agreement_mod.id, [edit.id for edit in request.edits]
         )
+        # request.edits was read before a concurrent correction could delete one (a $0 correction
+        # removes its edit, OPS-6672); the UPDATE above sees the committed rows. Don't approve what
+        # the Director didn't see, or start a mod with less in it than the request.
+        if attached != len(request.edits):
+            raise ValidationError(
+                {
+                    "action": "This contract modification changed while you were reviewing it. Refresh and review it again."
+                }
+            )
         self._execute(request)
         # Approval starts the agreement's contract mod procurement cycle: its Procurement
         # Tracker (OPS-6513).
