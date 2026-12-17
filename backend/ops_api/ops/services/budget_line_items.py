@@ -136,6 +136,13 @@ def _check_line_can_be_de_obligated(agreement, budget_line_item: BudgetLineItem)
         raise ValidationError({"agreement_type": "Only a Contract or AA agreement can submit a de-obligation."})
     if budget_line_item.status != BudgetLineItemStatus.OBLIGATED:
         raise ValidationError({"status": "Only an Obligated budget line can be de-obligated."})
+    # A change request sets the amount it was given when approved. Applied on top of a de-obligation
+    # saved meanwhile, it would undo the reduction while total_de_obligated_amount kept it, so the
+    # CAN would count the de-obligated amount twice. Same lock as other edits to a line in review.
+    if budget_line_item.in_review:
+        raise ValidationError(
+            {"status": "This budget line has a change in review. Wait for it to be approved or declined."}
+        )
 
 
 class BudgetLineItemService:

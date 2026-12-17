@@ -18,7 +18,10 @@ from models import (
     AgreementType,
     AwardType,
     BudgetLineItem,
+    BudgetLineItemChangeRequest,
     BudgetLineItemStatus,
+    ChangeRequestStatus,
+    ChangeRequestType,
     ContractBudgetLineItem,
     ContractModificationEdit,
     ContractModificationRequest,
@@ -477,6 +480,40 @@ def test_non_awarded_agreement_rejected(
         assert response.status_code == 400, response.json
         assert "agreement_id" in response.json["errors"]
     finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_line_with_a_change_request_in_review_rejected(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A pending budget change request (say, raised while the line was Executing, before Award made it
+    Obligated) sets its own amount when approved; a de-obligation saved in between would be undone
+    while the line kept counting it as de-obligated."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CRREV")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    change_request = BudgetLineItemChangeRequest(
+        budget_line_item_id=bli.id,
+        agreement_id=agreement.id,
+        change_request_type=ChangeRequestType.BUDGET_LINE_ITEM_CHANGE_REQUEST,
+        status=ChangeRequestStatus.IN_REVIEW,
+        requested_change_data={"amount": 600000.00},
+        created_by=SYSTEM_OWNER_USER_ID,
+    )
+    loaded_db.add(change_request)
+    loaded_db.commit()
+    try:
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
+        assert response.status_code == 400, response.json
+        assert "status" in response.json["errors"]
+        loaded_db.expire_all()
+        line = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert line.amount == Decimal("500000.00")
+        assert not line.total_de_obligated_amount
+        assert _get_edit(loaded_db, bli.id) is None
+    finally:
+        loaded_db.rollback()
+        loaded_db.delete(loaded_db.get(BudgetLineItemChangeRequest, change_request.id))
+        loaded_db.commit()
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
