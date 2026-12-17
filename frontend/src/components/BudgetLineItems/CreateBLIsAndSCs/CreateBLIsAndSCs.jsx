@@ -102,6 +102,7 @@ export const CreateBLIsAndSCs = ({
         handleDuplicateBudgetLine,
         handleDeObligateBudgetLine,
         budgetLineBeingEdited,
+        addButtonRef,
         isDeObligating,
         handleEditBLI,
         handleResetForm,
@@ -582,6 +583,7 @@ export const CreateBLIsAndSCs = ({
                     handleEditBLI={handleEditBLI}
                     handleResetForm={handleResetForm}
                     handleAddBLI={handleAddBLI}
+                    addButtonRef={addButtonRef}
                     isReviewMode={isReviewMode}
                     isEditMode={isEditMode}
                     agreementId={selectedAgreement.id}
