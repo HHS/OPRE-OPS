@@ -131,3 +131,9 @@ Left open on purpose. Each needs a product or design call, or data we don't have
   - `submit_de_obligation` calls the private `_current_de_obligation_edit`, so the current-edit lookup runs twice per save.
   - `PendingDeObligationIcon` and its `pending-de-obligation-icon` test id are now misnomers.
   - The budget line PUT/PATCH responses leave `requested_de_obligation_amount` null. That's harmless, because Obligated lines can't be edited through those endpoints.
+- **Copilot review comments not acted on (PR 6677, 2026-12-17):**
+  - **The approved request's record follows later corrections** *(product call)*: correcting an in-mod de-obligation updates the edit the approved request points to, so that request shows the corrected amount, not the one the Division Director reviewed. Decide whether an approved request should keep a decision-time snapshot.
+  - **Version history of the dropped column** *(team call)*: the migration drops `requested_de_obligation_amount` from `budget_line_item_version` too, so past pending amounts leave the continuum history. The edit rows and agreement history still record them. Decide whether to archive the column first.
+  - **Two concurrency edge cases** *(S2, needs a design for a shared lock)*:
+    - A save racing a modification approval followed by a Pre-Award request can apply while the agreement is newly locked.
+    - Approval racing a $0 correction can start an empty mod (see "An emptied de-obligation-only mod" above).
