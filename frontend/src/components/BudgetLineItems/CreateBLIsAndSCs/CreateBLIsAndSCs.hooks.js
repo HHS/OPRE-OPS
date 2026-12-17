@@ -135,6 +135,14 @@ const settleAllOrThrow = async (promises) => {
 };
 
 /**
+ * Spoken count of budget lines, so each add or delete toast sounds different to a screen reader.
+ * @param {number} count
+ * @returns {string}
+ */
+const budgetLineCount = (count) =>
+    count === 1 ? "There is now 1 budget line." : `There are now ${count} budget lines.`;
+
+/**
  * Custom hook to manage the creation and manipulation of Budget Line Items and Service Components.
  *
  * @param {Function} setIsEditMode - Function to set the edit mode.
@@ -170,6 +178,10 @@ const useCreateBLIsAndSCs = (
     currentStep
 ) => {
     const [showModal, setShowModal] = React.useState(false);
+    const [deletedBudgetLineAlert, setDeletedBudgetLineAlert] = React.useState(
+        /** @type {import("../../../hooks/use-alert.hooks").AlertData | null} */ (null)
+    );
+    const addButtonRef = React.useRef(/** @type {HTMLButtonElement | null} */ (null));
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
     // Holds the "abandon" callback for whichever awaited ConfirmationModal is currently pending
@@ -770,10 +782,7 @@ const useCreateBLIsAndSCs = (
         setAlert({
             type: "success",
             message: `Budget line ${BLILabel(newBudgetLine)} was updated. When you're done editing, click ${continueBtnText} below.`,
-            screenReaderMessage:
-                tempBudgetLines.length === 0
-                    ? "Budget line added, not yet saved. There is now 1 budget line."
-                    : `Budget line added, not yet saved. There are now ${tempBudgetLines.length + 1} budget lines.`,
+            screenReaderMessage: `Budget line added, not yet saved. ${budgetLineCount(tempBudgetLines.length + 1)}`,
             isCloseable: false,
             isToastMessage: true
         });
@@ -878,12 +887,20 @@ const useCreateBLIsAndSCs = (
                 // A PLANNED/IN_EXECUTION delete routes to an approval change request on save rather
                 // than being deleted outright (unless the agreement is Awarded and tracked, where it
                 // applies directly instead), so don't claim it was deleted.
-                const message = isDeletionRoutedToApproval(budgetLine, isSuperUser, tracksContractModifications)
+                const isRoutedToApproval = isDeletionRoutedToApproval(
+                    budgetLine,
+                    isSuperUser,
+                    tracksContractModifications
+                );
+                const message = isRoutedToApproval
                     ? `The deletion of budget line ${BLILabel(budgetLine)} has been queued and will be sent to your Division Director for approval when you save.`
                     : `The budget line ${BLILabel(budgetLine)} has been successfully deleted.`;
-                setAlert({
+                setDeletedBudgetLineAlert({
                     type: "success",
                     message,
+                    ...(!isRoutedToApproval && {
+                        screenReaderMessage: `Budget line deleted, not yet saved. ${budgetLineCount(tempBudgetLines.length - 1)}`
+                    }),
                     isCloseable: false,
                     isToastMessage: true
                 });
@@ -891,6 +908,16 @@ const useCreateBLIsAndSCs = (
             }
         });
     };
+
+    // A confirmed delete removes the row that had focus, so focus would fall to the page (WCAG 2.4.3).
+    // This runs after the dialog has sent focus back to that row's trash button. The toast comes after
+    // the focus move so screen readers don't drop it in favour of announcing the newly focused button.
+    React.useEffect(() => {
+        if (!deletedBudgetLineAlert) return;
+        addButtonRef.current?.focus();
+        setAlert(deletedBudgetLineAlert);
+        setDeletedBudgetLineAlert(null);
+    }, [deletedBudgetLineAlert, setAlert]);
 
     /**
      * Set the budget line for editing by its ID
@@ -1291,6 +1318,7 @@ const useCreateBLIsAndSCs = (
         blocker,
         budgetFormSuite,
         budgetLineBeingEdited,
+        addButtonRef,
         budgetLinePageErrorsExist,
         budgetLines,
         budgetLinesForCards,

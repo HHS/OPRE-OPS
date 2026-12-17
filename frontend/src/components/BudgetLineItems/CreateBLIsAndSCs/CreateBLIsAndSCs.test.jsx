@@ -16,7 +16,17 @@ vi.mock("../../ServicesComponents", () => ({ default: () => null }));
 vi.mock("../../ServicesComponents/ServicesComponentAccordion", () => ({ default: () => null }));
 vi.mock("../../UI/Button/GoBackButton", () => ({ default: () => null }));
 vi.mock("../../UI/Form/FormHeader", () => ({ default: () => null }));
-vi.mock("../BudgetLinesForm", () => ({ default: () => null }));
+vi.mock("../BudgetLinesForm", () => ({
+    /** @param {{ addButtonRef?: import("react").Ref<HTMLButtonElement> }} props */
+    default: ({ addButtonRef }) => (
+        <button
+            type="button"
+            ref={addButtonRef}
+        >
+            Add Budget Line
+        </button>
+    )
+}));
 vi.mock("../BudgetLinesTable", () => ({ default: () => null }));
 vi.mock("../../Agreements/AgreementEditor/AgreementEditorContext.hooks", () => ({
     useEditAgreement: () => ({})
@@ -165,5 +175,29 @@ describe("CreateBLIsAndSCs modal state", () => {
         });
 
         expect(screen.getByText("Save changes before leaving?")).toBeInTheDocument();
+    });
+});
+
+describe("CreateBLIsAndSCs Add Budget Line button", () => {
+    it("hands the button to the hook's addButtonRef, so the hook can move focus there after a delete", () => {
+        const addButtonRef = { current: null };
+        useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, addButtonRef });
+        render(
+            <CreateBLIsAndSCs
+                wizardSteps={["Project", "Agreement", "Budget Lines"]}
+                currentStep={2}
+                budgetLines={[]}
+                continueBtnText="Create Agreement"
+                isEditMode={false}
+                isReviewMode={false}
+                setIsEditMode={vi.fn()}
+                workflow="none"
+                includeDrafts={false}
+                setIncludeDrafts={vi.fn()}
+                canUserEditBudgetLines={true}
+            />
+        );
+
+        expect(addButtonRef.current).toBe(screen.getByRole("button", { name: "Add Budget Line" }));
     });
 });

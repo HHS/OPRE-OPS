@@ -2011,6 +2011,78 @@ describe("useCreateBLIsAndSCs", () => {
             });
         };
 
+        it("moves focus to Add Budget Line before raising the delete toast, so screen readers don't drop the toast", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("DRAFT")]
+            });
+            const { result } = renderSubject();
+            const addButton = document.createElement("button");
+            document.body.append(addButton);
+            result.current.addButtonRef.current = addButton;
+            let addFocusedWhenToastRaised = false;
+            setAlertMock.mockImplementationOnce(() => {
+                addFocusedWhenToastRaised = addButton.matches(":focus");
+            });
+
+            deleteFirstTempBudgetLine(result);
+
+            expect(setAlertMock).toHaveBeenCalledTimes(1);
+            expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ isToastMessage: true }));
+            expect(addFocusedWhenToastRaised).toBe(true);
+            addButton.remove();
+        });
+
+        it("tells screen readers the budget line count after a delete, so each delete sounds different", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("DRAFT"), { ...existingBli("DRAFT"), id: 101 }]
+            });
+            const { result } = renderSubject();
+            setAlertMock.mockClear();
+
+            deleteFirstTempBudgetLine(result);
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    screenReaderMessage: "Budget line deleted, not yet saved. There is now 1 budget line."
+                })
+            );
+        });
+
+        it("keeps the visible message for screen readers when a delete is queued for approval", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("PLANNED")]
+            });
+            const { result } = renderSubject();
+            setAlertMock.mockClear();
+
+            deleteFirstTempBudgetLine(result);
+
+            expect(setAlertMock.mock.calls[0][0]).not.toHaveProperty("screenReaderMessage");
+        });
+
+        it("leaves focus and the toast alone when the delete is cancelled", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("DRAFT")]
+            });
+            const { result } = renderSubject();
+            const addButton = document.createElement("button");
+            document.body.append(addButton);
+            result.current.addButtonRef.current = addButton;
+            setAlertMock.mockClear();
+
+            act(() => {
+                result.current.handleDeleteBudgetLine(result.current.tempBudgetLines[0].id);
+            });
+
+            expect(addButton).not.toHaveFocus();
+            expect(setAlertMock).not.toHaveBeenCalled();
+            addButton.remove();
+        });
+
         it("deleting a PLANNED line queues an approval message, not 'successfully deleted'", () => {
             useEditAgreementMock.mockReturnValue({
                 ...editAgreementMockData,

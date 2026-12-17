@@ -32,6 +32,7 @@ import deObligationSuite from "./deObligationSuite";
  * @param {Function} props.handleEditBLI - A function to handle editing the budget line form.
  * @param {Function} props.handleAddBLI - A function to handle submitting the budget line form.
  * @param {Function} props.handleResetForm - A function to handle resetting the budget line form.
+ * @param {React.RefObject<HTMLButtonElement | null>} [props.addButtonRef] - Ref to the "Add Budget Line" button.
  * @param {boolean} props.isEditing - Whether the form is in edit mode.
  * @param {boolean} props.isReviewMode - Whether the form is in review mode.
  * @param {import('vest').Suite<any, any>} props.budgetFormSuite - The budget form validation suite.
@@ -63,6 +64,7 @@ export const BudgetLinesForm = ({
     handleEditBLI = () => {},
     handleAddBLI = () => {},
     handleResetForm = () => {},
+    addButtonRef,
     isEditing,
     isReviewMode,
     budgetFormSuite,
@@ -349,6 +351,7 @@ export const BudgetLinesForm = ({
                     <button
                         type="button"
                         id="add-budget-line"
+                        ref={addButtonRef}
                         className="usa-button usa-button--outline margin-top-2 float-right margin-right-0"
                         disabled={isFormNotValid}
                         onClick={handleAddBLI}
