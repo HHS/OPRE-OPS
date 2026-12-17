@@ -1,4 +1,5 @@
 import { CHANGE_REQUEST_TYPES, KEY_NAMES } from "../components/ChangeRequests/ChangeRequests.constants";
+import { getOriginalObligatedAmount } from "./budgetLines.helpers";
 import { convertToCurrency, renderField } from "./utils";
 /**
  * @typedef {import('../types/BudgetLineTypes').BudgetLine} BudgetLine
@@ -98,9 +99,9 @@ export const getChangeRequestMessages = (budgetLine, oldAwardingEntity, newAward
         return "";
     }
 
-    const oldTotal = ((budgetLine.amount ?? 0) * oldAwardingEntity?.fee_percentage) / 100;
+    const oldTotal = (getOriginalObligatedAmount(budgetLine) * oldAwardingEntity?.fee_percentage) / 100;
 
-    const newTotal = ((budgetLine.amount ?? 0) * newAwardingEntity?.fee_percentage) / 100;
+    const newTotal = (getOriginalObligatedAmount(budgetLine) * newAwardingEntity?.fee_percentage) / 100;
     const procurementShopNameChange = `Procurement Shop: ${oldAwardingEntity?.abbr} to ${newAwardingEntity?.abbr}`;
     const procurementFeePercentageChange = `Fee Rate: ${oldAwardingEntity?.fee_percentage}% to ${newAwardingEntity?.fee_percentage}%`;
     const procurementShopFeeTotalChange = `Fee Total: ${convertToCurrency(oldTotal)} to ${convertToCurrency(newTotal)}`;

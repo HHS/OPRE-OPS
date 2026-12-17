@@ -29,7 +29,12 @@ from models import (
     ProcurementShopFee,
     Project,
 )
-from models.procurement_tracker import DefaultProcurementTracker, ProcurementTrackerStatus, ProcurementTrackerStepType
+from models.procurement_tracker import (
+    DefaultProcurementTracker,
+    ProcurementTrackerStatus,
+    ProcurementTrackerStepStatus,
+    ProcurementTrackerStepType,
+)
 from ops_api.ops.utils.cans import calculate_can_funding
 from ops_api.tests.utils import (
     BASIC_USER_ID,
@@ -1040,4 +1045,56 @@ def test_a_de_obligation_saved_while_a_mod_is_in_procurement_joins_it_until_pre_
         assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("380000.00")
     finally:
         _cleanup(loaded_db, agreement.id, other.id, other_sc)
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_after_award_approval_a_save_leaves_the_frozen_mods_edit_and_starts_a_new_one(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """Once the mod's Pre-Award is completed and its Award approved, the agreement unlocks while the
+    tracker stays ACTIVE. The mod is frozen: a save leaves its edit as it is and starts a new
+    pending edit, capped at what remains, that doesn't join the mod (OPS-6672)."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="FROZEN")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+        loaded_db.expire_all()
+        agreement_mod_id = loaded_db.get(ContractModificationRequest, mod_request_id).agreement_mod_id
+        frozen_edit = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).one()
+        assert frozen_edit.agreement_mod_id == agreement_mod_id
+
+        tracker = _active_tracker(loaded_db, agreement.id)
+        tracker.get_step(ProcurementTrackerStepType.PRE_AWARD).status = ProcurementTrackerStepStatus.COMPLETED
+        tracker.get_step(ProcurementTrackerStepType.AWARD).award_approval_status = "APPROVED"
+        loaded_db.commit()
+
+        over_cap = _submit_de_obligation(basic_user_auth_client, bli.id, 400000.01)
+        assert over_cap.status_code == 400, over_cap.json
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 50000.00)
+        assert response.status_code == 200, response.json
+        assert response.json["requested_de_obligation_amount"] == 50000.00
+        assert response.json["amount"] == 350000.00
+
+        loaded_db.expire_all()
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit)
+            .where(ContractModificationEdit.budget_line_item_id == bli.id)
+            .order_by(ContractModificationEdit.id)
+        ).all()
+        assert [(e.id, e.agreement_mod_id, float(e.new_value)) for e in edits] == [
+            (frozen_edit.id, agreement_mod_id, 100000.0),
+            (edits[1].id, None, 50000.0),
+        ]
+        assert float(edits[1].old_value) == 400000.0
+    finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)

@@ -635,7 +635,7 @@ def create_change_request_history_event(
                 old_proc_shop_fee_total = (
                     sum(
                         [
-                            (item.amount or 0) * (old_proc_shop.fee_percentage / 100)
+                            ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (old_proc_shop.fee_percentage / 100)
                             for item in agreement.budget_line_items
                         ]
                     )
@@ -647,7 +647,7 @@ def create_change_request_history_event(
                 new_proc_shop_fee_total = (
                     sum(
                         [
-                            (item.amount or 0) * (new_proc_shop.fee_percentage / 100)
+                            ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (new_proc_shop.fee_percentage / 100)
                             for item in agreement.budget_line_items
                         ]
                     )
@@ -1024,7 +1024,7 @@ def create_agreement_update_history_event(
                     old_proc_shop_fee_total = (
                         sum(
                             [
-                                (item.amount or 0) * (old_proc_shop.fee_percentage / 100)
+                                ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (old_proc_shop.fee_percentage / 100)
                                 for item in agreement.budget_line_items
                             ]
                         )
@@ -1037,7 +1037,7 @@ def create_agreement_update_history_event(
                     new_proc_shop_fee_total = (
                         sum(
                             [
-                                (item.amount or 0) * (new_proc_shop.fee_percentage / 100)
+                                ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (new_proc_shop.fee_percentage / 100)
                                 for item in agreement.budget_line_items
                             ]
                         )
