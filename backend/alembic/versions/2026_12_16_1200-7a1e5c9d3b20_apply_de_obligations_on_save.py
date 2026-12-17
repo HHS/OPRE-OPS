@@ -45,6 +45,30 @@ def upgrade() -> None:
             f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, or are on a "
             "line that's no longer Obligated. Resolve them before running this migration."
         )
+    # The old code never let a de-obligation join a mod in procurement, so a line can hold an
+    # approved one in that mod and a later pending one. This code edits one de-obligation per line
+    # and mod, so a correction would change only one of the two. Stop for manual reconciliation.
+    split = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT count(DISTINCT pending.id) FROM ops.contract_modification_edit AS pending "
+                "JOIN ops.contract_modification_edit AS in_mod "
+                "  ON in_mod.budget_line_item_id = pending.budget_line_item_id "
+                " AND in_mod.field = 'requested_de_obligation_amount' AND in_mod.agreement_mod_id IS NOT NULL "
+                "JOIN ops.procurement_action AS action ON action.agreement_mod_id = in_mod.agreement_mod_id "
+                "JOIN ops.procurement_tracker AS tracker "
+                "  ON tracker.procurement_action = action.id AND tracker.status = 'ACTIVE' "
+                "WHERE pending.field = 'requested_de_obligation_amount' AND pending.agreement_mod_id IS NULL"
+            )
+        )
+        .scalar()
+    )
+    if split:
+        raise RuntimeError(
+            f"Refusing to upgrade: {split} pending de-obligation(s) are on a line that also has a de-obligation "
+            "in the agreement's modification in procurement. Reconcile them before running this migration."
+        )
     # Snapshot first, while total_de_obligated_amount is still the total before the pending one.
     op.execute(
         """

@@ -163,6 +163,39 @@ def test_upgrade_refuses_a_pending_de_obligation_on_a_line_no_longer_obligated(l
         loaded_db.rollback()
 
 
+def test_upgrade_refuses_a_pending_de_obligation_beside_one_in_a_mod_in_procurement(loaded_db):
+    """The old code left a later request pending beside an approved one in a mod in procurement;
+    this code edits one per line and mod, so the two must be reconciled first."""
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    try:
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        agreement_mod_id, agreement_id = connection.execute(
+            text(
+                "SELECT action.agreement_mod_id, action.agreement_id FROM ops.procurement_action AS action "
+                "JOIN ops.procurement_tracker AS tracker ON tracker.procurement_action = action.id "
+                "WHERE action.agreement_mod_id IS NOT NULL AND tracker.status = 'ACTIVE' LIMIT 1"
+            )
+        ).one()
+        bli_id = connection.execute(
+            text("SELECT id FROM ops.budget_line_item WHERE agreement_id = :id ORDER BY id LIMIT 1"),
+            {"id": agreement_id},
+        ).scalar()
+        in_mod_id = _add_pending_edit(connection, bli_id, agreement_id, 100.0)
+        connection.execute(
+            text("UPDATE ops.contract_modification_edit SET agreement_mod_id = :mod WHERE id = :id"),
+            {"mod": agreement_mod_id, "id": in_mod_id},
+        )
+        _add_pending_edit(connection, bli_id, agreement_id, 50.0)
+
+        with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*in procurement"):
+            _run(connection, migration.upgrade)
+
+        assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
 def test_downgrade_refuses_while_a_saved_de_obligation_isnt_in_a_modification(loaded_db):
     migration = _load_migration_module()
     connection = loaded_db.connection()
