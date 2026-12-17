@@ -677,6 +677,18 @@ describe("BLIRow", () => {
             expect(screen.queryByTestId("edit-row")).not.toBeInTheDocument();
         });
 
+        // OPS-6672: the server rejects a de-obligation while the line has a change request in review.
+        it("doesn't offer De-obligate while the line has a change request in review", async () => {
+            renderComponent([], true, { status: "OBLIGATED", in_review: true, _meta: { isEditable: false } }, false, {
+                tracksContractModifications: true
+            });
+
+            await userEvent.setup().hover(screen.getByText("In Review"));
+
+            expect(screen.queryByTestId("de-obligate-row")).not.toBeInTheDocument();
+            expect(screen.getByTestId("edit-row")).toBeInTheDocument();
+        });
+
         it("reaches the de-obligate button by keyboard through the expanded row", async () => {
             const handleDeObligateBudgetLine = vi.fn();
             renderComponent([], true, { status: "OBLIGATED" }, false, {

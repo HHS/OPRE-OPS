@@ -85,8 +85,10 @@ const BLIRow = ({
     // OBLIGATED (EDITABLE_STATUSES excludes it) -- this is a narrower, separate affordance.
     // OPS-6672: allowed while the line's modification is with the Division Director too -- the
     // de-obligation applies on save and corrects in place. The server rejects it once the agreement
-    // is locked for Pre-Award Approval.
-    const canDeObligate = !readOnly && tracksContractModifications && budgetLine?.status === "OBLIGATED";
+    // is locked for Pre-Award Approval, or while the line has a change request in review (in_review);
+    // the row then shows the locked icons and their tooltip instead.
+    const canDeObligate =
+        !readOnly && tracksContractModifications && budgetLine?.status === "OBLIGATED" && !isBLIInReview;
     const pendingDeObligationAmount = budgetLine?.requested_de_obligation_amount;
     // An amount of exactly 0 means the de-obligation is being given back ($0 restores the line),
     // not requested -- show the normal expanded data for it.
