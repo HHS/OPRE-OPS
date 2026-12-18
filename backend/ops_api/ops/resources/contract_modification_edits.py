@@ -43,33 +43,6 @@ def _project_officer_change(edits: list[dict]) -> dict | None:
     return None
 
 
-def _de_obligations_applied(edits: list[dict]) -> list[dict]:
-    """Per-line original/requested/cumulative de-obligation amounts among the given serialized
-    edits, for history and the submitter notification (OPS-6489). ``original_amount`` is the
-    budget line's true lifetime original (not the edit's own old_value, which for a second or
-    later de-obligation of the same line is only the amount left after the prior approval).
-
-    ``edit["budget_line_total_de_obligated_to_date"]`` is a snapshot re-taken at approval, just
-    before the line is reduced, so it doesn't yet include the amount this approval is
-    applying -- add ``requested_amount`` to get the true total as of after this decision, which is
-    what "remaining obligated" (``original_amount - total_de_obligated_to_date``, in
-    ``agreement_history._de_obligations_applied_phrase``) needs."""
-    return [
-        {
-            "budget_line_item_id": edit["budget_line_item_id"],
-            "original_amount": (
-                edit["budget_line_original_obligated_amount"]
-                if edit["budget_line_original_obligated_amount"] is not None
-                else edit["old_value"]
-            ),
-            "requested_amount": edit["new_value"],
-            "total_de_obligated_to_date": (edit["budget_line_total_de_obligated_to_date"] or 0) + edit["new_value"],
-        }
-        for edit in edits
-        if edit["modification_type"] == "DE_OBLIGATION"
-    ]
-
-
 class AgreementContractModificationEditsAPI(BaseItemAPI):
     """Pending edits on an Awarded agreement that require a contract modification."""
 
@@ -228,10 +201,6 @@ class ContractModificationRequestItemAPI(BaseItemAPI):
                     "contract_modification_edit_ids": [edit["id"] for edit in data["edits"]],
                     "services_components_added": _services_components_added(data["edits"]),
                     "project_officer_change": _project_officer_change(data["edits"]),
-                    # Empty on a decline: the edits are still pending, nothing was applied (OPS-6489).
-                    "de_obligations_applied": (
-                        _de_obligations_applied(data["edits"]) if mod_request.status.name == "APPROVED" else []
-                    ),
                     "budget_line_item_ids": data["budget_line_item_ids"],
                     "reviewer_notes": mod_request.reviewer_notes,
                 }

@@ -15,7 +15,12 @@ import {
     CHANGE_REQUEST_SLUG_TYPES
 } from "../../../components/ChangeRequests/ChangeRequests.constants";
 import { AgreementType } from "../agreements.constants";
-import { BLI_STATUS, groupByGrantNumber, groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
+import {
+    BLI_STATUS,
+    getOriginalObligatedAmount,
+    groupByGrantNumber,
+    groupByServicesComponent
+} from "../../../helpers/budgetLines.helpers";
 import { getInReviewChangeRequests, titleGenerator } from "../../../helpers/changeRequests.helpers";
 import { getAwardingEntityIds } from "../../../helpers/procurementShop.helpers";
 import { escapeHtml, fromUpperCaseToTitleCase, renderField, toTitleCaseFromSlug } from "../../../helpers/utils";
@@ -267,7 +272,8 @@ const useApproveAgreement = () => {
                 currentAwardingEntity
             ) {
                 updatedBudgetLine.proc_shop_fee_percentage = (currentAwardingEntity.fee_percentage || 0) / 100;
-                updatedBudgetLine.fees = (updatedBudgetLine.amount ?? 0) * updatedBudgetLine.proc_shop_fee_percentage;
+                updatedBudgetLine.fees =
+                    getOriginalObligatedAmount(updatedBudgetLine) * updatedBudgetLine.proc_shop_fee_percentage;
                 updatedBudgetLine.agreement = {
                     ...updatedBudgetLine.agreement,
                     procurement_shop: currentAwardingEntity
@@ -317,7 +323,7 @@ const useApproveAgreement = () => {
                 ) {
                     updatedBudgetLine.proc_shop_fee_percentage = (newAwardingEntity.fee_percentage || 0) / 100;
                     updatedBudgetLine.fees =
-                        (updatedBudgetLine.amount ?? 0) * updatedBudgetLine.proc_shop_fee_percentage;
+                        getOriginalObligatedAmount(updatedBudgetLine) * updatedBudgetLine.proc_shop_fee_percentage;
                     updatedBudgetLine.total = (updatedBudgetLine.amount ?? 0) + (updatedBudgetLine.fees ?? 0);
                     updatedBudgetLine.agreement = {
                         ...updatedBudgetLine.agreement,

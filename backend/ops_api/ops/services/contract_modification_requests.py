@@ -13,7 +13,6 @@ until its Pre-Award approval is requested (``ContractModificationEditService.joi
 """
 
 from datetime import date, datetime, timezone
-from decimal import Decimal
 from typing import Optional
 
 from flask import current_app
@@ -29,7 +28,6 @@ from models import (
     ContractModificationRequest,
     ContractModificationRequestNotification,
     ContractModificationRequestStatus,
-    ModificationEditType,
     ModType,
     NotificationType,
     User,
@@ -246,6 +244,11 @@ class ContractModificationRequestService:
         request.status = ContractModificationRequestStatus.DECLINED
 
     def _approve(self, request: ContractModificationRequest, user: User) -> None:
+        # Lock the agreement before writing, the same lock a de-obligation save takes first
+        # (BudgetLineItemService.submit_de_obligation), so the two don't interleave: a save waiting
+        # on it sees the new mod once this commits. review() loaded request.edits before this lock,
+        # so the lock orders the writes; it doesn't refresh what was already loaded.
+        self.db_session.refresh(request.agreement, with_for_update={"key_share": True})
         # Re-run the submit-time checks before writing anything: a budget line may have been
         # executed, edited into review, or moved out of the current FY since the request was sent.
         self._get_executable_budget_lines(
@@ -261,15 +264,12 @@ class ContractModificationRequestService:
         if changed:
             raise ValidationError({"budget_line_item_ids": changed})
 
-        de_obligation_edits = [
-            edit for edit in request.edits if edit.modification_type == ModificationEditType.DE_OBLIGATION
-        ]
-        # One query for every de-obligation edit's budget line, shared by validate and apply
-        # below instead of each fetching it separately.
-        de_obligation_budget_lines = self._budget_lines_for_edits(de_obligation_edits)
-        # Validated here, before anything is written, so a stale de-obligation (OPS-6489) leaves
-        # the request pending exactly like a stale budget line does above.
-        self._validate_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
+        # A de-obligation corrected to $0 while the request was in review removes its edit
+        # (OPS-6672). A request left with nothing in it would start an empty mod.
+        if not request.edits and not request.budget_line_items:
+            raise ValidationError(
+                {"action": "This contract modification no longer has anything in it; decline it instead."}
+            )
 
         # One contract mod in procurement at a time (OPS-6513). Starting a new mod while one is in
         # procurement, while an earlier one's award still waits on the Budget Team, or while another
@@ -287,10 +287,18 @@ class ContractModificationRequestService:
         )
         self.db_session.add(agreement_mod)
         self.db_session.flush()
-        self._edit_service.attach_pending_edits_to_mod(
+        attached = self._edit_service.attach_pending_edits_to_mod(
             request.agreement_id, agreement_mod.id, [edit.id for edit in request.edits]
         )
-        self._apply_de_obligation_edits(de_obligation_edits, de_obligation_budget_lines)
+        # request.edits was read before a concurrent correction could delete one (a $0 correction
+        # removes its edit, OPS-6672); the UPDATE above sees the committed rows. Don't approve what
+        # the Director didn't see, or start a mod with less in it than the request.
+        if attached != len(request.edits):
+            raise ValidationError(
+                {
+                    "action": "This contract modification changed while you were reviewing it. Refresh and review it again."
+                }
+            )
         self._execute(request)
         # Approval starts the agreement's contract mod procurement cycle: its Procurement
         # Tracker (OPS-6513).
@@ -317,56 +325,6 @@ class ContractModificationRequestService:
         # the only way to get there.
         for budget_line_item in request.budget_line_items:
             budget_line_item.status = BudgetLineItemStatus.IN_EXECUTION
-
-    def _budget_lines_for_edits(self, edits: list) -> dict[int, BudgetLineItem]:
-        """One query for every edit's budget line, keyed by id -- avoids a round trip per edit
-        in ``_validate_de_obligation_edits``/``_apply_de_obligation_edits``."""
-        bli_ids = [edit.budget_line_item_id for edit in edits]
-        if not bli_ids:
-            return {}
-        budget_line_items = self.db_session.scalars(select(BudgetLineItem).where(BudgetLineItem.id.in_(bli_ids))).all()
-        return {bli.id: bli for bli in budget_line_items}
-
-    def _validate_de_obligation_edits(self, de_obligation_edits: list, budget_lines_by_id: dict) -> None:
-        """Re-validate each pending de-obligation's budget line is still Obligated and the
-        requested amount still fits its current (possibly already-reduced) amount -- the line may
-        have changed since the request was sent, the same risk already checked for executable
-        budget lines above."""
-        errors = []
-        for edit in de_obligation_edits:
-            bli = budget_lines_by_id.get(edit.budget_line_item_id)
-            if bli is None:
-                errors.append(f"Budget line {edit.budget_line_item_id} not found.")
-                continue
-            if bli.status != BudgetLineItemStatus.OBLIGATED:
-                errors.append(f"Budget line {bli.id} is no longer in Obligated status.")
-            elif Decimal(str(edit.new_value)) > (bli.amount or Decimal("0")):
-                errors.append(f"Budget line {bli.id} no longer has enough obligated to de-obligate this amount.")
-        if errors:
-            raise ValidationError({"budget_line_item_ids": errors})
-
-    def _apply_de_obligation_edits(self, de_obligation_edits: list, budget_lines_by_id: dict) -> None:
-        """Reduce each line's obligated amount by its approved de-obligation (OPS-6489). The line
-        stays Obligated even at $0 (AC6). ``total_de_obligated_amount`` only ever accumulates --
-        ``can_funding_amount``/``original_obligated_amount`` (models/budget_line_items.py) add it
-        back to the live ``amount``, so they stay correct across any later, repeat de-obligation
-        of the same line, and even if ``amount`` is changed again for an unrelated reason."""
-        for edit in de_obligation_edits:
-            bli = budget_lines_by_id[edit.budget_line_item_id]
-            # Re-take the request-time snapshot (record_de_obligation_request) from the line as it is
-            # now, before reducing it: a superuser may have corrected the amount since the request,
-            # and history derives "remaining obligated" from these values.
-            edit.old_value = float(bli.amount or 0)
-            edit.budget_line_original_obligated_amount = bli.original_obligated_amount
-            edit.budget_line_total_de_obligated_to_date = bli.total_de_obligated_to_date
-            # One cent-rounded delta for both columns: each rounds to cents on save, so applying a
-            # raw sub-cent value to each would change amount + total, which is the CAN's funding.
-            delta = Decimal(str(edit.new_value)).quantize(Decimal("0.01"))
-            # Keep the edit, and the history built from it, in step with what was applied.
-            edit.new_value = float(delta)
-            bli.total_de_obligated_amount = (bli.total_de_obligated_amount or Decimal("0")) + delta
-            bli.amount = (bli.amount or Decimal("0")) - delta
-            bli.requested_de_obligation_amount = None
 
     def _get_executable_budget_lines(self, agreement_id: int, budget_line_item_ids: list[int]) -> list[BudgetLineItem]:
         """Only Planned, current-FY budget lines not already in review, and not in a Services

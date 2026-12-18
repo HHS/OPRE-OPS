@@ -110,8 +110,8 @@ describe("AgreementBudgetLines", () => {
         isAgreementNotaContract: false
     };
 
-    // OPS-6488: the Agreement Total nets out pending de-obligations; the obligated amount is unchanged.
-    test("nets pending de-obligations out of the agreement subtotal and total", () => {
+    // OPS-6672: a saved de-obligation is already off `amount`, and is counted once.
+    test("counts a saved de-obligation once in the agreement subtotal and total", () => {
         const store = configureStore({
             reducer: { auth: () => ({ activeUser: { id: 1, roles: [{ name: USER_ROLES.VIEWER_EDITOR }] } }) }
         });
@@ -121,13 +121,13 @@ describe("AgreementBudgetLines", () => {
                 {
                     id: 10,
                     status: "OBLIGATED",
-                    amount: 500000,
-                    net_amount: 400000,
+                    amount: 400000,
                     requested_de_obligation_amount: 100000,
+                    total_de_obligated_to_date: 100000,
                     date_needed: "2045-01-15",
                     fees: 0
                 },
-                { id: 11, status: "PLANNED", amount: 50000, net_amount: 50000, date_needed: "2045-03-15", fees: 0 }
+                { id: 11, status: "PLANNED", amount: 50000, date_needed: "2045-03-15", fees: 0 }
             ]
         };
 
