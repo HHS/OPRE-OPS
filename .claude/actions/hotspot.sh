@@ -14,7 +14,8 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
-# The thresholds below assume this window; change both together.
+# The thresholds below and the table in docs/TECH_DEBT.md Step 2 assume this
+# window. Change all three together.
 since="6 months ago"
 excludes=(
     ':(exclude,glob)**/*.test.*'
