@@ -101,6 +101,7 @@ vi.mock("../../../helpers/agreement.helpers", async (importOriginal) => ({
 vi.mock("../../../helpers/budgetLines.helpers", async (importOriginal) => ({
     // Real: the de-obligation cap is part of what's under test.
     getAmountBeforeDeObligation: (await importOriginal()).getAmountBeforeDeObligation,
+    isBLIPermanent: (await importOriginal()).isBLIPermanent,
     BLI_STATUS: { DRAFT: "DRAFT", PLANNED: "PLANNED", EXECUTING: "IN_EXECUTION" },
     BLILabel: vi.fn((bli) => `${bli?.id ?? "Unknown"}`),
     budgetLinesTotal: vi.fn((blis) => blis.reduce((sum, bli) => sum + (bli.amount ?? 0), 0)),
@@ -633,7 +634,8 @@ describe("useCreateBLIsAndSCs", () => {
 
         expect(setAlertMock).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                screenReaderMessage: "Budget line added, not yet saved. There are now 3 budget lines."
+                screenReaderMessage:
+                    "Budget line added. There are now 3 budget lines. When you're done editing, select Save & Exit."
             })
         );
     });
@@ -647,7 +649,8 @@ describe("useCreateBLIsAndSCs", () => {
 
         expect(setAlertMock).toHaveBeenLastCalledWith(
             expect.objectContaining({
-                screenReaderMessage: "Budget line added, not yet saved. There is now 1 budget line."
+                screenReaderMessage:
+                    "Budget line added. There is now 1 budget line. When you're done editing, select Save & Exit."
             })
         );
     });
@@ -2095,7 +2098,30 @@ describe("useCreateBLIsAndSCs", () => {
 
             expect(setAlertMock).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    screenReaderMessage: "Budget line deleted, not yet saved. There is now 1 budget line."
+                    screenReaderMessage:
+                        "Budget line 100 deleted. There is now 1 budget line. When you're done editing, select Save & Exit."
+                })
+            );
+        });
+
+        it("leaves out the TBD placeholder when the deleted line was never saved", () => {
+            const { result } = renderSubject();
+            act(() => {
+                result.current.handleAddBLI({ preventDefault: vi.fn() });
+            });
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [dispatchMock.mock.calls[0][0].payload]
+            });
+            const { result: withNewLine } = renderSubject();
+            setAlertMock.mockClear();
+
+            deleteFirstTempBudgetLine(withNewLine);
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    screenReaderMessage:
+                        "Budget line deleted. There are now 0 budget lines. When you're done editing, select Save & Exit."
                 })
             );
         });
