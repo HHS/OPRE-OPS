@@ -503,8 +503,10 @@ describe("BLIReviewRow", () => {
                 budgetLine: {
                     ...defaultBudgetLine,
                     status: "OBLIGATED",
-                    amount: 400_000,
+                    // $100,000 de-obligated earlier and $50,000 saved now, already off `amount` (OPS-6672).
+                    amount: 350_000,
                     requested_de_obligation_amount: 50_000,
+                    total_de_obligated_to_date: 150_000,
                     original_obligated_amount: 500_000
                 }
             });
@@ -513,21 +515,22 @@ describe("BLIReviewRow", () => {
 
             const expandedRow = screen.getByTestId("expanded-data");
             expect(within(expandedRow).getByText("Original Obligated Amount")).toBeInTheDocument();
-            expect(within(expandedRow).getByText("$500,000.00")).toBeInTheDocument(); // the true original, not $400,000
+            expect(within(expandedRow).getByText("$500,000.00")).toBeInTheDocument(); // the true original, not $350,000
             expect(within(expandedRow).getByText("Modification #")).toBeInTheDocument();
             expect(within(expandedRow).getByText("Modification Date")).toBeInTheDocument();
             expect(within(expandedRow).getByText("De-obligated Amount")).toBeInTheDocument();
             expect(within(expandedRow).getByText("-$50,000.00")).toBeInTheDocument();
         });
 
-        it("falls back to the current amount as the original on a line's first pending de-obligation", async () => {
+        it("shows the original amount on a line's first de-obligation", async () => {
             renderComponent({
                 budgetLine: {
                     ...defaultBudgetLine,
                     status: "OBLIGATED",
-                    amount: 500_000,
+                    amount: 400_000,
                     requested_de_obligation_amount: 100_000,
-                    original_obligated_amount: null
+                    total_de_obligated_to_date: 100_000,
+                    original_obligated_amount: 500_000
                 }
             });
 

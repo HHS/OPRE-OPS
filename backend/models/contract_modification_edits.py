@@ -44,11 +44,13 @@ class ContractModificationEdit(BaseModel):
     MODIFIED_LOE row, the row tracks that the contract still needs a modification (#3269). There
     is one per agreement, showing the net change from the COR on the contract to the current COR.
 
-    A DE_OBLIGATION row (OPS-6488) is written when the user saves a de-obligation request on an
-    Obligated budget line. Unlike the other types, saving it does not apply anything: the real
-    ``BudgetLineItem.amount`` is never touched, only the companion
-    ``BudgetLineItem.requested_de_obligation_amount`` the Agreement's totals net against. The row
-    stays pending like the others until a modification takes it; approving it is OPS-6489's job.
+    A DE_OBLIGATION row (OPS-6488) is written when the user saves a de-obligation on an Obligated
+    budget line. Like the other types, it applies when saved (OPS-6672): ``BudgetLineItem.amount``
+    goes down and ``total_de_obligated_amount`` goes up by the same amount. There is one editable
+    row per line per modification; a repeat save corrects it in place until its contract mod is
+    frozen at Pre-Award. ``old_value`` is the line's amount before that modification,
+    ``new_value`` the amount de-obligated in it, and ``budget_line_total_de_obligated_to_date``
+    the total de-obligated before it.
 
     Either way the row stays pending (``agreement_mod_id IS NULL``) until a modification takes it.
 
@@ -79,8 +81,8 @@ class ContractModificationEdit(BaseModel):
     services_component_display_name: Mapped[Optional[str]] = mapped_column(String, nullable=True)
 
     # A DE_OBLIGATION row's budget line's original_obligated_amount/total_de_obligated_to_date
-    # (OPS-6489), snapshotted when the de-obligation is recorded and re-taken when it's approved,
-    # just before the line is reduced -- same reasoning as
+    # (OPS-6489), snapshotted when the de-obligation is saved: the total is the total before this
+    # edit, since history adds new_value on top of it (OPS-6672) -- same reasoning as
     # services_component_display_name above: these stay viewable on the modification record even
     # if the budget line is later deleted, instead of going stale on a live re-lookup. Both are
     # null for other rows. On a DE_OBLIGATION row whose line had never been de-obligated before,
