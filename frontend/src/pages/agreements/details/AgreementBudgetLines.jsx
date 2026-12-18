@@ -216,7 +216,8 @@ const AgreementBudgetLines = ({
     });
 
     // Use backend-calculated fees for displaying current agreement totals. Saved de-obligations are
-    // already off amount (OPS-6672); getNetAmount also takes off one staged but not saved yet.
+    // already off amount (OPS-6672), and these are saved lines, so getNetAmount is just amount here;
+    // it's kept so this total is computed the same way as the editor's.
     const netBudgetLines = (agreement?.budget_line_items ?? []).map((bli) => ({
         ...bli,
         amount: getNetAmount(bli)

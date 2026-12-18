@@ -101,23 +101,25 @@ def upgrade() -> None:
     # Obligated, or on an agreement other than a Contract or AA (it could be saved, never submitted).
     # Applying one here would push the amount below zero, or leave an edit this code can't clear or
     # submit (_check_line_can_be_de_obligated). A line with an amount change request in review is
-    # refused too, as a save now refuses it: approving that request would write its amount over the
-    # reduced one while total_de_obligated_amount keeps the reduction, overstating the CAN's funding.
-    # Stop for manual handling.
-    invalid = sum(
-        1
+    # refused too: approving that request would write its amount over the reduced one while
+    # total_de_obligated_amount keeps the reduction, overstating the CAN's funding. A save refuses
+    # any change in review, but only an amount change can overwrite the reduced amount, so other
+    # changes in review are safe to apply over. Stop for manual handling.
+    invalid = [
+        row["id"]
         for row in rows
         if row["amount"] is None
         or row["amount"] < row["legacy"]
         or row["status"] != "OBLIGATED"
         or not row["supported"]
         or row["amount_in_review"]
-    )
+    ]
     if invalid:
         raise RuntimeError(
-            f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, are on a "
-            "line that's no longer Obligated or has an amount change in review, or are on an agreement that "
-            "isn't a Contract or AA. Resolve them before running this migration."
+            f"Refusing to upgrade: {len(invalid)} pending de-obligation(s) exceed the budget line's amount, are "
+            "on a line that's no longer Obligated or has an amount change in review, or are on an agreement "
+            "that isn't a Contract or AA. Resolve them before running this migration: budget line ids "
+            f"{', '.join(str(i) for i in sorted(invalid))}."
         )
     touched = [
         row["id"]

@@ -1158,7 +1158,7 @@ class BudgetLineItemService:
                 {
                     "requested_de_obligation_amount": (
                         "The de-obligated amount must be greater than $0 and no more than the "
-                        "budget line's obligated amount."
+                        "budget line's amount before this de-obligation."
                     )
                 }
             )

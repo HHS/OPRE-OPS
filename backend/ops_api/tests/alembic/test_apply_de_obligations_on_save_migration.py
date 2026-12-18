@@ -312,7 +312,10 @@ def test_upgrade_refuses_a_pending_de_obligation_on_a_line_with_an_amount_change
         ).scalar()
 
         if change == "amount":
-            with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*amount change"):
+            with pytest.raises(
+                RuntimeError,
+                match=rf"Refusing to upgrade: 1 pending de-obligation.*amount change.*budget line ids {bli_id}\.",
+            ):
                 _run(connection, migration.upgrade)
             assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
             assert (

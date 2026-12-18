@@ -932,7 +932,7 @@ const useCreateBLIsAndSCs = (
     };
     /**
      * Confirm the user means to de-obligate, then open the form on an Obligated line with the amount
-     * as the only editable field, prefilled with any pending de-obligation (OPS-6488).
+     * as the only editable field, prefilled with its current de-obligation (staged, or else saved), if any.
      * @param {number} budgetLineId - The ID of the Obligated budget line
      * @returns {void}
      */
@@ -1266,9 +1266,9 @@ const useCreateBLIsAndSCs = (
         const bli = budgetLines?.find((b) => b.id === id);
         return bli && bli.status !== BLI_STATUS.DRAFT;
     });
-    // $0 puts the line back at its original amount: it's still sent to the de-obligation endpoint,
-    // which gives back any saved de-obligation and removes its edit, but it needs no contract
-    // modification.
+    // $0 puts the line back at its amount before this modification's de-obligation: it's still sent
+    // to the de-obligation endpoint, which gives back any saved de-obligation and removes its edit,
+    // but it needs no contract modification.
     const hasDeObligationsRequiringModification = tempBudgetLines.some((b) => {
         if (!b.deObligationChanged) return false;
         const stagedAmount = b.requested_de_obligation_amount ?? 0;
