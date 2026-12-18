@@ -317,6 +317,33 @@ describe("ReviewBudgetTeamRequisition", () => {
         });
     });
 
+    describe("Final Consensus Memo (OPS-6513)", () => {
+        it("leaves the memo out for a contract mod", () => {
+            mockUseReviewBudgetTeamRequisition.mockReturnValue({ ...defaultHookReturn, isContractMod: true });
+            render(<ReviewBudgetTeamRequisition />);
+
+            expect(screen.queryByTestId("accordion-review-final-consensus-memo")).not.toBeInTheDocument();
+            expect(screen.queryByText(/Final Consensus Memo/)).not.toBeInTheDocument();
+            expect(
+                screen.getByText(/Complete the Requisition Request outside of OPS and then enter the Requisition #/)
+            ).toBeInTheDocument();
+            expect(
+                screen.getByLabelText(
+                    "I understand that approving Pre-Award Requisition means the requisition has been submitted outside of OPS"
+                )
+            ).toBeInTheDocument();
+        });
+
+        it("keeps the memo for the initial award", () => {
+            render(<ReviewBudgetTeamRequisition />);
+
+            expect(screen.getByTestId("accordion-review-final-consensus-memo")).toBeInTheDocument();
+            expect(
+                screen.getByLabelText(/the Final Consensus Memo can be sent to the Procurement Shop/)
+            ).toBeInTheDocument();
+        });
+    });
+
     describe("Form rendering", () => {
         it("should render all required sections", () => {
             render(<ReviewBudgetTeamRequisition />);

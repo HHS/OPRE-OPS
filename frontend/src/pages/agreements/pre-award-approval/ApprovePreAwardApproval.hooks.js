@@ -8,6 +8,38 @@ import useUnsavedChangesBlocker from "../../../hooks/useUnsavedChangesBlocker.ho
 import { escapeHtml } from "../../../helpers/utils";
 import usePreAwardApprovalData from "./usePreAwardApprovalData";
 
+// A contract mod has no Final Consensus Memo at Pre-Award (a full mod sends it at Evaluation, and an
+// As-Is mod has none), so its copy leaves the memo out (OPS-6513).
+const CONFIRM_HEADING = {
+    award: {
+        APPROVED:
+            "Are you sure you want to approve this Pre-Award Requisition? The COR will send the Final Consensus Memo to the Procurement Shop and the agreement will be locked from editing until after it's awarded.",
+        DECLINED:
+            "Are you sure you want to decline this agreement for Pre-Award? The COR will not send the Final Consensus Memo to the Procurement Shop until changes have been addressed and re-submitted for approval."
+    },
+    mod: {
+        APPROVED:
+            "Are you sure you want to approve this Pre-Award Requisition? The agreement will be locked from editing until after it's awarded.",
+        DECLINED: "Are you sure you want to decline this agreement for Pre-Award?"
+    }
+};
+
+/** The alert message after "The "<name>" agreement has been ". */
+const ALERT_TEXT = {
+    award: {
+        APPROVED:
+            "successfully approved for Pre-Award. Next, the Budget Team will submit the requisition and then the COR will be notified to upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS). The agreement will be locked from editing until after it's awarded.",
+        DECLINED:
+            "declined for Pre Award. The budget team will not submit the requisition and the COR will not upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS) until changes have been addressed and re-submitted for approval."
+    },
+    mod: {
+        APPROVED:
+            "successfully approved for Pre-Award. Next, the Budget Team will submit the requisition. The agreement will be locked from editing until after it's awarded.",
+        DECLINED:
+            "declined for Pre Award. The budget team will not submit the requisition until changes have been addressed and re-submitted for approval."
+    }
+};
+
 /**
  * Custom hook for the ApprovePreAwardApproval page.
  * @param {number} agreementId - The agreement ID.
@@ -138,10 +170,7 @@ export default function useApprovePreAwardApproval(agreementId) {
 
         setShowModal(true);
         setModalProps({
-            heading:
-                action === "APPROVED"
-                    ? "Are you sure you want to approve this Pre-Award Requisition? The COR will send the Final Consensus Memo to the Procurement Shop and the agreement will be locked from editing until after it's awarded."
-                    : "Are you sure you want to decline this agreement for Pre-Award? The COR will not send the Final Consensus Memo to the Procurement Shop until changes have been addressed and re-submitted for approval.",
+            heading: CONFIRM_HEADING[isContractMod ? "mod" : "award"][action],
             actionButtonText: action === "APPROVED" ? "Approve" : "Decline",
             secondaryButtonText: "Cancel",
             handleConfirm: async () => {
@@ -179,14 +208,9 @@ export default function useApprovePreAwardApproval(agreementId) {
                         type: action === "APPROVED" ? "success" : "error",
                         heading:
                             action === "APPROVED" ? "Pre-Award Approved & Requisition Started" : "Pre-Award Declined",
-                        message:
-                            action === "APPROVED"
-                                ? `The "${escapeHtml(agreement.display_name)}" agreement has been successfully approved for Pre-Award. Next, the Budget Team will submit the requisition and then the COR will be notified to upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS). The agreement will be locked from editing until after it's awarded.${
-                                      reviewerNotes ? `\n\nNotes: ${escapeHtml(reviewerNotes)}` : ""
-                                  }`
-                                : `The "${escapeHtml(agreement.display_name)}" agreement has been declined for Pre Award. The budget team will not submit the requisition and the COR will not upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS) until changes have been addressed and re-submitted for approval.${
-                                      reviewerNotes ? `\n\nNotes: ${escapeHtml(reviewerNotes)}` : ""
-                                  }`,
+                        message: `The "${escapeHtml(agreement.display_name)}" agreement has been ${
+                            ALERT_TEXT[isContractMod ? "mod" : "award"][action]
+                        }${reviewerNotes ? `\n\nNotes: ${escapeHtml(reviewerNotes)}` : ""}`,
                         redirectUrl: "/agreements?filter=change-requests"
                     });
                 } catch (error) {

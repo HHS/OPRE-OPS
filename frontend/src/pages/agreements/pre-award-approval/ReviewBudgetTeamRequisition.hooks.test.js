@@ -476,6 +476,48 @@ describe("useReviewBudgetTeamRequisition", () => {
     });
 
     describe("handleApprove", () => {
+        it.each([
+            [true, false],
+            [false, true]
+        ])("contract mod %s: mentions the Final Consensus Memo: %s", async (isContractMod, mentionsMemo) => {
+            mockUpdateProcurementTrackerStep.mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
+            usePreAwardApprovalData.mockReturnValue({
+                agreement: { id: 1, name: "Test Agreement", display_name: "Test Agreement" },
+                isContractMod,
+                isLoading: false,
+                allBudgetLines: [],
+                executingTotal: 0,
+                servicesComponents: [],
+                groupedBudgetLinesByServicesComponent: [],
+                preAwardMemoDocuments: [],
+                step5: { id: 1, requisition_number: null, requisition_date: null, requisition_approved_by: null },
+                preAwardRequestorName: "",
+                preAwardApprovalRequestedDate: ""
+            });
+
+            const { result } = renderHook(() => useReviewBudgetTeamRequisition(1), { wrapper });
+
+            result.current.setRequisitionNumber("REQ-12345");
+            result.current.setRequisitionDate("05/21/2026");
+            result.current.setAttestationChecked(true);
+            await waitFor(() => {
+                expect(result.current.isFormValid()).toBe(true);
+            });
+            await result.current.handleApprove();
+            await waitFor(() => {
+                expect(result.current.showModal).toBe(true);
+            });
+            expect(result.current.modalProps.heading.includes("Final Consensus Memo")).toBe(mentionsMemo);
+            await result.current.modalProps.handleConfirm();
+
+            await waitFor(() => {
+                expect(mockSetAlert).toHaveBeenCalled();
+            });
+            const { message } = mockSetAlert.mock.calls[0][0];
+            expect(message.includes("Final Consensus Memo")).toBe(mentionsMemo);
+            expect(message).toContain("The agreement will be locked from editing until after it's awarded.");
+        });
+
         it("escapes the agreement display name in the success alert", async () => {
             mockUpdateProcurementTrackerStep.mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
             usePreAwardApprovalData.mockReturnValue({

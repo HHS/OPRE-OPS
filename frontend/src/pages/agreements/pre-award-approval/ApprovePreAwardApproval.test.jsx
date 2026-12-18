@@ -207,6 +207,26 @@ describe("ApprovePreAwardApproval", () => {
         expect(budgetLines).toHaveAttribute("data-clin-read-only", "true");
     });
 
+    it("leaves the Final Consensus Memo out for a contract mod", () => {
+        renderComponent({ ...mockHookData, isContractMod: true });
+
+        expect(screen.queryByTestId("accordion-review-final-consensus-memo")).not.toBeInTheDocument();
+        expect(screen.queryByText(/Final Consensus Memo/)).not.toBeInTheDocument();
+        expect(screen.getByText(/Once you approve, the Budget Team will add the Requisition #/)).toBeInTheDocument();
+        expect(
+            screen.getByLabelText(
+                "I understand that approving for Pre-Award means the Requisition will be submitted by the Budget Team."
+            )
+        ).toBeInTheDocument();
+    });
+
+    it("keeps the Final Consensus Memo for the initial award", () => {
+        renderComponent();
+
+        expect(screen.getByTestId("accordion-review-final-consensus-memo")).toBeInTheDocument();
+        expect(screen.getByLabelText(/the COR will upload the Final Consensus Memo/)).toBeInTheDocument();
+    });
+
     it("hides the CLIN column for the initial award", () => {
         renderComponent();
 

@@ -92,12 +92,22 @@ export const ReviewBudgetTeamRequisition = () => {
                 subTitle={getAgreementDisplayName(agreement)}
             />
 
-            <p className="margin-y-3">
-                Review the agreement details and Final Consensus Memo attached below. This agreement has been approved
-                by the Division Director for Pre-Award. After the Budget Team completes the requisition, the COR will
-                upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS). Complete the
-                Requisition Request outside of OPS and then enter the Requisition # and Date below.
-            </p>
+            {/* A contract mod has no Final Consensus Memo at Pre-Award: a full mod sends it at Evaluation, and an
+                As-Is mod has none (OPS-6513). */}
+            {isContractMod ? (
+                <p className="margin-y-3">
+                    Review the agreement details below. This agreement has been approved by the Division Director for
+                    Pre-Award. Complete the Requisition Request outside of OPS and then enter the Requisition # and Date
+                    below.
+                </p>
+            ) : (
+                <p className="margin-y-3">
+                    Review the agreement details and Final Consensus Memo attached below. This agreement has been
+                    approved by the Division Director for Pre-Award. After the Budget Team completes the requisition,
+                    the COR will upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS).
+                    Complete the Requisition Request outside of OPS and then enter the Requisition # and Date below.
+                </p>
+            )}
 
             {submitError && (
                 <SimpleAlert
@@ -156,72 +166,74 @@ export const ReviewBudgetTeamRequisition = () => {
             />
 
             {/* Review Final Consensus Memo */}
-            <Accordion
-                heading="Review Final Consensus Memo"
-                level={2}
-            >
-                <p>Please review the Final Consensus Memo below to ensure everything is up to date.</p>
+            {!isContractMod && (
+                <Accordion
+                    heading="Review Final Consensus Memo"
+                    level={2}
+                >
+                    <p>Please review the Final Consensus Memo below to ensure everything is up to date.</p>
 
-                {preAwardMemoDocuments && preAwardMemoDocuments.length > 0 ? (
-                    preAwardMemoDocuments.map((/** @type {any} */ doc) => (
-                        <div
-                            key={doc.id}
-                            className="bg-base-lightest border-1px border-base-light padding-3 margin-top-3"
-                            style={{
-                                maxWidth: "540px",
-                                display: "flex",
-                                justifyContent: "space-between",
-                                alignItems: "center"
-                            }}
-                        >
-                            <div style={{ flexGrow: 1 }}>
-                                <div style={{ fontSize: "0.875rem", color: "#757575", marginBottom: "0.5rem" }}>
-                                    Final Consensus Memo
-                                </div>
-                                <div
-                                    className="text-bold"
-                                    style={{ marginBottom: "0.25rem" }}
-                                >
-                                    {doc.document_name}
-                                </div>
-                                <div style={{ fontSize: "0.875rem", color: "#757575" }}>
-                                    Uploaded by {preAwardRequestorName || "Team Member"} on{" "}
-                                    {formatDateToMonthDayYear(preAwardApprovalRequestedDate) || "Unknown Date"}{" "}
-                                    {doc.document_size} MB
-                                </div>
-                            </div>
-                            <button
-                                type="button"
-                                className="usa-button--unstyled"
-                                style={{ padding: "0.5rem", cursor: "not-allowed", opacity: 0.5 }}
-                                title="Download not yet available"
-                                aria-label={`Download ${doc.document_name} (not yet available)`}
-                                disabled
+                    {preAwardMemoDocuments && preAwardMemoDocuments.length > 0 ? (
+                        preAwardMemoDocuments.map((/** @type {any} */ doc) => (
+                            <div
+                                key={doc.id}
+                                className="bg-base-lightest border-1px border-base-light padding-3 margin-top-3"
+                                style={{
+                                    maxWidth: "540px",
+                                    display: "flex",
+                                    justifyContent: "space-between",
+                                    alignItems: "center"
+                                }}
                             >
-                                <svg
-                                    className="usa-icon"
-                                    aria-hidden="true"
-                                    focusable="false"
-                                    style={{ fill: "#757575", width: "24px", height: "24px" }}
+                                <div style={{ flexGrow: 1 }}>
+                                    <div style={{ fontSize: "0.875rem", color: "#757575", marginBottom: "0.5rem" }}>
+                                        Final Consensus Memo
+                                    </div>
+                                    <div
+                                        className="text-bold"
+                                        style={{ marginBottom: "0.25rem" }}
+                                    >
+                                        {doc.document_name}
+                                    </div>
+                                    <div style={{ fontSize: "0.875rem", color: "#757575" }}>
+                                        Uploaded by {preAwardRequestorName || "Team Member"} on{" "}
+                                        {formatDateToMonthDayYear(preAwardApprovalRequestedDate) || "Unknown Date"}{" "}
+                                        {doc.document_size} MB
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="usa-button--unstyled"
+                                    style={{ padding: "0.5rem", cursor: "not-allowed", opacity: 0.5 }}
+                                    title="Download not yet available"
+                                    aria-label={`Download ${doc.document_name} (not yet available)`}
+                                    disabled
                                 >
-                                    <use href={`${icons}#file_download`}></use>
-                                </svg>
-                            </button>
+                                    <svg
+                                        className="usa-icon"
+                                        aria-hidden="true"
+                                        focusable="false"
+                                        style={{ fill: "#757575", width: "24px", height: "24px" }}
+                                    >
+                                        <use href={`${icons}#file_download`}></use>
+                                    </svg>
+                                </button>
+                            </div>
+                        ))
+                    ) : (
+                        <div className="margin-top-3">
+                            <FileUploadButton
+                                id="consensus-memo-download"
+                                variant="download"
+                                label="Final Consensus Memo"
+                                disabled={true}
+                                disabledTooltip="Upload Documents is coming soon! For now, please review within the OPRE preferred tool to share documents"
+                                buttonText="Download File"
+                            />
                         </div>
-                    ))
-                ) : (
-                    <div className="margin-top-3">
-                        <FileUploadButton
-                            id="consensus-memo-download"
-                            variant="download"
-                            label="Final Consensus Memo"
-                            disabled={true}
-                            disabledTooltip="Upload Documents is coming soon! For now, please review within the OPRE preferred tool to share documents"
-                            buttonText="Download File"
-                        />
-                    </div>
-                )}
-            </Accordion>
+                    )}
+                </Accordion>
+            )}
 
             {/* Enter Requisition Information */}
             <Accordion
@@ -303,8 +315,9 @@ export const ReviewBudgetTeamRequisition = () => {
                         className="usa-checkbox__label"
                         htmlFor="attestation"
                     >
-                        I understand that approving Pre-Award Requisition means the requisition has been submitted
-                        outside of OPS and the Final Consensus Memo can be sent to the Procurement Shop
+                        {isContractMod
+                            ? "I understand that approving Pre-Award Requisition means the requisition has been submitted outside of OPS"
+                            : "I understand that approving Pre-Award Requisition means the requisition has been submitted outside of OPS and the Final Consensus Memo can be sent to the Procurement Shop"}
                     </label>
                 </div>
             </div>

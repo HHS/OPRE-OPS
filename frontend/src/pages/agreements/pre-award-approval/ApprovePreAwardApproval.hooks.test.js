@@ -344,6 +344,53 @@ describe("useApprovePreAwardApproval", () => {
             expect(message).toContain("\n\nNotes: Check R&amp;D &lt;i&gt;first&lt;/i&gt;");
         });
     });
+
+    describe("Final Consensus Memo copy", () => {
+        const confirm = async (action) => {
+            const setAlert = vi.fn();
+            useAlert.mockReturnValue({ setAlert });
+            useUpdateProcurementTrackerStepMutation.mockReturnValue([
+                vi.fn(() => ({ unwrap: () => Promise.resolve({}) })),
+                {}
+            ]);
+            const { result } = renderHook(() => useApprovePreAwardApproval(1), {
+                wrapper: createWrapper(createTestStore())
+            });
+            act(() => {
+                result.current[action]();
+            });
+            const heading = result.current.modalProps.heading;
+            await act(async () => {
+                await result.current.modalProps.handleConfirm();
+            });
+            return { heading, message: setAlert.mock.calls[0][0].message };
+        };
+
+        it.each(["handleApprove", "handleDecline"])("leaves the memo out for a contract mod: %s", async (action) => {
+            useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                data: {
+                    data: [{ status: "ACTIVE", award_type: "MODIFICATION", agreement_mod_id: 1, steps: [mockStep5] }]
+                }
+            });
+
+            const { heading, message } = await confirm(action);
+
+            expect(heading).not.toContain("Final Consensus Memo");
+            expect(message).not.toContain("Final Consensus Memo");
+            expect(message).toContain(
+                action === "handleApprove"
+                    ? "Next, the Budget Team will submit the requisition. The agreement will be locked"
+                    : "The budget team will not submit the requisition until changes have been addressed"
+            );
+        });
+
+        it.each(["handleApprove", "handleDecline"])("keeps the memo for the initial award: %s", async (action) => {
+            const { heading, message } = await confirm(action);
+
+            expect(heading).toContain("Final Consensus Memo");
+            expect(message).toContain("Final Consensus Memo");
+        });
+    });
 });
 
 describe("useApprovePreAwardApproval — navigation blocker", () => {
