@@ -280,6 +280,54 @@ def test_upgrade_refuses_a_pending_de_obligation_larger_than_the_line(loaded_db)
         loaded_db.rollback()
 
 
+@pytest.mark.parametrize("change", ["amount", "date_needed"])
+def test_upgrade_refuses_a_pending_de_obligation_on_a_line_with_an_amount_change_in_review(loaded_db, change):
+    """A save now refuses a line in review. Approving an amount change after the migration applied
+    the de-obligation would write its amount over the reduced one while total_de_obligated_amount
+    keeps the reduction, overstating the CAN. A change in review that isn't to the amount is safe."""
+    migration = _load_migration_module()
+    connection = loaded_db.connection()
+    bli_id, agreement_id = _a_budget_line(connection)
+    try:
+        connection.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+        connection.execute(
+            text("ALTER TABLE ops.budget_line_item_version ADD COLUMN requested_de_obligation_amount NUMERIC")
+        )
+        connection.execute(
+            text("UPDATE ops.budget_line_item SET requested_de_obligation_amount = 100 WHERE id = :id"),
+            {"id": bli_id},
+        )
+        _add_pending_edit(connection, bli_id, agreement_id, 100.0)
+        connection.execute(
+            text(
+                "INSERT INTO ops.change_request (change_request_type, status, requested_change_data, "
+                "agreement_id, budget_line_item_id, created_on) "
+                "VALUES ('BUDGET_LINE_ITEM_CHANGE_REQUEST', 'IN_REVIEW', jsonb_build_object(:field, 1), "
+                ":agreement_id, :bli_id, now())"
+            ),
+            {"field": change, "agreement_id": agreement_id, "bli_id": bli_id},
+        )
+        amount_before = connection.execute(
+            text("SELECT amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
+        ).scalar()
+
+        if change == "amount":
+            with pytest.raises(RuntimeError, match="Refusing to upgrade: 1 pending de-obligation.*amount change"):
+                _run(connection, migration.upgrade)
+            assert _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+            assert (
+                connection.execute(
+                    text("SELECT amount FROM ops.budget_line_item WHERE id = :id"), {"id": bli_id}
+                ).scalar()
+                == amount_before
+            )
+        else:
+            _run(connection, migration.upgrade)
+            assert not _column_exists(connection, "budget_line_item", "requested_de_obligation_amount")
+    finally:
+        loaded_db.rollback()
+
+
 def test_upgrade_refuses_a_pending_de_obligation_on_a_line_no_longer_obligated(loaded_db):
     """A request the old approval would have refused (the line has since left Obligated)."""
     migration = _load_migration_module()

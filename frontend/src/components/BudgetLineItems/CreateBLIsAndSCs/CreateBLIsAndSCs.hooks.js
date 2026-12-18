@@ -1267,7 +1267,8 @@ const useCreateBLIsAndSCs = (
         return bli && bli.status !== BLI_STATUS.DRAFT;
     });
     // $0 puts the line back at its original amount: it's still sent to the de-obligation endpoint,
-    // which clears any saved pending amount, but it needs no contract modification.
+    // which gives back any saved de-obligation and removes its edit, but it needs no contract
+    // modification.
     const hasDeObligationsRequiringModification = tempBudgetLines.some((b) => {
         if (!b.deObligationChanged) return false;
         const stagedAmount = b.requested_de_obligation_amount ?? 0;

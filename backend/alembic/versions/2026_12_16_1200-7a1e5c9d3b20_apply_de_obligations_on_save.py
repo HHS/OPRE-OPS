@@ -82,6 +82,9 @@ def upgrade() -> None:
                 "  round(bli.requested_de_obligation_amount, 2) AS legacy, "
                 "  EXISTS (SELECT 1 FROM ops.agreement AS agreement WHERE agreement.id = bli.agreement_id "
                 "    AND agreement.agreement_type IN ('CONTRACT', 'AA')) AS supported, "
+                "  EXISTS (SELECT 1 FROM ops.change_request AS cr WHERE cr.budget_line_item_id = bli.id "
+                "    AND cr.change_request_type = 'BUDGET_LINE_ITEM_CHANGE_REQUEST' AND cr.status = 'IN_REVIEW' "
+                "    AND cr.requested_change_data ? 'amount') AS amount_in_review, "
                 "  edit.id AS edit_id, round((edit.new_value #>> '{}')::numeric, 2) AS saved, "
                 "  round((edit.old_value #>> '{}')::numeric, 2) AS edit_from "
                 "FROM ops.budget_line_item AS bli "
@@ -97,7 +100,10 @@ def upgrade() -> None:
     # The old approval refused a request larger than the line's amount, on a line no longer
     # Obligated, or on an agreement other than a Contract or AA (it could be saved, never submitted).
     # Applying one here would push the amount below zero, or leave an edit this code can't clear or
-    # submit (_check_line_can_be_de_obligated). Stop for manual handling.
+    # submit (_check_line_can_be_de_obligated). A line with an amount change request in review is
+    # refused too, as a save now refuses it: approving that request would write its amount over the
+    # reduced one while total_de_obligated_amount keeps the reduction, overstating the CAN's funding.
+    # Stop for manual handling.
     invalid = sum(
         1
         for row in rows
@@ -105,12 +111,13 @@ def upgrade() -> None:
         or row["amount"] < row["legacy"]
         or row["status"] != "OBLIGATED"
         or not row["supported"]
+        or row["amount_in_review"]
     )
     if invalid:
         raise RuntimeError(
             f"Refusing to upgrade: {invalid} pending de-obligation(s) exceed the budget line's amount, are on a "
-            "line that's no longer Obligated, or are on an agreement that isn't a Contract or AA. Resolve them "
-            "before running this migration."
+            "line that's no longer Obligated or has an amount change in review, or are on an agreement that "
+            "isn't a Contract or AA. Resolve them before running this migration."
         )
     touched = [
         row["id"]

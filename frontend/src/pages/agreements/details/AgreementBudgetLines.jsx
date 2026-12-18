@@ -215,8 +215,8 @@ const AgreementBudgetLines = ({
         totals["Agreement"]["total"] += total;
     });
 
-    // Use backend-calculated fees for displaying current agreement totals. Amounts are net of any
-    // pending de-obligation (OPS-6488), matching the backend's agreement subtotal.
+    // Use backend-calculated fees for displaying current agreement totals. Saved de-obligations are
+    // already off amount (OPS-6672); getNetAmount also takes off one staged but not saved yet.
     const netBudgetLines = (agreement?.budget_line_items ?? []).map((bli) => ({
         ...bli,
         amount: getNetAmount(bli)
