@@ -238,12 +238,14 @@ class BudgetLineItemService:
         """
         Delete a Budget Line Item with the given id.
 
-        DRAFT BLIs, any delete by a super user, and (OPS-3072/OPS-3268) a PLANNED/IN_EXECUTION
-        BLI on an Awarded, tracked agreement are hard-deleted immediately and 200 is returned —
-        the last case is also recorded as an "Edit That Requires a Contract Modification". Any
-        other PLANNED/IN_EXECUTION BLI routes through an approval workflow: a deletion change
-        request is created and 202 is returned (the BLI is left intact until the request is
-        approved).
+        DRAFT BLIs, any delete by a super user, and (OPS-3072/OPS-3268) a PLANNED BLI on an
+        Awarded, tracked agreement are hard-deleted immediately and 200 is returned — the last
+        case is also recorded as an "Edit That Requires a Contract Modification". Any other
+        PLANNED/IN_EXECUTION BLI routes through an approval workflow: a deletion change request is
+        created and 202 is returned (the BLI is left intact until the request is approved) — EXCEPT
+        an Executing BLI on an Awarded, tracked agreement, which a non-super user can't delete at
+        all (OPS-6652): that raises a ``ValidationError`` instead, since it must go through a
+        Contract Modification rather than an ad-hoc delete or an approval request.
 
         Returns ``(bli, status_code, change_request_id)``. ``change_request_id`` is None for a
         hard delete and the created deletion CR's id for the 202 path.
@@ -297,12 +299,18 @@ class BudgetLineItemService:
                 self._sync_services_component_approval(services_component_id, None, commit)
             return bli, 200, None
 
-        # PLANNED / IN_EXECUTION, not Awarded-and-tracked: deletion is a budget change and must
-        # be reviewed. Reuse the shared editability gate (in_review + OBE + Pre-Award/Award step
-        # block) so the rules cannot drift from the edit path.
-        if not compute_bli_editable(bli, bli.in_review, is_super):
+        # PLANNED / IN_EXECUTION, not Awarded-and-tracked (plus the OPS-6652 exception below):
+        # deletion is a budget change and must be reviewed. Reuse the shared deletability gate
+        # (editability's in_review + OBE + Pre-Award/Award step block, plus the Executing-on-
+        # Awarded delete lock) so the rules cannot drift from the edit/meta paths. A non-super
+        # Executing line on an Awarded, tracked agreement is blocked outright here rather than
+        # routed to a change request -- that delete must go through a Contract Modification.
+        if not compute_bli_is_deletable(bli, bli.in_review, is_super):
+            message = (
+                get_bli_locked_message(bli, bli.in_review, is_super) or "Budget Line Item is not in a deletable state."
+            )
             raise ValidationError(
-                {"status": "Budget Line Item is not in a deletable state."},
+                {"status": message},
             )
 
         # Route the deletion through a change request. Under ``commit=False`` (edit-bundle) the CR
@@ -1193,14 +1201,17 @@ class BudgetLineItemService:
     @staticmethod
     def is_immediate_delete(budget_line_item: BudgetLineItem) -> bool:
         """Whether a delete applies (and, for Awarded agreements, is recorded) right away instead
-        of going through a deletion Change Request: a superuser, a Draft line, or a Planned/
-        Executing line on an Awarded, tracked agreement (OPS-3072/OPS-3268)."""
+        of going through a deletion Change Request: a superuser, a Draft line, or a Planned line on
+        an Awarded, tracked agreement (OPS-3072/OPS-3268). An Executing line on an Awarded, tracked
+        agreement is deliberately excluded (OPS-6652): a non-super user can't delete it at all --
+        ``delete`` blocks it outright via ``compute_bli_is_deletable`` instead of reaching this
+        immediate-delete path or the deletion-change-request path."""
         return (
             is_super_user(current_user, current_app)
             or budget_line_item.status == BudgetLineItemStatus.DRAFT
             or (
                 tracks_contract_modifications(budget_line_item)
-                and budget_line_item.status in BudgetLineItemService.DIRECT_BUDGET_EDIT_STATUSES
+                and budget_line_item.status == BudgetLineItemStatus.PLANNED
             )
         )
 

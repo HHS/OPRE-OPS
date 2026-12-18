@@ -186,18 +186,23 @@ export const computeBudgetLinePageErrors = ({
  *
  * Only PLANNED and IN_EXECUTION are approval-routed. Other statuses can't reach the delete control
  * here (deletability mirrors editability — EDITABLE_STATUSES is DRAFT/PLANNED/IN_EXECUTION — so
- * OBLIGATED, in-review, and OBE lines are not deletable in the wizard), so this returns
- * false for them, matching the DRAFT/super immediate-delete branch. On an Awarded, tracked
- * agreement a delete always applies directly instead (OPS-3072/OPS-3268), so this also returns
- * false there.
+ * OBLIGATED, in-review, and OBE lines are not deletable in the wizard), so this returns false for
+ * them, matching the DRAFT/super immediate-delete branch. On an Awarded, tracked agreement a
+ * PLANNED delete always applies directly instead (OPS-3072/OPS-3268), so this also returns false
+ * there -- but NOT for EXECUTING (OPS-6652): a non-super user can't delete an Executing line on an
+ * Awarded, tracked agreement at all (the delete control is disabled before this can be reached, via
+ * the backend-computed `_meta.isDeletable`), so `tracksContractModifications` never makes an
+ * EXECUTING delete look like a pre-approved immediate one here.
  * @param {import("../../../types/BudgetLineTypes").BudgetLine} budgetLine - The budget line being deleted.
  * @param {boolean} isSuperUser - Whether the acting user is a super user.
  * @param {boolean} [tracksContractModifications] - Whether the agreement is Awarded and tracked (OPS-3072).
  * @returns {boolean} True if the deletion routes to an approval change request.
  */
 export const isDeletionRoutedToApproval = (budgetLine, isSuperUser, tracksContractModifications = false) => {
-    if (isSuperUser || tracksContractModifications) return false;
-    return budgetLine?.status === BLI_STATUS.PLANNED || budgetLine?.status === BLI_STATUS.EXECUTING;
+    if (isSuperUser) return false;
+    if (budgetLine?.status === BLI_STATUS.EXECUTING) return true;
+    if (tracksContractModifications) return false;
+    return budgetLine?.status === BLI_STATUS.PLANNED;
 };
 
 /**
