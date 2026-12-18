@@ -3,8 +3,9 @@ import { useSelector } from "react-redux";
 /**
  * Hidden live regions that are on the page before any toast appears, so screen readers reliably announce it.
  * Every toast is announced assertively: VoiceOver drops a polite message that arrives while it is still describing
- * the button just pressed. There are two regions, used in turn, because VoiceOver skips a message that repeats the
- * last one in the same region.
+ * the button just pressed. There are two regions, used in turn, so each toast is new content in its region.
+ * VoiceOver can still skip a sentence it has already read, even from the other region, so a toast that can
+ * repeat (e.g. adding several budget lines) should pass a `screenReaderMessage` that differs each time.
  * @component
  * @returns {JSX.Element}
  */
