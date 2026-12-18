@@ -16,8 +16,10 @@ import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
  * budget lines it would execute as-is (OPS-1008), rendered via `ExecuteBudgetLineModCard`, the
  * same card the Start Modification wizard previews before submission, just with the request's
  * actual submitter and submission date instead of the current viewer. Starts the modification (#3268).
- * Edits stay listed, marked In Review, until the Division Director approves the modification, for
- * every viewer regardless of role; approving or declining is #3331's job, not shown here.
+ * Edits stay listed, marked In Review, until the Division Director reviews the modification, for
+ * every viewer regardless of role; approving or declining is #3331's job, not shown here. A
+ * decline leaves every edit listed and pending, a COR change included, so the modification can be
+ * started again (OPS-6673).
  * The submitter's Approved/Declined outcome alert lives at the agreement level
  * (`ContractModificationApprovalAlert`, #6546) so it's visible regardless of which tab is active,
  * not just here.

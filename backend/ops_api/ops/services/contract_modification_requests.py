@@ -3,8 +3,9 @@
 The user bundles the agreement's pending "Edits That Require a Contract Modification" with any
 Planned budget lines they want to execute, and sends them to the Division Director. Approval
 creates the ``AgreementMod``, attaches the edits to it and executes the budget lines; a decline
-leaves Modified LOE edits pending, and undoes a COR change and removes its card (#3269). Only one
-request per agreement can be in review at a time.
+leaves every edit pending for the next request, with Modified LOE edits and a COR change still
+applied (OPS-6673).
+Only one request per agreement can be in review at a time.
 
 An agreement has one contract mod in procurement at a time (OPS-6513). While one is in
 procurement, a new request can't be sent or approved; an edit saved meanwhile joins that mod
@@ -21,14 +22,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from models import (
-    PROJECT_OFFICER_EDIT_FIELD,
     AgreementMod,
     BudgetLineItem,
     BudgetLineItemStatus,
     ContractModificationRequest,
     ContractModificationRequestNotification,
     ContractModificationRequestStatus,
-    ModificationEditType,
     ModType,
     NotificationType,
     User,
@@ -68,10 +67,6 @@ class ContractModificationRequestService:
         self.db_session = db_session or current_app.db_session
         self._edit_service = ContractModificationEditService(self.db_session)
         self._notification_service = NotificationService(self.db_session)
-        # Set by a decline that reverted a COR change (#3269), for the review event's history:
-        # the declined change ({"old", "new"}) and what the revert did.
-        self.declined_project_officer_change: Optional[dict] = None
-        self.project_officer_revert: Optional[dict] = None
 
     def get_for_agreement(self, agreement_id: int) -> list[ContractModificationRequest]:
         """Return the agreement's contract modification requests, newest first."""
@@ -242,13 +237,10 @@ class ContractModificationRequestService:
         return request
 
     def _decline(self, request: ContractModificationRequest) -> None:
-        """Modified LOE edits go back to pending. A COR change is undone and its card removed
-        (#3269): it applied when it was saved, and the contract isn't being modified for it."""
-        for edit in list(request.edits):
-            if edit.modification_type == ModificationEditType.ADMIN_CHANGE and edit.field == PROJECT_OFFICER_EDIT_FIELD:
-                self.declined_project_officer_change = {"old": edit.old_value, "new": edit.new_value}
-                request.edits.remove(edit)
-                self.project_officer_revert = self._edit_service.revert_project_officer_change(request.agreement, edit)
+        """Every edit stays pending, with Modified LOE edits and a COR change still applied, so the
+        user can send them again (OPS-6673). The request's edits stay linked but keep changing
+        while pending, so the review event and its "Contract Modification Declined" history entry
+        are the record of what was declined."""
         request.status = ContractModificationRequestStatus.DECLINED
 
     def _approve(self, request: ContractModificationRequest, user: User) -> None:

@@ -1006,10 +1006,9 @@ paths:
         executes no budget lines -> DE_OBLIGATION. Approval attaches the request's edits to
         the modification and changes the selected budget lines to Executing. De-obligations
         already applied when they were saved (OPS-6672), so approval changes no amounts. A
-        request a correction has emptied is rejected. A decline leaves Modified LOE and
-        de-obligation edits pending (and applied) and undoes a COR change:
-        the COR goes back to the COR on the contract, a cleared Alternate COR is restored, and
-        the COR card is removed. The submitter is notified either way.
+        request a correction has emptied is rejected. A decline leaves every edit pending for
+        the next modification, with Modified LOE edits, de-obligations and a COR change still
+        applied (OPS-6673). The submitter is notified either way.
       parameters:
         - in: path
           name: id

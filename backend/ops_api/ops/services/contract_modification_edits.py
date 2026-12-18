@@ -797,8 +797,9 @@ class ContractModificationEditService:
         needs a modification for it. There is one card per agreement showing the net change, from
         the COR on the contract to the current COR: a further change updates its To, and changing
         back to the COR on the contract removes it. ``cleared_alternate_project_officer_id`` is the
-        Alternate COR this save cleared by promoting it; the card keeps the first one, so declining
-        the modification can put it back (``revert_project_officer_change``). Does not commit.
+        Alternate COR this save cleared by promoting it; the card keeps the first one, so changing
+        back to the COR on the contract can put it back (``alternate_to_restore_on_change_back``).
+        Does not commit.
 
         A card in a modification that is in review is never changed here: the COR is locked
         until the modification is approved or declined (``check_project_officer_change_not_in_review``).
@@ -843,39 +844,13 @@ class ContractModificationEditService:
         """The Alternate COR to put back when a save changes the COR back to the COR on the contract.
 
         Changing back removes the agreement's pending COR card (``record_project_officer_change``).
-        If the change cleared the Alternate COR by promoting it, it's restored, as a decline does
-        (``revert_project_officer_change``). Returns None when there's nothing to restore.
+        If the change cleared the Alternate COR by promoting it, it's restored. Returns None when
+        there's nothing to restore.
         """
         pending = self._pending_project_officer_edit(agreement_id)
         if pending is None or pending.old_value != new_project_officer_id:
             return None
         return pending.cleared_alternate_project_officer_id
-
-    def revert_project_officer_change(self, agreement: Agreement, edit: ContractModificationEdit) -> dict:
-        """Undo a COR change whose contract modification was declined (#3269), and remove its card.
-
-        The COR goes back to the card's From, the COR on the contract. If saving the change cleared
-        the Alternate COR (a promotion), it's restored, unless someone has picked a new Alternate
-        COR since. If the restored COR is the current Alternate COR, the Alternate COR is cleared,
-        so one person isn't both. Returns what changed, for the review event's history:
-        ``{"from", "to", "alternate_from", "alternate_to"}``. Does not commit.
-        """
-        # Agreement first, then the card: the same lock order as a COR save.
-        self.db_session.refresh(agreement, with_for_update={"key_share": True})
-        reverted_from = agreement.project_officer_id
-        alternate_from = agreement.alternate_project_officer_id
-        agreement.project_officer_id = edit.old_value
-        if alternate_from is None and edit.cleared_alternate_project_officer_id is not None:
-            agreement.alternate_project_officer_id = edit.cleared_alternate_project_officer_id
-        elif alternate_from is not None and alternate_from == edit.old_value:
-            agreement.alternate_project_officer_id = None
-        self.db_session.delete(edit)
-        return {
-            "from": reverted_from,
-            "to": edit.old_value,
-            "alternate_from": alternate_from,
-            "alternate_to": agreement.alternate_project_officer_id,
-        }
 
     def project_officer_locked_message(self, agreement_id: int) -> Optional[str]:
         """Why the COR can't be changed right now, or None (#3269): the pending COR change is in
