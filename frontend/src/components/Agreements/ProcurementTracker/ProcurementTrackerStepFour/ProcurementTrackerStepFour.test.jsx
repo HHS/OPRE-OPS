@@ -706,4 +706,56 @@ describe("ProcurementTrackerStepFour", () => {
             expect(screen.getAllByTestId("term-tag").length).toBeGreaterThan(0);
         });
     });
+
+    describe("Contract mod wording", () => {
+        const MOD_TEXT =
+            "The COR and Technical Evaluation Panel (TEP) will complete the technical and cost evaluations. Once negotiations are conducted (if applicable), and the Final Consensus Memo is sent to the Procurement Shop, the COR will check this step as complete.";
+        const MOD_CHECKBOX =
+            "The technical and cost evaluations are complete, and the Final Consensus Memo has been sent to the Procurement Shop.";
+
+        it("shows the mod's instructions and checkbox on the active step", () => {
+            render(
+                <ProcurementTrackerStepFour
+                    {...defaultProps}
+                    stepStatus="ACTIVE"
+                    isContractMod={true}
+                />
+            );
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.getByLabelText(MOD_CHECKBOX)).toBeInTheDocument();
+            expect(screen.queryByText(/internally selected a vendor/)).not.toBeInTheDocument();
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
+        it.each([
+            ["completed", {}],
+            ["read-only", { isReadOnly: true }]
+        ])("shows the mod's wording on the %s step", (_label, props) => {
+            render(
+                <ProcurementTrackerStepFour
+                    {...defaultProps}
+                    stepStatus="COMPLETED"
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.getByText(MOD_CHECKBOX)).toBeInTheDocument();
+            expect(screen.queryByText(/internally selected a vendor/)).not.toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            render(
+                <ProcurementTrackerStepFour
+                    {...defaultProps}
+                    stepStatus="ACTIVE"
+                />
+            );
+
+            expect(screen.getByLabelText(/internally selected a vendor/)).toBeInTheDocument();
+            expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
+        });
+    });
 });

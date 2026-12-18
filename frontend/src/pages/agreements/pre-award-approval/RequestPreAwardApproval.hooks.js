@@ -63,7 +63,10 @@ export default function useRequestPreAwardApproval(agreementId) {
         groupedBudgetLinesByServicesComponent,
         preAwardMemoDocuments,
         step4,
-        step5
+        step5,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     } = usePreAwardApprovalData(agreementId);
 
     // Check if approval is pending (requested but not yet approved or declined)
@@ -290,9 +293,13 @@ export default function useRequestPreAwardApproval(agreementId) {
             });
             setAlert({
                 type: "success",
-                heading: "Agreement Sent to Pre-Award Approval",
-                message:
-                    "This agreement has been successfully sent to your Division Director to review. After it's approved, the Budget Team will submit the requisition, and then you can upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS).",
+                // A contract mod's copy comes from the Figma "COR Request Submitted" frame (OPS-6513).
+                heading: isContractMod
+                    ? "Agreement Modification Sent to Pre-Award Approval"
+                    : "Agreement Sent to Pre-Award Approval",
+                message: isContractMod
+                    ? "This agreement has been successfully sent to your Division Director to review. After it's approved, you can continue your progress in the Procurement Tracker."
+                    : "This agreement has been successfully sent to your Division Director to review. After it's approved, the Budget Team will submit the requisition, and then you can upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS).",
                 redirectUrl: `/agreements/${agreementId}/procurement-tracker`
             });
         } catch {
@@ -365,6 +372,9 @@ export default function useRequestPreAwardApproval(agreementId) {
         hasBLIError,
         pageErrors,
         isAlertActive,
-        setIsAlertActive
+        setIsAlertActive,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     };
 }

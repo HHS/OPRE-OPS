@@ -111,33 +111,10 @@ describe("Start a Contract Modification", () => {
         cy.contains("tr", String(budgetLineId)).find("label").first().click();
         cy.get('[data-cy="mod-review-changes"]').should("contain", "Executing");
 
-        cy.get("textarea[name='submitter-notes']").type("E2E contract modification");
-        cy.get('[data-cy="send-to-approval-btn"]').should("be.enabled").click();
-
-        cy.url().should("include", `/agreements/${AGREEMENT_ID}/award-modifications`);
-        cy.contains("Contract Modification Sent to Approval").should("be.visible");
-        cy.contains("Contract Modification In Review").should("be.visible");
-        cy.get('[data-cy="start-modification-btn"]').should("be.disabled");
-
-        // The selected budget line is also listed as an execute card -- who submitted it and the
-        // Planned -> Executing status change -- marked In Review (OPS-1008).
-        cy.get('[data-cy="contract-modification-edit-card"]')
-            .should("contain", String(budgetLineId))
-            .and("contain", "Planned")
-            .and("contain", "Executing");
-        cy.get('[data-cy="contract-modification-edit-in-review"]').should("be.visible");
-
-        // At 200% zoom on a 1280px screen (640 CSS px) the edit cards must still fit, and the From/To
-        // values must stay on one line rather than being squeezed under the In Review tag.
+        // At 200% zoom on a 1280px screen (640 CSS px) the preview's edit cards must still fit, and the
+        // From/To values must stay on one line.
         cy.viewport(640, 800);
-        // The heading and the cards come from different queries, so wait until every card has
-        // refetched and shows In Review before measuring.
-        cy.get('[data-cy="contract-modification-edit-card"]')
-            .its("length")
-            .then((cardCount) => {
-                cy.get('[data-cy="contract-modification-edit-in-review"]').should("have.length", cardCount);
-            });
-        cy.get('[data-cy="contract-modification-edit-card"]').each(($card) => {
+        cy.get('[data-cy="mod-review-changes"] [data-cy="contract-modification-edit-card"]').each(($card) => {
             const card = $card[0];
             expect(card.scrollWidth, "card has no horizontal overflow").to.be.at.most(card.clientWidth);
             card.querySelectorAll("dl").forEach((term) => {
@@ -153,6 +130,19 @@ describe("Start a Contract Modification", () => {
                 });
             });
         });
+        cy.viewport(1024, 768);
+
+        cy.get("textarea[name='submitter-notes']").type("E2E contract modification");
+        cy.get('[data-cy="send-to-approval-btn"]').should("be.enabled").click();
+
+        cy.url().should("include", `/agreements/${AGREEMENT_ID}/award-modifications`);
+        cy.contains("Contract Modification Sent to Approval").should("be.visible");
+        cy.contains("Contract Modification In Review").should("be.visible");
+        cy.get('[data-cy="start-modification-btn"]').should("be.disabled");
+
+        // Executing a budget line as-is adds no card to the tab (OPS-6513).
+        cy.get('[data-cy="contract-modifications-section"]').should("be.visible");
+        cy.get('[data-cy="contract-modification-edit-card"]').should("not.exist");
     });
 
     it("executes the budget line when the Division Director approves it", () => {

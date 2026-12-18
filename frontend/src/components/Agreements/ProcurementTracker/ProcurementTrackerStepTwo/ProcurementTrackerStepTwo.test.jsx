@@ -1575,4 +1575,53 @@ describe("ProcurementTrackerStepTwo", () => {
             expect(screen.getAllByTestId("term-tag").length).toBeGreaterThan(0);
         });
     });
+
+    describe("Contract mod wording", () => {
+        const MOD_TEXT =
+            "The COR will revise the acquisition package in response to Procurement Shop review comments and complete any required reviews and approvals. Once the package is finalized, the COR will upload the final and signed versions and check this step as complete.";
+
+        const renderStep = (stepStatus, props = {}) =>
+            render(
+                <ProcurementTrackerStepTwo
+                    stepStatus={stepStatus}
+                    stepTwoData={mockStepData}
+                    authorizedUsers={mockAllUsers}
+                    isActiveStep={true}
+                    isDisabled={false}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("shows the mod's instructions on the %s step", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.queryByText(/Edit the pre-solicitation package/)).not.toBeInTheDocument();
+        });
+
+        it("keeps the checkbox wording on the mod's step", () => {
+            renderStep("ACTIVE");
+
+            expect(screen.getByLabelText(/pre-solicitation package has been finalized/i)).toBeInTheDocument();
+        });
+
+        it("shows the mod's Target Completion Date hint", () => {
+            renderStep("ACTIVE", { stepTwoData: { ...mockStepData, target_completion_date: null } });
+
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            renderStep("ACTIVE", { isContractMod: false });
+
+            expect(screen.getByText(/Edit the pre-solicitation package/)).toBeInTheDocument();
+            expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
+        });
+    });
 });

@@ -1887,6 +1887,14 @@ describe("AgreementProcurementTracker", () => {
             renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
         };
 
+        it("describes the tracker as the modification's procurement process (OPS-6513, per Figma)", () => {
+            renderModTracker(1);
+
+            expect(
+                screen.getByText("Follow the steps below to complete the procurement process for modifications.")
+            ).toBeInTheDocument();
+        });
+
         it("shows only the three required steps in the step indicator, by name", () => {
             renderModTracker(1);
 
@@ -1918,6 +1926,50 @@ describe("AgreementProcurementTracker", () => {
 
             expect(screen.getByTestId("step-indicator")).toHaveTextContent("Step 3 of 3");
             expect(screen.getByTestId("procurement-step-six")).toHaveAttribute("data-budget-line-ids", "2");
+        });
+
+        describe("Modification # select", () => {
+            it("lists each tracker by Modification #, newest first, with the latest selected", () => {
+                renderModTracker(6);
+
+                const select = screen.getByLabelText("Modification #");
+                expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["TBD", "Base"]);
+                expect(select).toHaveValue("2");
+            });
+
+            it("shows a past completed tracker read-only when picked", () => {
+                renderModTracker(6);
+
+                fireEvent.change(screen.getByLabelText("Modification #"), { target: { value: "1" } });
+
+                expect(screen.getByLabelText("Modification #")).toHaveValue("1");
+                expect(
+                    screen.getByText(
+                        "Follow the steps below to complete the procurement process for Budget Lines in Executing Status."
+                    )
+                ).toBeInTheDocument();
+                const indicator = screen.getByTestId("step-indicator");
+                expect(indicator).toHaveAttribute(
+                    "data-steps",
+                    "Acquisition Planning|Pre-Solicitation|Solicitation|Evaluation|Pre-Award|Award"
+                );
+                expect(indicator).toHaveTextContent("Step 6 of 6");
+                const stepSix = screen.getByTestId("procurement-step-six");
+                expect(stepSix).toHaveAttribute("data-step-status", "COMPLETED");
+                expect(stepSix).toHaveAttribute("data-is-disabled", "true");
+                expect(stepSix).toHaveAttribute("data-budget-line-ids", "1,2");
+            });
+
+            it("is hidden when the agreement has only one tracker", () => {
+                useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                    data: { data: [initialAwardTracker] },
+                    isLoading: false,
+                    isError: false
+                });
+                renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
+
+                expect(screen.queryByLabelText("Modification #")).not.toBeInTheDocument();
+            });
         });
     });
 });

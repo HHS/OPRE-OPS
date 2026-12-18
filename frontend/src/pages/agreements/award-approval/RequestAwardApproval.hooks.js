@@ -3,12 +3,14 @@ import {
     getCurrentProcurementTracker,
     getNextModificationNumber,
     getUsedModificationNumbers,
+    getTrackerAwardRecords,
     getTrackerBudgetLines,
     isContractModTracker
 } from "../../../helpers/procurementTracker.helpers";
 import { flushSync } from "react-dom";
 import { useNavigate, useBlocker } from "react-router-dom";
 import {
+    useGetAgreementAwardHistoryByIdQuery,
     useGetAgreementByIdQuery,
     useGetProcurementTrackersByAgreementIdQuery,
     useUpdateProcurementTrackerStepMutation,
@@ -159,6 +161,11 @@ export default function useRequestAwardApproval(agreementId) {
     // "Base" default. Shared with hasChanged so a pristine form never trips the blocker.
     // A contract mod's award starts on the next Modification #, never "Base" (OPS-6513).
     const isContractModAward = isContractModTracker(activeTracker);
+    // A contract mod's own Modification Date, # and Total for the agreement details (OPS-6513).
+    const { data: awardHistory } = useGetAgreementAwardHistoryByIdQuery(agreementId, {
+        skip: !agreementId || !isContractModAward
+    });
+    const { awardRecord, modificationRecord } = getTrackerAwardRecords(awardHistory, activeTracker);
     const defaultModificationNumber = isContractModAward
         ? getNextModificationNumber(trackers, activeTracker)
         : DEFAULT_MODIFICATION_NUMBER;
@@ -249,7 +256,7 @@ export default function useRequestAwardApproval(agreementId) {
      * Run validation for a specific field
      */
     const runValidate = (fieldName, value) => {
-        suite.run({ [fieldName]: value }, fieldName);
+        suite.run({ [fieldName]: value, isContractMod: isContractModAward }, fieldName);
         setValidationResult(suite.get());
     };
 
@@ -264,6 +271,7 @@ export default function useRequestAwardApproval(agreementId) {
 
         // Run validation on all fields before submitting
         const allData = {
+            isContractMod: isContractModAward,
             vendor: selectedVendor?.id,
             contractNumber,
             awardAmount,
@@ -306,14 +314,19 @@ export default function useRequestAwardApproval(agreementId) {
                     approval_requested: true,
                     approval_requested_date: getLocalISODate(),
                     requestor_notes: notes.trim() || null,
-                    vendor_id: selectedVendor?.id,
-                    contract_number: contractNumber.trim(),
                     award_amount: parseFloat(awardAmount),
                     award_date: formatDateForApi(awardDate),
-                    agreement_title: agreementTitle.trim(),
                     modification_number: modificationNumber,
-                    purchase_order_number: purchaseOrderNumber.trim(),
-                    task_order_number: taskOrderNumber.trim()
+                    // A contract mod's form doesn't ask for these, so they're left as they are (OPS-6513).
+                    ...(isContractModAward
+                        ? {}
+                        : {
+                              vendor_id: selectedVendor?.id,
+                              contract_number: contractNumber.trim(),
+                              agreement_title: agreementTitle.trim(),
+                              purchase_order_number: purchaseOrderNumber.trim(),
+                              task_order_number: taskOrderNumber.trim()
+                          })
                 }
             }).unwrap();
 
@@ -324,9 +337,13 @@ export default function useRequestAwardApproval(agreementId) {
             });
             setAlert({
                 type: "success",
-                heading: "Agreement Sent to Award Approval",
-                message:
-                    "This agreement has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement will be Awarded.",
+                // A contract mod's copy follows its Pre-Award alerts, with Award in the wording (OPS-6513).
+                heading: isContractModAward
+                    ? "Agreement Modification Sent to Award Approval"
+                    : "Agreement Sent to Award Approval",
+                message: isContractModAward
+                    ? "This agreement modification has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement Modification will be Awarded."
+                    : "This agreement has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement will be Awarded.",
                 redirectUrl: `/agreements/${agreementId}/procurement-tracker`
             });
         } catch (error) {
@@ -359,6 +376,9 @@ export default function useRequestAwardApproval(agreementId) {
     return {
         agreement,
         isLoading,
+        isContractModAward,
+        awardRecord,
+        modificationRecord,
         notes,
         setNotes,
         handleSubmit,

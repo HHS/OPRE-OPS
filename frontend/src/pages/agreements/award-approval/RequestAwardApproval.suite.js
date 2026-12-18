@@ -21,10 +21,50 @@ const parseDateString = (dateString) => {
     return date;
 };
 
+/**
+ * `data.isContractMod`: a contract mod's award form asks only for its Modification #, Amount and
+ * Date (OPS-6513), so the vendor, title, contract and order number fields aren't validated.
+ */
 const suite = create((data = {}, fieldName) => {
     if (fieldName) {
         only(fieldName);
     }
+
+    const isContractMod = Boolean(data.isContractMod);
+    const amountLabel = isContractMod ? "Modification Amount" : "Award Amount";
+    const dateLabel = isContractMod ? "Modification Date" : "Award Date";
+
+    // OPS-5892: Modification # is required (defaults to "Base")
+    test("modificationNumber", "Modification # is required", () => {
+        enforce(data.modificationNumber).isNotEmpty();
+    });
+
+    test("awardAmount", `${amountLabel} is required`, () => {
+        enforce(data.awardAmount).isNotEmpty();
+    });
+
+    test("awardAmount", `${amountLabel} must be greater than $0`, () => {
+        if (!data.awardAmount) return; // Skip if empty (let required validation handle)
+        const numericAmount = parseFloat(data.awardAmount);
+        enforce(numericAmount).greaterThan(0);
+    });
+
+    test("awardDate", `${dateLabel} is required`, () => {
+        enforce(data.awardDate).isNotEmpty();
+    });
+
+    test("awardDate", "Date must be MM/DD/YYYY", () => {
+        if (!data.awardDate) return; // Skip if empty (let required validation handle)
+        enforce(data.awardDate).matches(/^(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])\/\d{4}$/);
+    });
+
+    test("awardDate", "Date must be a valid calendar date", () => {
+        if (!data.awardDate) return; // Skip if empty (let required validation handle)
+        const parsedDate = parseDateString(data.awardDate);
+        enforce(parsedDate).isNotNull();
+    });
+
+    if (isContractMod) return;
 
     // Vendor validation - numeric ID must be > 0
     test("vendor", "Vendor is required", () => {
@@ -40,11 +80,6 @@ const suite = create((data = {}, fieldName) => {
     test("agreementTitle", "Agreement Title must be 200 characters or less", () => {
         if (!data.agreementTitle) return;
         enforce(data.agreementTitle).shorterThanOrEquals(200);
-    });
-
-    // OPS-5892: Modification # is required (defaults to "Base")
-    test("modificationNumber", "Modification # is required", () => {
-        enforce(data.modificationNumber).isNotEmpty();
     });
 
     // OPS-5892: Purchase Order # (ODN) is required
@@ -70,31 +105,6 @@ const suite = create((data = {}, fieldName) => {
     // Award Information validations
     test("contractNumber", "Contract # is required", () => {
         enforce(data.contractNumber).isNotEmpty();
-    });
-
-    test("awardAmount", "Award Amount is required", () => {
-        enforce(data.awardAmount).isNotEmpty();
-    });
-
-    test("awardAmount", "Award Amount must be greater than $0", () => {
-        if (!data.awardAmount) return; // Skip if empty (let required validation handle)
-        const numericAmount = parseFloat(data.awardAmount);
-        enforce(numericAmount).greaterThan(0);
-    });
-
-    test("awardDate", "Award Date is required", () => {
-        enforce(data.awardDate).isNotEmpty();
-    });
-
-    test("awardDate", "Date must be MM/DD/YYYY", () => {
-        if (!data.awardDate) return; // Skip if empty (let required validation handle)
-        enforce(data.awardDate).matches(/^(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])\/\d{4}$/);
-    });
-
-    test("awardDate", "Date must be a valid calendar date", () => {
-        if (!data.awardDate) return; // Skip if empty (let required validation handle)
-        const parsedDate = parseDateString(data.awardDate);
-        enforce(parsedDate).isNotNull();
     });
 });
 

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { NO_DATA } from "../../../constants";
 import { convertCodeForDisplay } from "../../../helpers/utils";
@@ -365,6 +365,130 @@ describe("AgreementMetaAccordion", () => {
             expect(screen.queryByText("Award Total")).not.toBeInTheDocument();
             expect(screen.getByText("CT-1234567890")).toBeInTheDocument();
             expect(screen.getByText("Flexion Inc.")).toBeInTheDocument();
+        });
+
+        describe("for a contract modification (OPS-6513)", () => {
+            const modAwardRecord = {
+                ...awardRecord,
+                modification_number: "Base",
+                purchase_order_number: "PO-AWARD",
+                task_order_number: "TO-AWARD",
+                requisition_number: "REQ-1",
+                requisition_approval_date: "2024-06-20"
+            };
+            const modificationRecord = {
+                award_date: "2026-11-02",
+                modification_number: "P00002",
+                award_amount: "250000.00",
+                contract_number: "CT-1234567890",
+                purchase_order_number: "PO-MOD",
+                task_order_number: null,
+                requisition_number: "REQ-7",
+                requisition_approval_date: "2026-10-20"
+            };
+            const SECTIONS = {
+                "award-information": "Award Information",
+                "modification-information": "Modification Information"
+            };
+            const getSection = (cy) => screen.getByRole("region", { name: SECTIONS[cy] });
+            const labelsIn = (cy) =>
+                within(getSection(cy))
+                    .getAllByRole("term")
+                    .map((term) => term.textContent);
+            const valueIn = (cy, label) =>
+                within(
+                    within(getSection(cy))
+                        .getAllByTestId("term-container")
+                        .find((term) => within(term).queryByRole("term")?.textContent === label)
+                ).getByRole("definition").textContent;
+
+            it("moves the award and mod details into their own accordion below the agreement details", () => {
+                renderAwarded({ awardRecord: modAwardRecord, awardTotal: 1234567.5, modificationRecord });
+
+                const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+                expect(headings).toEqual(["Review Agreement Details", "Review Award and Modifications Details"]);
+                expect(
+                    screen.getByText("Please review the award and modifications details below.")
+                ).toBeInTheDocument();
+                // The agreement details keep only the agreement's own fields: every award term is in a group.
+                const award = getSection("award-information");
+                const mod = getSection("modification-information");
+                for (const label of ["Vendor", "Contract #", "Award Date", "Requisition #", "Modification Date"]) {
+                    expect(screen.getAllByText(label)).toHaveLength(
+                        within(award).queryAllByText(label).length + within(mod).queryAllByText(label).length
+                    );
+                }
+            });
+
+            it("shows the initial award's own values under Award Information, in the design's order", () => {
+                renderAwarded({ awardRecord: modAwardRecord, awardTotal: 1234567.5, modificationRecord });
+
+                expect(labelsIn("award-information")).toEqual([
+                    "Contract #",
+                    "Modification #",
+                    "Purchase Order #",
+                    "Task Order #",
+                    "Award Date",
+                    "Award Total",
+                    "Requisition #",
+                    "Requisition Approval Date",
+                    "Vendor",
+                    "Vendor ID",
+                    "Vendor Type"
+                ]);
+                expect(valueIn("award-information", "Contract #")).toBe("CT-1234567890");
+                expect(valueIn("award-information", "Modification #")).toBe("Base");
+                expect(valueIn("award-information", "Purchase Order #")).toBe("PO-AWARD");
+                expect(valueIn("award-information", "Task Order #")).toBe("TO-AWARD");
+                expect(valueIn("award-information", "Award Date")).toBe("6/26/2024");
+                // The original award's amount, not the agreement total.
+                expect(valueIn("award-information", "Award Total")).toBe("$1,500,000.00");
+                expect(valueIn("award-information", "Requisition #")).toBe("REQ-1");
+                expect(valueIn("award-information", "Requisition Approval Date")).toBe("6/20/2024");
+                expect(valueIn("award-information", "Vendor")).toBe("Flexion Inc.");
+                expect(valueIn("award-information", "Vendor ID")).toBe("123456789");
+                expect(valueIn("award-information", "Vendor Type")).toBe("Small Business");
+            });
+
+            it("shows the mod's own values under Modification Information, in the design's order", () => {
+                renderAwarded({ awardRecord: modAwardRecord, modificationRecord });
+
+                expect(labelsIn("modification-information")).toEqual([
+                    "Contract #",
+                    "Modification #",
+                    "Purchase Order #",
+                    "Task Order #",
+                    "Modification Date",
+                    "Modification Total",
+                    "Requisition #",
+                    "Requisition Approval Date"
+                ]);
+                expect(valueIn("modification-information", "Contract #")).toBe("CT-1234567890");
+                expect(valueIn("modification-information", "Modification #")).toBe("P00002");
+                expect(valueIn("modification-information", "Purchase Order #")).toBe("PO-MOD");
+                // The mod's own, not the initial award's.
+                expect(valueIn("modification-information", "Task Order #")).toBe(NO_DATA);
+                expect(valueIn("modification-information", "Modification Date")).toBe("11/2/2026");
+                expect(valueIn("modification-information", "Modification Total")).toBe("$250,000.00");
+                expect(valueIn("modification-information", "Requisition #")).toBe("REQ-7");
+                expect(valueIn("modification-information", "Requisition Approval Date")).toBe("10/20/2026");
+            });
+
+            it("shows TBD for a first mod still in procurement, keeping the contract's Contract #", () => {
+                renderAwarded({ awardRecord: modAwardRecord, modificationRecord: {} });
+
+                expect(valueIn("modification-information", "Contract #")).toBe("CT-1234567890");
+                for (const label of labelsIn("modification-information").slice(1)) {
+                    expect(valueIn("modification-information", label)).toBe(NO_DATA);
+                }
+            });
+
+            it("doesn't add the award accordion for the initial award's pages", () => {
+                renderAwarded({ awardRecord, awardTotal: 1234567.5 });
+
+                expect(screen.queryByText("Review Award and Modifications Details")).not.toBeInTheDocument();
+                expect(screen.queryByRole("region", { name: "Award Information" })).not.toBeInTheDocument();
+            });
         });
     });
 });

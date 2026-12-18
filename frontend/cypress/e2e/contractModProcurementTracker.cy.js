@@ -131,6 +131,13 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         cy.visit(`/agreements/${AGREEMENT_ID}/pre-award-approval`);
         cy.contains("Step 4 Not Completed").should("not.exist");
         cy.get('[data-cy="send-to-approval-btn"]').should("be.enabled");
+
+        // It's the page's modification version: the mod's own (still TBD) Modification terms, and no
+        // Final Consensus Memo upload.
+        cy.contains("h1", "Request Modification Pre-Award Approval").should("be.visible");
+        cy.get('[data-cy="agreement-meta-modification-date"]').should("contain", "TBD");
+        cy.get('[data-cy="agreement-meta-requisition-number"]').should("exist");
+        cy.contains("Upload Final Consensus Memo").should("not.exist");
     });
 
     it("keeps Start Modification off while the mod is in procurement, and the API rejects a new one", () => {

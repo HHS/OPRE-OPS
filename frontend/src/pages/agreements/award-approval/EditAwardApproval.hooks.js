@@ -303,7 +303,7 @@ export default function useEditAwardApproval(agreementId) {
      * Run validation for a specific field.
      */
     const runValidate = (fieldName, value) => {
-        suite.run({ [fieldName]: value }, fieldName);
+        suite.run({ [fieldName]: value, isContractMod: isContractModAward }, fieldName);
         setValidationResult(suite.get());
     };
 
@@ -319,6 +319,7 @@ export default function useEditAwardApproval(agreementId) {
 
         // Run full validation before saving
         const allData = {
+            isContractMod: isContractModAward,
             vendor: selectedVendor?.id,
             contractNumber,
             awardAmount,
@@ -362,15 +363,20 @@ export default function useEditAwardApproval(agreementId) {
             await updateProcurementTrackerStep({
                 stepId: step6.id,
                 data: {
-                    vendor_id: selectedVendor?.id ?? null,
-                    contract_number: contractNumber.trim(),
                     award_amount: parseFloat(awardAmount),
                     award_date: formatDateForApi(awardDate),
                     requestor_notes: notes.trim() || null,
-                    agreement_title: agreementTitle.trim(),
                     modification_number: modificationNumber,
-                    purchase_order_number: purchaseOrderNumber.trim(),
-                    task_order_number: taskOrderNumber.trim()
+                    // A contract mod's form doesn't ask for these, so they're left as they are (OPS-6513).
+                    ...(isContractModAward
+                        ? {}
+                        : {
+                              vendor_id: selectedVendor?.id ?? null,
+                              contract_number: contractNumber.trim(),
+                              agreement_title: agreementTitle.trim(),
+                              purchase_order_number: purchaseOrderNumber.trim(),
+                              task_order_number: taskOrderNumber.trim()
+                          })
                 }
             }).unwrap();
 
@@ -423,6 +429,7 @@ export default function useEditAwardApproval(agreementId) {
         agreement,
         isLoading,
         hasPermission,
+        isContractModAward,
         step6,
         notes,
         setNotes,

@@ -1251,6 +1251,23 @@ describe("ProcurementTrackerStepFive", () => {
             expect(screen.getByText("Complete Step 5")).toBeInTheDocument();
         });
 
+        it("uses the step's displayed number on an As-Is mod's tracker", () => {
+            render(
+                <ProcurementTrackerStepFive
+                    stepStatus="PENDING"
+                    stepFiveData={mockStepData}
+                    authorizedUsers={mockAllUsers}
+                    isDisabled={false}
+                    isActiveStep={true}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    agreementId={13}
+                    stepNumber={2}
+                />
+            );
+
+            expect(screen.getByText("Complete Step 2")).toBeInTheDocument();
+        });
+
         it("button is disabled when isDisabled is true", () => {
             render(
                 <ProcurementTrackerStepFive
@@ -2195,6 +2212,92 @@ describe("ProcurementTrackerStepFive", () => {
 
             const button = within(tooltip).getByRole("button", { name: /Request Pre-Award Approval/i });
             expect(button).not.toBeDisabled();
+        });
+    });
+
+    describe("contract mod copy (OPS-6513)", () => {
+        const renderStep = (stepFiveData, props = {}) =>
+            render(
+                <ProcurementTrackerStepFive
+                    stepStatus="ACTIVE"
+                    stepFiveData={{ ...mockStepData, ...stepFiveData }}
+                    authorizedUsers={mockAllUsers}
+                    isDisabled={false}
+                    isActiveStep={true}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    agreementId={13}
+                    budgetLineItems={[]}
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+        it("shows the mod's instructions and checkbox, with no Final Consensus Memo wording", () => {
+            renderStep({});
+
+            expect(
+                screen.getByText(
+                    "The COR will make any edits or budget line status changes in OPS as needed to reflect the expected modification award. The COR will submit a requisition request via email to their Division Director, who will then submit it through ORBIT. Once the Budget Team submits the funded requisition to the Procurement Shop, this step will be complete."
+                )
+            ).toBeInTheDocument();
+            expect(
+                screen.getByLabelText(/I made any needed edits or budget line status changes in OPS/)
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/Final Consensus Memo/)).not.toBeInTheDocument();
+        });
+
+        it("shows the mod's Target Completion Date hint", () => {
+            renderStep({ target_completion_date: null });
+
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
+        it("shows the mod's In Review alert", () => {
+            renderStep({ approval_requested: true });
+
+            expect(
+                screen.getByText(
+                    "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                )
+            ).toBeInTheDocument();
+        });
+
+        it("shows the mod's declined alert", () => {
+            renderStep({ approval_requested: false, approval_status: "DECLINED" });
+
+            expect(
+                screen.getByText(
+                    "This agreement modification has been declined for Pre-Award. Please make any necessary changes and resubmit for approval above."
+                )
+            ).toBeInTheDocument();
+        });
+
+        it("shows the mod's approved alert", () => {
+            renderStep({ approval_requested: true, approval_status: "APPROVED", requisition_approved_by: 523 });
+
+            expect(
+                screen.getByText(
+                    "This agreement modification has been approved for Pre-Award. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker."
+                )
+            ).toBeInTheDocument();
+        });
+
+        it("uses the mod's wording once the step is complete", () => {
+            renderStep({}, { stepStatus: "COMPLETED" });
+
+            expect(
+                screen.getByText(/The COR will make any edits or budget line status changes in OPS/)
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText(/Any needed edits or budget line status changes were made in OPS/)
+            ).toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            renderStep({ approval_requested: true }, { isContractMod: false });
+
+            expect(screen.getByText(/This agreement is In Review for Pre-Award Approval/)).toBeInTheDocument();
+            expect(screen.getAllByText(/Final Consensus Memo/).length).toBeGreaterThan(0);
         });
     });
 });

@@ -15,14 +15,25 @@ import useSaveNotes from "../useSaveNotes";
  * Custom hook to manage the state and logic for Procurement Tracker Step Three.
  * @param {ProcurementTrackerSolicitationStep | undefined} stepThreeData - The data for step three of the procurement tracker.
  * @param {Function} handleSetCompletedStepNumber - Callback to update completed step state.
+ * @param {import("../../../../types/UserTypes").SafeUser} [defaultCompletedBy] - Pre-selects this user as Task Completed By.
+ * @param {string} [defaultDateCompleted] - Pre-fills Date Completed (MM/DD/YYYY).
  */
 export default function useProcurementTrackerStepThree(
     stepThreeData,
     handleSetCompletedStepNumber,
-    onDirtyChange = undefined
+    onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = ""
 ) {
-    const [selectedUser, setSelectedUser] = React.useState({});
-    const [step3DateCompleted, setStep3DateCompleted] = React.useState("");
+    const [selectedUser, setSelectedUser] = React.useState(defaultCompletedBy ?? {});
+    // Pre-select the user filling out the tracker; they can still pick someone else.
+    React.useEffect(() => {
+        if (defaultCompletedBy) setSelectedUser(defaultCompletedBy);
+    }, [defaultCompletedBy]);
+    const [step3DateCompleted, setStep3DateCompleted] = React.useState(defaultDateCompleted);
+    React.useEffect(() => {
+        if (defaultDateCompleted) setStep3DateCompleted(defaultDateCompleted);
+    }, [defaultDateCompleted]);
     const [solicitationPeriodStartDate, setSolicitationPeriodStartDate] = React.useState("");
     const [solicitationPeriodEndDate, setSolicitationPeriodEndDate] = React.useState("");
     const [isSolicitationClosed, setIsSolicitationClosed] = React.useState(false);
@@ -77,8 +88,8 @@ export default function useProcurementTrackerStepThree(
     } = useSaveNotes(patchStepThree, stepThreeData?.notes, setAlert);
 
     const hasChanges = Boolean(
-        selectedUser?.id ||
-        step3DateCompleted ||
+        (selectedUser?.id && selectedUser.id !== defaultCompletedBy?.id) ||
+        (step3DateCompleted && step3DateCompleted !== defaultDateCompleted) ||
         solicitationPeriodStartDate ||
         solicitationPeriodEndDate ||
         isSolicitationClosed ||
@@ -92,8 +103,8 @@ export default function useProcurementTrackerStepThree(
         setIsSolicitationClosed(false);
         setSolicitationPeriodStartDate("");
         setSolicitationPeriodEndDate("");
-        setSelectedUser({});
-        setStep3DateCompleted("");
+        setSelectedUser(defaultCompletedBy ?? {});
+        setStep3DateCompleted(defaultDateCompleted);
         // No argument: restore the last committed note. Passing the raw
         // stepThreeData?.notes prop would wipe a just-saved note during the window
         // before the invalidation refetch lands.

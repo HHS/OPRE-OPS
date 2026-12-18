@@ -95,8 +95,9 @@ const BUDGET_TEAM_STATE = { auth: { activeUser: { id: 1, roles: [{ name: "BUDGET
  * @param {Object} [options.agreement] - agreement overrides.
  * @param {Function} [options.updateStep] - mock for the step PATCH mutation trigger.
  * @param {Object} [options.preloadedState] - Redux preloaded state.
+ * @param {Object} [options.tracker] - tracker overrides, e.g. a contract mod's award type.
  */
-const setup = ({ step6 = {}, agreement = {}, updateStep, preloadedState = BUDGET_TEAM_STATE } = {}) => {
+const setup = ({ step6 = {}, agreement = {}, updateStep, preloadedState = BUDGET_TEAM_STATE, tracker = {} } = {}) => {
     const store = setupStore(preloadedState);
     const wrapper = ({ children }) => (
         <Provider store={store}>
@@ -108,7 +109,7 @@ const setup = ({ step6 = {}, agreement = {}, updateStep, preloadedState = BUDGET
 
     useGetAgreementByIdQuery.mockReturnValue({ data: buildAgreement(agreement), isLoading: false });
     useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
-        data: { data: [{ status: "ACTIVE", steps }] },
+        data: { data: [{ status: "ACTIVE", steps, ...tracker }] },
         isLoading: false
     });
     useUpdateProcurementTrackerStepMutation.mockReturnValue([
@@ -287,6 +288,44 @@ describe("useEditAwardApproval — save", () => {
         const payload = updateStep.mock.calls[0][0].data;
         expect(payload).not.toHaveProperty("approval_requested");
         expect(payload).not.toHaveProperty("approval_status");
+    });
+
+    it("saves only a contract mod's Modification #, Amount and Date (OPS-6513)", async () => {
+        const updateStep = vi.fn(() => ({ unwrap: () => Promise.resolve({}) }));
+        const { result } = setup({
+            updateStep,
+            tracker: { id: 3, award_type: "MODIFICATION", agreement_mod_id: 6 },
+            // A mod's request carries no vendor, contract #, title or order numbers.
+            step6: {
+                vendor_id: null,
+                contract_number: null,
+                agreement_title: null,
+                purchase_order_number: null,
+                task_order_number: null,
+                modification_number: "P00001",
+                award_amount: 250000,
+                award_date: "2026-05-01"
+            }
+        });
+        await waitFor(() => expect(result.current.modificationNumber).toBe("P00001"));
+
+        await act(async () => {
+            await result.current.handleSave();
+        });
+
+        expect(result.current.isContractModAward).toBe(true);
+        expect(updateStep).toHaveBeenCalledTimes(1);
+        const payload = updateStep.mock.calls[0][0].data;
+        expect(payload).toEqual(expect.objectContaining({ modification_number: "P00001", award_amount: 250000 }));
+        for (const key of [
+            "vendor_id",
+            "contract_number",
+            "agreement_title",
+            "purchase_order_number",
+            "task_order_number"
+        ]) {
+            expect(payload).not.toHaveProperty(key);
+        }
     });
 
     it("reports an error and skips the PATCH when step 6 is missing", async () => {

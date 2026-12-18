@@ -11,6 +11,7 @@ vi.mock("../../../api/opsAPI", () => ({
     useGetServicesComponentsListQuery: vi.fn(),
     useGetGrantNumbersListQuery: vi.fn(() => ({ data: [] })),
     useGetDocumentsByAgreementIdQuery: vi.fn(),
+    useGetAgreementAwardHistoryByIdQuery: () => ({ data: undefined }),
     useGetProcurementTrackersByAgreementIdQuery: vi.fn(),
     useUpdateProcurementTrackerStepMutation: vi.fn(),
     useAddDocumentMutation: vi.fn(),
@@ -522,5 +523,63 @@ describe("useRequestPreAwardApproval — contract mod budget lines (OPS-6513)", 
 
         expect(result.current.hasBLIError).toBe(true);
         expect(result.current.pageErrors).toHaveProperty("date_needed");
+    });
+});
+
+describe("useRequestPreAwardApproval — success alert (OPS-6513)", () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockUseBlocker.mockReturnValue({ state: "unblocked", proceed: vi.fn(), reset: vi.fn() });
+    });
+
+    const submitWith = async (trackerData) => {
+        const updateStep = vi.fn(() => ({ unwrap: () => Promise.resolve({}) }));
+        useGetVersionQuery.mockReturnValue({ data: undefined });
+        useGetAgreementByIdQuery.mockReturnValue({ data: buildAgreement(), isLoading: false });
+        useGetServicesComponentsListQuery.mockReturnValue({ data: [] });
+        useGetDocumentsByAgreementIdQuery.mockReturnValue({ data: { documents: [] } });
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({ data: trackerData });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([updateStep, {}]);
+        useAddDocumentMutation.mockReturnValue([vi.fn(), {}]);
+        useUpdateDocumentStatusMutation.mockReturnValue([vi.fn(), {}]);
+        const store = setupStore({ auth: { activeUser: null } });
+        const { result } = renderHook(() => useRequestPreAwardApproval(1), { wrapper: wrapperFor(store) });
+
+        await act(async () => {
+            await result.current.handleSubmit();
+        });
+
+        expect(updateStep).toHaveBeenCalledTimes(1);
+        return store.getState().alert;
+    };
+
+    it("tells the COR a contract mod was sent, in the modification wording", async () => {
+        const alert = await submitWith({
+            data: [
+                {
+                    id: 2,
+                    status: "ACTIVE",
+                    award_type: "MODIFICATION",
+                    agreement_mod_id: 9,
+                    budget_line_item_ids: [],
+                    steps: [
+                        { step_number: 4, status: "SKIPPED" },
+                        { step_number: 5, id: 5, approval_requested: false, approval_status: null }
+                    ]
+                }
+            ]
+        });
+
+        expect(alert.heading).toBe("Agreement Modification Sent to Pre-Award Approval");
+        expect(alert.message).toBe(
+            "This agreement has been successfully sent to your Division Director to review. After it's approved, you can continue your progress in the Procurement Tracker."
+        );
+    });
+
+    it("keeps the initial award's wording", async () => {
+        const alert = await submitWith(buildTrackerData());
+
+        expect(alert.heading).toBe("Agreement Sent to Pre-Award Approval");
+        expect(alert.message).toContain("Final Consensus Memo");
     });
 });

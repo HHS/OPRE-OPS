@@ -1493,11 +1493,13 @@ describe("ProcurementTrackerStepThree", () => {
             // Verify component renders without errors with new props
             expect(screen.getByRole("button", { name: /complete step 3/i })).toBeInTheDocument();
 
-            // Verify the hook is called with handleSetCompletedStepNumber (third arg is onDirtyChange, optional)
+            // Verify the hook is called with handleSetCompletedStepNumber (onDirtyChange and the completion defaults are optional)
             expect(useProcurementTrackerStepThree).toHaveBeenCalledWith(
                 mockStepData,
                 mockHandleSetCompletedStepNumber,
-                undefined
+                undefined,
+                undefined,
+                ""
             );
         });
 
@@ -2098,6 +2100,49 @@ describe("ProcurementTrackerStepThree", () => {
 
             expect(screen.getByText(/Solicitation is closed to vendors/i)).toBeInTheDocument();
             expect(screen.getAllByTestId("term-tag").length).toBeGreaterThan(0);
+        });
+    });
+
+    describe("Contract mod wording", () => {
+        const MOD_TEXT =
+            "Once the Procurement Shop has posted the solicitation, the COR will enter the Solicitation Start and End Dates. After vendor questions have been answered, the solicitation has closed, and all proposals have been received, the COR will check this step as complete.";
+
+        const renderStep = (stepStatus, props = {}) =>
+            render(
+                <ProcurementTrackerStepThree
+                    stepStatus={stepStatus}
+                    stepThreeData={mockStepData}
+                    authorizedUsers={mockAllUsers}
+                    isActiveStep={true}
+                    isDisabled={false}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("shows the mod's instructions on the %s step", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.queryByText(/on the street/)).not.toBeInTheDocument();
+        });
+
+        it("keeps the checkbox wording on the mod's step", () => {
+            renderStep("ACTIVE");
+
+            expect(screen.getByLabelText(/The Solicitation is closed to vendors/)).toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            renderStep("ACTIVE", { isContractMod: false });
+
+            expect(screen.getByText(/on the street/)).toBeInTheDocument();
+            expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
         });
     });
 });

@@ -187,6 +187,29 @@ describe("formatDateToMonthDayYear", () => {
     test("handles empty string", () => {
         expect(formatDateToMonthDayYear("")).toBeNull();
     });
+
+    describe("timestamps", () => {
+        // The expected day depends on the machine's timezone, so it's worked out the same way the
+        // user's browser would: the UTC moment, shown on the local calendar.
+        const localDay = (isoUtc) =>
+            new Date(isoUtc).toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+        test("reads a timestamp with no timezone as UTC and shows the local day", () => {
+            // 4:05 PM Eastern on Dec 18 is Dec 19 in UTC; it used to show "December 19" everywhere.
+            expect(formatDateToMonthDayYear("2026-12-18T21:05:52.994588")).toBe(localDay("2026-12-18T21:05:52.994Z"));
+        });
+
+        test("shows the same day for a timestamp with or without its UTC marker", () => {
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00")).toBe(
+                formatDateToMonthDayYear("2026-12-19T02:30:00Z")
+            );
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00+00:00")).toBe(localDay("2026-12-19T02:30:00Z"));
+        });
+
+        test("keeps a plain date on the day written", () => {
+            expect(formatDateToMonthDayYear("2026-12-19")).toBe("December 19, 2026");
+        });
+    });
 });
 
 describe("formatDateForApi", () => {
