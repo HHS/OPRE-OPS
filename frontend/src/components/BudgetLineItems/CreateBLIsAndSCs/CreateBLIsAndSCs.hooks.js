@@ -26,6 +26,7 @@ import {
 import {
     BLI_STATUS,
     BLILabel,
+    isBLIPermanent,
     getNonDRAFTBudgetLines,
     groupByGrantNumber,
     groupByServicesComponent
@@ -782,7 +783,7 @@ const useCreateBLIsAndSCs = (
         setAlert({
             type: "success",
             message: `Budget line ${BLILabel(newBudgetLine)} was updated. When you're done editing, click ${continueBtnText} below.`,
-            screenReaderMessage: `Budget line added, not yet saved. ${budgetLineCount(tempBudgetLines.length + 1)}`,
+            screenReaderMessage: `Budget line added. ${budgetLineCount(tempBudgetLines.length + 1)} When you're done editing, select ${continueBtnText}.`,
             isCloseable: false,
             isToastMessage: true
         });
@@ -899,7 +900,7 @@ const useCreateBLIsAndSCs = (
                     type: "success",
                     message,
                     ...(!isRoutedToApproval && {
-                        screenReaderMessage: `Budget line deleted, not yet saved. ${budgetLineCount(tempBudgetLines.length - 1)}`
+                        screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} deleted. ${budgetLineCount(tempBudgetLines.length - 1)} When you're done editing, select ${continueBtnText}.`
                     }),
                     isCloseable: false,
                     isToastMessage: true
