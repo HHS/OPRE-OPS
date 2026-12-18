@@ -69,7 +69,7 @@ Choosing a level:
 
 Only defects that the PR **introduces, makes reachable, or makes worse** can block it.
 
-A problem that already existed in code the PR touches is **pre-existing**. Report it with the `Pre-existing` prefix and its severity (see [Reporting Findings](#reporting-findings)); it never blocks the PR. If it matters, open a ticket for it.
+A problem that already existed in code the PR touches is **pre-existing**. Report it with the `Pre-existing` prefix and its severity (see [Reporting Findings](#reporting-findings)); it never blocks the PR. If it matters, open a ticket for it. File a pre-existing S0 or S1 as a bug with its severity, not as tech debt. Only S2 and S3 findings can go to tech debt (see [TECH_DEBT.md](TECH_DEBT.md)).
 
 If a PR fixes part of a pre-existing bug, the parts left unfixed stay pre-existing. The exception is a PR that claims to fix the whole bug: then the unfixed parts are S2.
 

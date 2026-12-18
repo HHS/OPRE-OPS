@@ -15,6 +15,17 @@ This directory contains reusable scripts that can be invoked by Claude Code or r
 
 Exports `FRONTEND_PORT`, `BACKEND_DOMAIN` and `FRONTEND_URL` from the repo-root `.env` that `.claude/hooks/assign-dev-ports.sh` writes in worktrees, falling back to 3000 and `http://localhost:8080`. Cypress reads `FRONTEND_PORT` and `BACKEND_DOMAIN` from the environment.
 
+### Tech debt hotspot score (`hotspot.sh`)
+
+**Purpose**: Print the hotspot score for a tech-debt issue's files (see [docs/TECH_DEBT.md](../../docs/TECH_DEBT.md))
+
+**Usage**:
+```bash
+.claude/actions/hotspot.sh <path> [<path> ...]
+```
+
+Counts commits in the last 6 months that changed any of the paths. It skips merge commits and changes that only touch test files, prints a count for each path and a combined total, and maps the total to a 0–3 score. Set `SINCE` to change the window, for example `SINCE="3 months ago"`.
+
 ### 1. Monitor CI (`monitor-ci.sh`)
 
 **Purpose**: Monitor a GitHub Actions workflow run until completion

@@ -18,6 +18,7 @@ Each major directory has its own `CLAUDE.md` with detailed commands, architectur
 - **`frontend/CLAUDE.md`**: React frontend — commands, testing, RTK Query, component patterns
 - **`docs/TESTING.md`**: Testing philosophy and the test-type decision matrix — consult before adding any new test, at any layer
 - **`docs/REVIEW.md`**: Code review standards — severity levels, what blocks a merge, and when a review is done — follow it when reviewing any PR
+- **`docs/TECH_DEBT.md`**: What counts as tech debt and how to score it — check it before filing or labelling an issue as tech debt
 
 ## Data Model
 
@@ -159,6 +160,7 @@ Reusable automation scripts in `.claude/actions/`:
 
 - **`monitor-ci.sh`**: Monitor GitHub Actions CI runs until completion
 - **`quick-ci-status.sh`**: Instantly check the latest CI run status
+- **`hotspot.sh`**: Print a tech-debt hotspot score for a set of files
 
 See [`.claude/actions/README.md`](.claude/actions/README.md) for usage.
 
