@@ -139,7 +139,7 @@ When reviewing a PR, read [`docs/REVIEW.md`](docs/REVIEW.md) first: it has the f
   - If a tool uses its own severity scale (e.g. Critical/High/Medium/Low), also label each finding S0–S3; only the S0–S3 label decides blocking. Overview comments aren't findings; rate only their concrete issues.
 - **Tests are required for money math, authorization, migrations, workflow state, data writes, and accessibility-relevant interactions (focus management, live-region announcements, keyboard operability).** A PR that changes them must include a test that actually exercises the change — not one that only asserts a mock's recorded call arguments — or it's S1.
 - **Scope exceptions:** for Renovate and other bot PRs only S0 blocks; for docs-only and tooling PRs (`.claude/`, `.mcp.json`, workflows) only S0 or a broken command, path or rule blocks.
-- **Only defects the PR introduces, makes reachable or makes worse can block.** Report older problems as `[Pre-existing S<n>]`; they never block.
+- **Only defects the PR introduces, makes reachable or makes worse can block.** Report older problems as `[Pre-existing S<n>]`; they never block. File a pre-existing bug as a bug with its severity, never as tech debt.
 - **Every finding needs a concrete scenario** (inputs or state that produce the wrong result). A finding with no realistic scenario is S3 at most.
 - **Pick a severity by the outcome your scenario actually shows**, not the worst case it might reach.
 - **End an AI review with `Verdict: BLOCKING (n)` or `Verdict: NOT BLOCKING`**, and list at most 5 S2/S3 findings. Don't guess acceptance criteria you can't see.

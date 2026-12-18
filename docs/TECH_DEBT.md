@@ -41,7 +41,7 @@ Get the hotspot count from the script, so everyone counts the same way (no merge
 
 Then:
 
-- **Effort:** S = 1, M = 2, L = 3.
+- **Effort:** S = 1 (a day or two, one area of the code), M = 2 (up to a sprint, or several areas), L = 3 (more than a sprint, or needs its own plan).
 - **Deadline:** add 1 if an outside date forces the work, such as a deprecation or a dependency reaching end of life.
 - **Score = (Interest + Hotspot + Deadline) ÷ Effort.**
 

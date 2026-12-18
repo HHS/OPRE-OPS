@@ -6,7 +6,6 @@
 # test files don't count.
 #
 # Usage: .claude/actions/hotspot.sh <path> [<path> ...]
-# Override the window with SINCE, e.g. SINCE="3 months ago".
 
 set -euo pipefail
 
@@ -15,7 +14,8 @@ if [ "$#" -eq 0 ]; then
     exit 1
 fi
 
-since="${SINCE:-6 months ago}"
+# The thresholds below assume this window; change both together.
+since="6 months ago"
 excludes=(
     ':(exclude,glob)**/*.test.*'
     ':(exclude,glob)**/*.spec.*'
@@ -25,7 +25,7 @@ excludes=(
 )
 
 count() {
-    git log --since="$since" --no-merges --format=%H -- "$@" "${excludes[@]}" | sort -u | wc -l | tr -d ' '
+    git log --since="$since" --no-merges --format=%H -- "$@" "${excludes[@]}" | wc -l | tr -d ' '
 }
 
 for path in "$@"; do

@@ -24,7 +24,7 @@ Exports `FRONTEND_PORT`, `BACKEND_DOMAIN` and `FRONTEND_URL` from the repo-root 
 .claude/actions/hotspot.sh <path> [<path> ...]
 ```
 
-Counts commits in the last 6 months that changed any of the paths. It skips merge commits and changes that only touch test files, prints a count for each path and a combined total, and maps the total to a 0–3 score. Set `SINCE` to change the window, for example `SINCE="3 months ago"`.
+Counts commits in the last 6 months that changed any of the paths. It skips merge commits and changes that only touch test files, prints a count for each path and a combined total, and maps the total to a 0–3 score.
 
 ### 1. Monitor CI (`monitor-ci.sh`)
 
