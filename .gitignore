@@ -198,9 +198,8 @@ frontend/package-lock.json
 *.mp4
 *.core
 
-# Playwright MCP videos and traces saved into the checkout
+# Playwright MCP videos saved into the checkout
 *.webm
-trace*.zip
 
 # Root level flake8 only
 #.flake8
