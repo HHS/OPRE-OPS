@@ -16,6 +16,7 @@ from typing import Any
 from flask_jwt_extended import get_current_user
 from loguru import logger
 from marshmallow import EXCLUDE
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from models import Agreement, BudgetLineItem, GrantNumber, OpsEventType, ServicesComponent
@@ -108,6 +109,9 @@ class AgreementEditBundleService:
         deferred_notifications: list = []
 
         try:
+            # 0. Lock the SCs this bundle deletes before any step locks budget lines.
+            self._lock_services_components_to_delete((payload.get("services_components") or {}).get("delete"))
+
             # 1. Agreement-level update (optional)
             agreement_data = payload.get("agreement")
             if agreement_data:
@@ -279,6 +283,21 @@ class AgreementEditBundleService:
             loaded = sc_update_schema.load(data_to_load, unknown=EXCLUDE, partial=True)
             self._scs.update(sc_id, loaded, commit=False)
         return len(items)
+
+    def _lock_services_components_to_delete(self, ids: list[int] | None) -> None:
+        """Lock the SCs this bundle deletes before any step locks budget lines (a line update, or a
+        change request insert's foreign key check). ServicesComponentService.delete locks the SC,
+        then its lines; without this, a concurrent delete of the same SC (e.g. a double-clicked
+        save) could hold the SC and wait on a line this bundle holds, and deadlock. Sorted, so two
+        bundles lock them in the same order. A missing SC is left to the step 7 delete (a 404)."""
+        if not ids:
+            return
+        self.db_session.execute(
+            select(ServicesComponent.id)
+            .where(ServicesComponent.id.in_(ids))
+            .order_by(ServicesComponent.id)
+            .with_for_update()
+        ).all()
 
     def _delete_services_components(self, ids: list[int]) -> int:
         for sc_id in ids:
