@@ -350,6 +350,53 @@ def test_bundle_deletes_planned_bli_routes_to_change_request(budget_team_auth_cl
     assert cr.budget_line_item_id == planned_bli_id
 
 
+def test_bundle_deletes_planned_bli_and_its_sc_when_the_delete_routes_to_approval(
+    budget_team_auth_client, bundle_contract, loaded_db
+):
+    """The services component delete modal's "Delete" choice: a non-superuser deletes a Planned
+    line and its SC in one save. The line's deletion routes to an in-review change request, and
+    that pending deletion must not trip the SC delete's in-review guard -- the SC is deleted and
+    the line is left unassigned until the request is decided."""
+    from models import BudgetLineItemChangeRequest
+
+    sc = bundle_contract.services_components[0]
+    planned_bli = ContractBudgetLineItem(
+        agreement_id=bundle_contract.id,
+        services_component_id=sc.id,
+        line_description="Planned BLI deleted with its SC",
+        amount=250000.00,
+        can_id=500,
+        status=BudgetLineItemStatus.PLANNED,
+        created_by=bundle_contract.project_officer_id,
+    )
+    loaded_db.add(planned_bli)
+    loaded_db.commit()
+    planned_bli_id = planned_bli.id
+    sc_id = sc.id
+    other_bli_ids = [bli.id for bli in bundle_contract.budget_line_items if bli.id != planned_bli_id]
+
+    response = budget_team_auth_client.patch(
+        _bundle_url(bundle_contract.id),
+        json={
+            "budget_line_items": {"delete": [*other_bli_ids, planned_bli_id]},
+            "services_components": {"delete": [sc_id]},
+        },
+    )
+    assert response.status_code == 202, response.json
+    assert response.json["services_components_deleted"] == 1
+
+    loaded_db.expire_all()
+    assert loaded_db.get(ServicesComponent, sc_id) is None
+    surviving = loaded_db.get(BudgetLineItem, planned_bli_id)
+    assert surviving is not None
+    assert surviving.services_component_id is None
+    cr = loaded_db.scalar(
+        select(BudgetLineItemChangeRequest).where(BudgetLineItemChangeRequest.budget_line_item_id == planned_bli_id)
+    )
+    assert cr is not None
+    assert cr.has_delete_change is True
+
+
 def test_bundle_locks_deleted_scs_before_any_budget_line_lock(budget_team_auth_client, bundle_contract, loaded_db):
     """A bundle deleting an SC locks it before its line deletion change request (whose foreign key
     check locks the line) and before the SC delete locks the lines. Otherwise a concurrent delete of

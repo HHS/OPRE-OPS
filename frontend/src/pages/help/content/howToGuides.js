@@ -37,7 +37,7 @@ export const data = [
 
 1. Click **Create** on the top navigation bar, then click **Project**
 1. Select the **Project Type**
-    - Research or admin and support
+    - Research, Administrative, or Technical Assistance
 1. Enter a **Project Title**, **Nickname**, and **Description**
 1. When you are done filling out the data, click on the **Create Project** button
       `

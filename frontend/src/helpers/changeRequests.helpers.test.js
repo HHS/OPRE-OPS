@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { renderChangeValues } from "./changeRequests.helpers";
+import { getChangeRequestMessages, renderChangeValues } from "./changeRequests.helpers";
 
 describe("renderChangeValues", () => {
     it("renders an amount change as currency", () => {
@@ -26,5 +26,16 @@ describe("renderChangeValues", () => {
         const { oldValue, newValue } = renderChangeValues("delete", { delete: { old: 500000, new: "Deleted" } });
         expect(oldValue).toBe("$500,000.00");
         expect(newValue).toBe("Deleted");
+    });
+});
+
+describe("getChangeRequestMessages", () => {
+    it("charges both shops' fees on a de-obligated line's original amount (OPS-6672)", () => {
+        const message = getChangeRequestMessages(
+            { amount: 400000, total_de_obligated_to_date: 100000 },
+            { abbr: "OLD", fee_percentage: 5 },
+            { abbr: "NEW", fee_percentage: 10 }
+        );
+        expect(message).toContain("Fee Total: $25,000.00 to $50,000.00");
     });
 });

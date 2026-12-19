@@ -1,6 +1,7 @@
 import {
     getServicesComponentLockedMessage,
     hasExecutingBudgetLines,
+    hasInReviewBudgetLines,
     hasObligatedBudgetLines
 } from "../ServicesComponents.helpers";
 import ServicesComponentListItem from "../ServicesComponentListItem";
@@ -58,6 +59,7 @@ function ServicesComponentsList({ servicesComponents, setFormDataById, handleDel
                         lockedMessage={getServicesComponentLockedMessage(item)}
                         hasObligatedBudgetLines={hasObligatedBudgetLines(item, allBudgetLines)}
                         hasExecutingBudgetLines={hasExecutingBudgetLines(item, allBudgetLines)}
+                        hasInReviewBudgetLines={hasInReviewBudgetLines(item, allBudgetLines)}
                     />
                 ))
             ) : (

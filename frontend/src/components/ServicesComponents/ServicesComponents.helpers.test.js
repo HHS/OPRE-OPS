@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasExecutingBudgetLines, hasObligatedBudgetLines } from "./ServicesComponents.helpers";
+import { hasExecutingBudgetLines, hasInReviewBudgetLines, hasObligatedBudgetLines } from "./ServicesComponents.helpers";
 
 describe("hasObligatedBudgetLines", () => {
     const parentSc = { id: 1, number: 2 };
@@ -63,5 +63,35 @@ describe("hasExecutingBudgetLines (issue #3268)", () => {
     it("does not flag an SC whose line is only Obligated, not Executing", () => {
         const budgetLines = [{ services_component_id: 1, services_component_number: 2, status: "OBLIGATED" }];
         expect(hasExecutingBudgetLines(parentSc, budgetLines)).toBe(false);
+    });
+});
+
+describe("hasInReviewBudgetLines", () => {
+    const parentSc = { id: 1, number: 2 };
+
+    it("returns false when no budget line is in review", () => {
+        const budgetLines = [{ services_component_id: 1, services_component_number: 2, status: "PLANNED" }];
+        expect(hasInReviewBudgetLines(parentSc, budgetLines)).toBe(false);
+    });
+
+    it("returns true when an in-review line's number matches the SC", () => {
+        const budgetLines = [
+            { services_component_id: 1, services_component_number: 2, status: "PLANNED", in_review: true }
+        ];
+        expect(hasInReviewBudgetLines(parentSc, budgetLines)).toBe(true);
+    });
+
+    it("also flags the parent when a sibling sub-component's line is in review, since they share a number", () => {
+        const budgetLines = [
+            { services_component_id: 2, services_component_number: 2, status: "PLANNED", in_review: true }
+        ];
+        expect(hasInReviewBudgetLines(parentSc, budgetLines)).toBe(true);
+    });
+
+    it("ignores an in-review line on a different SC", () => {
+        const budgetLines = [
+            { services_component_id: 3, services_component_number: 3, status: "PLANNED", in_review: true }
+        ];
+        expect(hasInReviewBudgetLines(parentSc, budgetLines)).toBe(false);
     });
 });

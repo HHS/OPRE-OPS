@@ -34,7 +34,8 @@ export const feesForCards = (budgetLines) =>
     budgetLines.reduce((totalFees, budgetLine) => totalFees + (budgetLine.fees || 0), 0);
 
 /**
- * Get the sub total for the cards, net of any pending de-obligations (OPS-6488)
+ * Get the sub total for the cards, net of any de-obligation staged but not saved yet (saved ones are
+ * already off amount, OPS-6672)
  * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} budgetLines - The budget lines
  * @returns {number} - The sub total
  */

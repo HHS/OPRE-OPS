@@ -13,6 +13,7 @@ import Tooltip from "../../USWDS/Tooltip";
  * @param {Object} props
  * @param {string} props.label - Tooltip label text shown on hover/focus.
  * @param {string} [props.tooltipPosition="top"] - Tooltip position passed to `<Tooltip>`.
+ * @param {string} [props.tooltipMaxWidth] - Tooltip `maxWidth` passed to `<Tooltip>`, to wrap a long label (centered, like USWDS's auto-wrapped tooltips).
  * @param {string} [props.className="usa-button"] - CSS class for the inner `<button>`.
  * @param {string} [props.dataCy] - data-cy selector for the inner `<button>`.
  * @param {React.CSSProperties} [props.wrapperStyle] - Extra inline styles for the focusable wrapper div.
@@ -26,6 +27,7 @@ import Tooltip from "../../USWDS/Tooltip";
 const DisabledButtonWithTooltip = ({
     label,
     tooltipPosition = "top",
+    tooltipMaxWidth,
     className = "usa-button",
     dataCy,
     wrapperStyle,
@@ -36,6 +38,8 @@ const DisabledButtonWithTooltip = ({
     <Tooltip
         label={label}
         position={tooltipPosition}
+        maxWidth={tooltipMaxWidth}
+        centerText={Boolean(tooltipMaxWidth)}
     >
         {/* Focusable wrapper so tooltip events fire despite the inner button being disabled */}
         <div

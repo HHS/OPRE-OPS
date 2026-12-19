@@ -21,11 +21,13 @@ import {
 import {
     cleanBudgetLineItemForApi,
     CONTINUE_EDITING_BUTTON_TEXT,
+    isContractOrAaAgreement,
     isNotDevelopedYet
 } from "../../../helpers/agreement.helpers";
 import {
     BLI_STATUS,
     BLILabel,
+    getAmountBeforeDeObligation,
     getNonDRAFTBudgetLines,
     groupByGrantNumber,
     groupByServicesComponent
@@ -268,6 +270,10 @@ const useCreateBLIsAndSCs = (
     // Division Director approval). Superusers bypass the whole tracking concept, matching the
     // backend.
     const awardedEditAppliesDirectly = tracksContractModifications && !isSuperUser;
+    // De-obligations are submitted as contract modifications, which only Contract and AA agreements
+    // have; the backend rejects them on other types (OPS-6672 review).
+    const canDeObligateBudgetLines =
+        tracksContractModifications && isContractOrAaAgreement(selectedAgreement?.agreement_type);
     const pendingServicesComponentAdditions = React.useMemo(
         () =>
             awardedEditAppliesDirectly
@@ -798,19 +804,26 @@ const useCreateBLIsAndSCs = (
         if (isDeObligating) {
             if (
                 enteredAmount == null ||
-                deObligationSuite.run({ requestedAmount: enteredAmount }, currentBudgetLine.amount ?? 0).hasErrors()
+                deObligationSuite
+                    .run({ requestedAmount: enteredAmount }, getAmountBeforeDeObligation(currentBudgetLine))
+                    .hasErrors()
             ) {
                 return;
             }
-            // Only the pending de-obligation and the description change -- the real amount is
-            // untouched until a Division Director approves the modification. Sent on Save & Exit via
-            // the de-obligation endpoint, not the generic budget line update (which rejects any edit
-            // to an Obligated line). Figma leaves Description editable here, over the AC's "no other
-            // edits"; see the note on OPS-6488.
+            // Only the de-obligation and the description are staged; `amount` stays the saved one,
+            // and the saved de-obligation is kept beside the staged one so totals show the staged
+            // result. On Save & Exit it's sent to the de-obligation endpoint, which applies it to the
+            // amount right away (OPS-6672) -- not to the generic budget line update, which rejects
+            // any edit to an Obligated line. Figma leaves Description editable here, over the AC's
+            // "no other edits"; see the note on OPS-6488.
             dispatch({
                 type: "UPDATE_BUDGET_LINE_ITEM",
                 payload: {
                     ...currentBudgetLine,
+                    _savedDeObligationAmount:
+                        currentBudgetLine._savedDeObligationAmount ??
+                        currentBudgetLine.requested_de_obligation_amount ??
+                        0,
                     requested_de_obligation_amount: enteredAmount,
                     line_description: enteredDescription,
                     deObligationChanged: true
@@ -919,7 +932,7 @@ const useCreateBLIsAndSCs = (
     };
     /**
      * Confirm the user means to de-obligate, then open the form on an Obligated line with the amount
-     * as the only editable field, prefilled with any pending de-obligation (OPS-6488).
+     * as the only editable field, prefilled with its current de-obligation (staged, or else saved), if any.
      * @param {number} budgetLineId - The ID of the Obligated budget line
      * @returns {void}
      */
@@ -1253,13 +1266,21 @@ const useCreateBLIsAndSCs = (
         const bli = budgetLines?.find((b) => b.id === id);
         return bli && bli.status !== BLI_STATUS.DRAFT;
     });
-    const hasStagedDeObligations = tempBudgetLines.some((b) => b.deObligationChanged);
+    // $0 puts the line back at its amount before this modification's de-obligation: it's still sent
+    // to the de-obligation endpoint, which gives back any saved de-obligation and removes its edit,
+    // but it needs no contract modification.
+    const hasDeObligationsRequiringModification = tempBudgetLines.some((b) => {
+        if (!b.deObligationChanged) return false;
+        const stagedAmount = b.requested_de_obligation_amount ?? 0;
+        const savedAmount = budgetLines?.find((bl) => bl.id === b.id)?.requested_de_obligation_amount ?? 0;
+        return stagedAmount > 0 && stagedAmount !== savedAmount;
+    });
     const requiresContractModification =
         awardedEditAppliesDirectly &&
         (hasFinancialSnapshotChanges ||
             hasDeletedNonDraftBLIs ||
             hasServicesComponentAdditionsOrDeletions ||
-            hasStagedDeObligations ||
+            hasDeObligationsRequiringModification ||
             hasServicesComponentPeriodEdits);
 
     useCreateBLIsAndSCsSaveBlocker({
@@ -1335,6 +1356,7 @@ const useCreateBLIsAndSCs = (
         requiresFinancialApproval,
         requiresContractModification,
         tracksContractModifications,
+        canDeObligateBudgetLines,
         isSuperUser,
         // On an Awarded agreement a non-superuser can't change a saved SC's number or Optional
         // flag (OPS-3268); the backend rejects it too.

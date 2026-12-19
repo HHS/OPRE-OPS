@@ -61,13 +61,53 @@ export const getBudgetLineCreatedDate = (budgetLine) => {
 };
 
 /**
- * A budget line's amount net of any pending de-obligation (OPS-6488). Derived from `amount` rather
- * than the API's `net_amount`, which goes stale when the editor changes `amount` locally.
+ * The de-obligation already saved on a budget line in its current modification, and so already
+ * taken off `amount` (OPS-6672). The editor stages a new amount in `requested_de_obligation_amount`
+ * and keeps the saved one in `_savedDeObligationAmount`; an unstaged line's two are the same.
+ * @param {BudgetLine} budgetLine
+ * @returns {number}
+ */
+const getSavedDeObligationAmount = (budgetLine) =>
+    Number(budgetLine?._savedDeObligationAmount ?? budgetLine?.requested_de_obligation_amount ?? 0);
+
+/**
+ * A budget line's amount before its current modification's de-obligation: the most that
+ * modification's de-obligation can be.
+ * @param {BudgetLine} budgetLine
+ * @returns {number}
+ */
+export const getAmountBeforeDeObligation = (budgetLine) =>
+    Number(budgetLine?.amount ?? 0) + getSavedDeObligationAmount(budgetLine);
+
+/**
+ * A budget line's amount after its de-obligation, including one staged in the editor but not yet
+ * saved. Saved de-obligations are already taken off `amount` (OPS-6672), so for a line with nothing
+ * staged this is just `amount`.
  * @param {BudgetLine} budgetLine
  * @returns {number}
  */
 export const getNetAmount = (budgetLine) =>
-    (budgetLine?.amount ?? 0) - (budgetLine?.requested_de_obligation_amount ?? 0);
+    getAmountBeforeDeObligation(budgetLine) - Number(budgetLine?.requested_de_obligation_amount ?? 0);
+
+/**
+ * Everything de-obligated from a budget line to date, including a staged (unsaved) change.
+ * @param {BudgetLine} budgetLine
+ * @returns {number}
+ */
+export const getTotalDeObligated = (budgetLine) =>
+    Number(budgetLine?.total_de_obligated_to_date ?? 0) -
+    getSavedDeObligationAmount(budgetLine) +
+    Number(budgetLine?.requested_de_obligation_amount ?? 0);
+
+/**
+ * A budget line's original obligated amount, before any de-obligation. Fees are charged on this
+ * amount: a de-obligation doesn't change the fee (OPS-6489). A staged de-obligation doesn't change
+ * it either, since the editor never changes `amount` for one.
+ * @param {BudgetLine} budgetLine
+ * @returns {number}
+ */
+export const getOriginalObligatedAmount = (budgetLine) =>
+    Number(budgetLine?.amount ?? 0) + Number(budgetLine?.total_de_obligated_to_date ?? 0);
 
 /**
  * Returns the total amount of a budget line.

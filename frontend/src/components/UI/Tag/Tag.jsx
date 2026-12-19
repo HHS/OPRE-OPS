@@ -122,6 +122,9 @@ const Tag = ({
                 case "whiteOnProjectAdminSupport":
                     activeClass += " bg-brand-data-viz-project-admin-support text-white fake-bold";
                     break;
+                case "darkOnProjectTechnicalAssistance":
+                    activeClass += " bg-brand-data-viz-project-technical-assistance text-ink fake-bold";
+                    break;
                 default:
                     break;
             }

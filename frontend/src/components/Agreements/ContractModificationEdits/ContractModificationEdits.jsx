@@ -26,9 +26,9 @@ import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
  * @param {Object} props
  * @param {number} props.agreementId
  * @param {boolean} [props.isAgreementEditable] - The agreement's `_meta.isEditable` (team membership)
- * @param {boolean} [props.isActiveContractModLocked] - A new contract mod can't start yet: the mod in
- *   procurement is past its Pre-Award request, a mod's award is unapproved, or another tracker is
- *   still active (OPS-6513)
+ * @param {boolean} [props.isActiveContractModLocked] - A new contract mod can't start yet: a mod is in
+ *   procurement (from the Division Director's approval), a mod's award is unapproved, or another
+ *   tracker is still active (OPS-6513)
  * @returns {React.ReactElement | null}
  */
 const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, isActiveContractModLocked = false }) => {
@@ -123,6 +123,7 @@ const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, i
                     // Focusable wrapper so keyboard users can reach the reason (a disabled button can't take focus).
                     <DisabledButtonWithTooltip
                         label={disabledReason}
+                        tooltipMaxWidth="mobile-lg"
                         dataCy="start-modification-btn"
                     >
                         Start modification

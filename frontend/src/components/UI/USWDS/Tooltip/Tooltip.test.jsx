@@ -62,6 +62,21 @@ describe("Tooltip", () => {
 
         const body = document.querySelector(".usa-tooltip__body");
         expect(body).toHaveClass("width-tablet", "text-wrap");
+        expect(body).not.toHaveClass("text-center");
+    });
+
+    it("centers a wrapped label when centerText is set", () => {
+        render(
+            <Tooltip
+                label="Help text"
+                maxWidth="mobile-lg"
+                centerText
+            >
+                <button>trigger</button>
+            </Tooltip>
+        );
+
+        expect(document.querySelector(".usa-tooltip__body")).toHaveClass("width-mobile-lg", "text-center");
     });
 
     it("applies the className prop to the outer wrapper span", () => {

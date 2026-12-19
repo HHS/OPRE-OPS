@@ -71,19 +71,35 @@ const useStartModification = (agreementId) => {
     const projectOfficerName = useGetUserFullNameFromId(agreement?.project_officer_id);
     const alternateProjectOfficerName = useGetUserFullNameFromId(agreement?.alternate_project_officer_id);
 
+    // The agreement refetches on mount (refetchOnMountOrArgChange), so opening this page from the
+    // Award & Modifications tab first renders the cached copy, then the fresh one. Keep what the
+    // user has already selected across that refresh; start over only for a different agreement.
+    const lastAgreementIdRef = React.useRef(null);
     React.useEffect(() => {
-        setBudgetLines(
-            (agreement?.budget_line_items ?? []).map((bli) => {
+        const isSameAgreement = lastAgreementIdRef.current === agreement?.id;
+        lastAgreementIdRef.current = agreement?.id ?? null;
+        setBudgetLines((prev) => {
+            const selectedIds = isSameAgreement
+                ? new Set(prev.filter((bli) => bli.selected).map((bli) => bli.id))
+                : new Set();
+            return (agreement?.budget_line_items ?? []).map((bli) => {
                 const disabledReason = getModBudgetLineDisabledReason(bli, servicesComponents);
-                return { ...bli, selected: false, actionable: !disabledReason, disabledReason };
-            })
-        );
-        setToggleStates({});
+                return {
+                    ...bli,
+                    selected: !disabledReason && selectedIds.has(bli.id),
+                    actionable: !disabledReason,
+                    disabledReason
+                };
+            });
+        });
+        if (!isSameAgreement) {
+            setToggleStates({});
+        }
     }, [agreement, servicesComponents]);
 
     const isInReview = modificationRequests.some((request) => request.status === "IN_REVIEW");
     // Only an Awarded agreement with the capability on, no modification in review, and no contract
-    // mod in procurement past its Pre-Award request (OPS-6513) can start one.
+    // mod in procurement or awaiting award approval (OPS-6513) can start one.
     const canStartModification =
         Boolean(agreement?.is_awarded) &&
         Boolean(versionData?.enable_modified_loe_edits) &&

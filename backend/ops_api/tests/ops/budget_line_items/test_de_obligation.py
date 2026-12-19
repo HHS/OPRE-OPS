@@ -1,5 +1,5 @@
-"""Integration tests for submitting (OPS-6488) and approving/declining (OPS-6489) a
-de-obligation request on an Obligated budget line.
+"""Integration tests for saving (OPS-6488, OPS-6672: applied when saved) and approving/declining
+(OPS-6489) a de-obligation on an Obligated budget line.
 """
 
 import datetime
@@ -8,24 +8,48 @@ from decimal import Decimal
 import pytest
 from flask import url_for
 from sqlalchemy import select, text
+from sqlalchemy.orm.attributes import set_committed_value
 
 from models import (
     CAN,
     AgreementHistory,
     AgreementHistoryType,
     AgreementMod,
+    AgreementReason,
+    AgreementType,
+    AwardType,
+    BudgetLineItem,
+    BudgetLineItemChangeRequest,
     BudgetLineItemStatus,
+    ChangeRequestStatus,
+    ChangeRequestType,
     ContractBudgetLineItem,
     ContractModificationEdit,
     ContractModificationRequest,
     ContractModificationRequestNotification,
     ContractModificationRequestStatus,
+    GrantAgreement,
+    GrantBudgetLineItem,
     ModificationEditType,
     ModType,
+    OpsDBHistory,
+    OpsDBHistoryType,
     OpsEvent,
     OpsEventType,
+    ProcurementAction,
+    ProcurementActionStatus,
+    ProcurementShopFee,
     Project,
+    User,
 )
+from models.procurement_tracker import (
+    DefaultProcurementTracker,
+    ProcurementTrackerStatus,
+    ProcurementTrackerStepStatus,
+    ProcurementTrackerStepType,
+)
+from ops_api.ops.services.budget_line_items import BudgetLineItemService
+from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
 from ops_api.ops.utils.cans import calculate_can_funding
 from ops_api.tests.utils import (
     BASIC_USER_ID,
@@ -61,24 +85,56 @@ def _get_edit(loaded_db, bli_id):
 # ---=== Submit ===---
 
 
-def test_submit_records_pending_edit_and_requested_amount(
+def test_save_applies_the_de_obligation_and_records_its_edit(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
+    """OPS-6672: a de-obligation applies to the line's amount as soon as it's saved."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="A")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
         response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
         assert response.status_code == 200, response.json
+        assert response.json["requested_de_obligation_amount"] == 100000.00
+        assert response.json["amount"] == 400000.00
 
         loaded_db.refresh(bli)
-        assert float(bli.amount) == 500000.00  # original never mutated
-        assert float(bli.requested_de_obligation_amount) == 100000.00
+        assert bli.amount == Decimal("400000.00")
+        assert bli.total_de_obligated_amount == Decimal("100000.00")
+        assert bli.can_funding_amount == Decimal("500000.00")
+        assert bli.original_obligated_amount == Decimal("500000.00")
+        assert bli.status == BudgetLineItemStatus.OBLIGATED
 
         edit = _get_edit(loaded_db, bli.id)
         assert edit is not None
         assert edit.modification_type == ModificationEditType.DE_OBLIGATION
         assert float(edit.old_value) == 500000.00
         assert float(edit.new_value) == 100000.00
+        # The total before this edit: history adds new_value on top of it.
+        assert edit.budget_line_total_de_obligated_to_date == Decimal("0")
+        assert edit.budget_line_original_obligated_amount == Decimal("500000.00")
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_a_first_save_writes_the_amount_change_to_db_history(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """The first save flushes mid-request; its amount change must still reach ops_db_history."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="DBH")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        rows = loaded_db.scalars(
+            select(OpsDBHistory).where(
+                OpsDBHistory.row_key == str(bli.id),
+                OpsDBHistory.class_name == type(bli).__name__,
+                OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
+            )
+        ).all()
+        amount_changes = [r.changes["amount"] for r in rows if "amount" in (r.changes or {})]
+        assert amount_changes == [{"old": 500000.0, "new": 400000.0}]
+        loaded_db.refresh(bli)
+        assert bli.updated_by == BASIC_USER_ID
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
@@ -86,7 +142,7 @@ def test_submit_records_pending_edit_and_requested_amount(
 def test_submit_updates_the_description_only_when_sent(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """Figma leaves Description editable on an Obligated line; it applies right away, unlike the amount."""
+    """Figma leaves Description editable on an Obligated line; it applies right away, like the amount."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="DESC")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -99,7 +155,7 @@ def test_submit_updates_the_description_only_when_sent(
         assert response.status_code == 200, response.json
         loaded_db.refresh(bli)
         assert bli.line_description == "Updated"
-        assert float(bli.amount) == 500000.00
+        assert float(bli.amount) == 400000.00
 
         # Omitted: the description is left as it is.
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 50000.00).status_code == 200
@@ -119,23 +175,24 @@ def test_submit_updates_the_description_only_when_sent(
 def test_full_amount_de_obligation_is_accepted(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """AC2: a line can be de-obligated in full."""
+    """A line can be de-obligated in full, and stays Obligated at $0."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="B")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
         response = _submit_de_obligation(basic_user_auth_client, bli.id, 500000.00)
         assert response.status_code == 200, response.json
         loaded_db.refresh(bli)
-        assert float(bli.requested_de_obligation_amount) == 500000.00
+        assert bli.amount == Decimal("0.00")
+        assert bli.status == BudgetLineItemStatus.OBLIGATED
+        assert bli.can_funding_amount == Decimal("500000.00")
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_agreement_total_nets_the_pending_de_obligation(
+def test_agreement_total_reflects_the_saved_de_obligation(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """OPS-6488: the Agreement Total updates immediately -- nets against the pending request --
-    without mutating the real amount."""
+    """OPS-6672: the Agreement Total and spending-by-FY drop as soon as the de-obligation is saved."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="C")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -149,10 +206,86 @@ def test_agreement_total_nets_the_pending_de_obligation(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_project_spending_nets_the_pending_de_obligation(
+def test_the_fee_stays_on_the_original_obligated_amount(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """Project totals and per-FY totals both net the pending de-obligation, so they agree."""
+    """OPS-6672: a de-obligated line's fee is still charged on its original obligated amount,
+    in Python (fees, agreement_total) and in SQL (spending_by_fiscal_year), through a correction."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="FEE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    fee = ProcurementShopFee(procurement_shop_id=1, fee=Decimal("5.0"))
+    loaded_db.add(fee)
+    loaded_db.commit()
+    try:
+        bli.procurement_shop_fee_id = fee.id
+        loaded_db.commit()
+
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        agreement = bli.agreement
+        assert bli.amount == Decimal("400000.00")
+        assert bli.fees == Decimal("25000.00")
+        assert agreement.agreement_total == 425000.00
+        assert agreement.spending_by_fiscal_year[2043] == 425000.00
+
+        # A correction changes the amount, not the fee.
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 150000.00).status_code == 200
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.amount == Decimal("350000.00")
+        assert bli.fees == Decimal("25000.00")
+        assert bli.agreement.spending_by_fiscal_year[2043] == 375000.00
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+        loaded_db.delete(loaded_db.get(ProcurementShopFee, fee.id))
+        loaded_db.commit()
+
+
+def test_a_correction_refreshes_the_amount_before_the_modification(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A correction after a superuser changed the amount shows the live amount before this
+    modification on its card (old_value), not the one from the first save."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="OLDV")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        loaded_db.refresh(bli)
+        bli.amount = Decimal("450000.00")  # a superuser correction to the remaining amount
+        loaded_db.commit()
+
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 150000.00).status_code == 200
+        loaded_db.expire_all()
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("400000.00")
+        edit = _get_edit(loaded_db, bli.id)
+        assert float(edit.old_value) == 550000.00
+        assert float(edit.old_value) - float(edit.new_value) == 400000.00
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_fee_inclusive_totals_keep_a_fully_de_obligated_lines_fee():
+    """A $0 line (fully de-obligated) still carries its fee on the original amount (OPS-6672)."""
+    from types import SimpleNamespace
+
+    from ops_api.ops.services.budget_line_items import _get_totals_with_or_without_fees
+
+    zero = SimpleNamespace(
+        amount=Decimal("0"), fees=Decimal("25000"), status=BudgetLineItemStatus.OBLIGATED, is_obe=False
+    )
+    other = SimpleNamespace(
+        amount=Decimal("100"), fees=Decimal("5"), status=BudgetLineItemStatus.OBLIGATED, is_obe=False
+    )
+    totals = _get_totals_with_or_without_fees([zero, other], [True])
+    assert totals["total_amount"] == Decimal("25105")
+    assert totals["total_obligated_amount"] == Decimal("25105")
+
+
+def test_project_spending_reflects_the_saved_de_obligation(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """Project totals and per-FY totals both drop by the saved de-obligation, so they agree."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="P")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -169,10 +302,10 @@ def test_project_spending_nets_the_pending_de_obligation(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_submit_and_clear_write_agreement_history(
+def test_save_and_clear_write_agreement_history(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """AC: the original and requested amounts are viewable in the agreement history."""
+    """The original and de-obligated amounts are viewable in the agreement history."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="H")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -184,12 +317,13 @@ def test_submit_and_clear_write_agreement_history(
             .where(AgreementHistory.agreement_id_record == agreement.id)
             .order_by(AgreementHistory.id)
         ).all()
-        requested, removed = [h for h in history if h.history_title.startswith("De-obligation")]
-        assert requested.history_title == "De-obligation Requested"
-        assert requested.budget_line_id_record == bli.id
-        assert "$100,000.00" in requested.history_message
-        assert "$500,000.00" in requested.history_message
+        saved, removed = [h for h in history if h.history_title.startswith("De-obligation")]
+        assert saved.history_title == "De-obligation Saved"
+        assert saved.budget_line_id_record == bli.id
+        assert "de-obligated $100,000.00" in saved.history_message
+        assert "$500,000.00" in saved.history_message
         assert removed.history_title == "De-obligation Removed"
+        assert "restored its amount" in removed.history_message
     finally:
         loaded_db.rollback()
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
@@ -197,7 +331,7 @@ def test_submit_and_clear_write_agreement_history(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_editing_back_to_the_original_amount_removes_the_pending_edit(
+def test_editing_back_to_zero_restores_the_amount_and_removes_the_edit(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
     """Per the UX team's doc: "if the amount is edited back to the original, the card is removed"."""
@@ -205,33 +339,48 @@ def test_editing_back_to_the_original_amount_removes_the_pending_edit(
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
-        assert _submit_de_obligation(basic_user_auth_client, bli.id, 0).status_code == 200
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 0)
+        assert response.status_code == 200, response.json
+        assert response.json["requested_de_obligation_amount"] is None
 
         loaded_db.refresh(bli)
-        assert bli.requested_de_obligation_amount is None
+        assert bli.amount == Decimal("500000.00")
+        assert bli.total_de_obligated_amount == Decimal("0.00")
         assert _get_edit(loaded_db, bli.id) is None
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_repeat_edit_replaces_rather_than_stacks(
+def test_repeat_edit_corrects_the_edit_in_place_and_applies_the_difference(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="E")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        first_edit_id = _get_edit(loaded_db, bli.id).id
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 150000.00).status_code == 200
 
+        loaded_db.expire_all()
         edits = loaded_db.scalars(
             select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
         ).all()
-        assert len(edits) == 1
+        assert [edit.id for edit in edits] == [first_edit_id]
         assert float(edits[0].new_value) == 150000.00
-        assert float(edits[0].old_value) == 500000.00  # original carried forward, not the first request's amount
+        assert float(edits[0].old_value) == 500000.00  # the amount before this modification, carried forward
+        assert edits[0].budget_line_total_de_obligated_to_date == Decimal("0")  # not re-read from the reduced line
 
-        loaded_db.refresh(bli)
-        assert float(bli.requested_de_obligation_amount) == 150000.00
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.amount == Decimal("350000.00")
+        assert bli.total_de_obligated_amount == Decimal("150000.00")
+
+        # Lowering it gives the difference back to the line.
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 20000.00).status_code == 200
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.amount == Decimal("480000.00")
+        assert bli.total_de_obligated_amount == Decimal("20000.00")
+        assert bli.can_funding_amount == Decimal("500000.00")
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
@@ -287,13 +436,12 @@ def test_sub_cent_amount_rejected(
         assert response.status_code == 400, response.json
         assert "fractions of a cent" in response.json["errors"]["requested_de_obligation_amount"]
         loaded_db.expire_all()
-        assert loaded_db.get(ContractBudgetLineItem, bli.id).requested_de_obligation_amount is None
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("500000.00")
+        assert _get_edit(loaded_db, bli.id) is None
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-# 1e26 is past Decimal's 28-digit precision once quantized to cents, so it must hit the range
-# check before the sub-cent check.
 @pytest.mark.parametrize("requested_amount", [500000.01, 1e26])
 def test_amount_exceeding_remaining_rejected(
     requested_amount, modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
@@ -337,6 +485,95 @@ def test_non_awarded_agreement_rejected(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+def test_line_with_a_change_request_in_review_rejected(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A pending budget change request (say, raised while the line was Executing, before Award made it
+    Obligated) sets its own amount when approved; a de-obligation saved in between would be undone
+    while the line kept counting it as de-obligated."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CRREV")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    change_request = BudgetLineItemChangeRequest(
+        budget_line_item_id=bli.id,
+        agreement_id=agreement.id,
+        change_request_type=ChangeRequestType.BUDGET_LINE_ITEM_CHANGE_REQUEST,
+        status=ChangeRequestStatus.IN_REVIEW,
+        requested_change_data={"amount": 600000.00},
+        created_by=SYSTEM_OWNER_USER_ID,
+    )
+    loaded_db.add(change_request)
+    loaded_db.commit()
+    try:
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
+        assert response.status_code == 400, response.json
+        assert "status" in response.json["errors"]
+        loaded_db.expire_all()
+        line = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert line.amount == Decimal("500000.00")
+        assert not line.total_de_obligated_amount
+        assert _get_edit(loaded_db, bli.id) is None
+    finally:
+        loaded_db.rollback()
+        loaded_db.delete(loaded_db.get(BudgetLineItemChangeRequest, change_request.id))
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_grant_agreement_rejected_without_changing_amounts(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A grant's de-obligation edit could never be shown or submitted, so its amounts can't change either."""
+    agreement = GrantAgreement(
+        name="De-obligation Test Grant",
+        agreement_type=AgreementType.GRANT,
+        project_id=test_project.id,
+        agreement_reason=AgreementReason.NEW_REQ,
+        project_officer_id=SYSTEM_OWNER_USER_ID,
+    )
+    loaded_db.add(agreement)
+    loaded_db.flush()
+    agreement.team_members.append(loaded_db.get(User, BASIC_USER_ID))
+    loaded_db.add(
+        ProcurementAction(
+            agreement_id=agreement.id, status=ProcurementActionStatus.AWARDED, award_type=AwardType.NEW_AWARD
+        )
+    )
+    bli = GrantBudgetLineItem(
+        agreement_id=agreement.id,
+        line_description="De-obligation test grant BLI",
+        amount=Decimal("500000.00"),
+        can_id=test_can.id,
+        date_needed=datetime.date(2043, 1, 1),
+        status=BudgetLineItemStatus.OBLIGATED,
+        proc_shop_fee_percentage=0,
+        created_by=SYSTEM_OWNER_USER_ID,
+    )
+    loaded_db.add(bli)
+    loaded_db.commit()
+    try:
+        assert agreement.is_awarded
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
+        assert response.status_code == 400, response.json
+        assert "agreement_type" in response.json["errors"]
+        loaded_db.expire_all()
+        line = loaded_db.get(BudgetLineItem, bli.id)
+        assert line.amount == Decimal("500000.00")
+        assert not line.total_de_obligated_amount
+        assert (
+            loaded_db.scalars(
+                select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+            ).all()
+            == []
+        )
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM procurement_action WHERE agreement_id = :id"), {"id": agreement.id})
+        loaded_db.delete(loaded_db.get(BudgetLineItem, bli.id))
+        loaded_db.commit()
+        loaded_db.delete(loaded_db.get(GrantAgreement, agreement.id))
+        loaded_db.commit()
+
+
 def test_unassociated_user_rejected(
     modified_loe_enabled, division_6_director_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
@@ -352,7 +589,7 @@ def test_unassociated_user_rejected(
 # ---=== Approval (OPS-6489) ===---
 
 
-def test_approving_a_de_obligation_request_reduces_the_obligated_amount(
+def test_approving_a_de_obligation_request_doesnt_change_amounts(
     modified_loe_enabled,
     basic_user_auth_client,
     division_director_auth_client,
@@ -361,6 +598,8 @@ def test_approving_a_de_obligation_request_reduces_the_obligated_amount(
     test_project,
     app_ctx,
 ):
+    """OPS-6672: the Division Director approves starting the modification's procurement; the
+    de-obligation already applied when it was saved."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="L")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -377,14 +616,14 @@ def test_approving_a_de_obligation_request_reduces_the_obligated_amount(
         assert request.agreement_mod.mod_type == ModType.DE_OBLIGATION
 
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert float(bli.amount) == 400000.00
+        assert bli.amount == Decimal("400000.00")
         assert bli.status == BudgetLineItemStatus.OBLIGATED
-        assert bli.requested_de_obligation_amount is None
-        assert float(bli.original_obligated_amount) == 500000.00
-        assert float(bli.total_de_obligated_to_date) == 100000.00
+        assert bli.original_obligated_amount == Decimal("500000.00")
+        assert bli.total_de_obligated_to_date == Decimal("100000.00")
 
         edit = loaded_db.get(ContractModificationEdit, edit_id)
         assert edit.agreement_mod_id == request.agreement_mod_id
+        assert float(edit.new_value) == 100000.00
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
@@ -398,7 +637,7 @@ def test_full_amount_de_obligation_approval_leaves_the_line_obligated_at_zero(
     test_project,
     app_ctx,
 ):
-    """AC: a line reduced to $0 remains Obligated."""
+    """A line reduced to $0 remains Obligated through approval."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="Z")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -415,7 +654,7 @@ def test_full_amount_de_obligation_approval_leaves_the_line_obligated_at_zero(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_approving_a_mixed_request_executes_budget_lines_and_applies_the_de_obligation(
+def test_approving_a_mixed_request_executes_budget_lines_without_changing_amounts(
     modified_loe_enabled,
     basic_user_auth_client,
     division_director_auth_client,
@@ -424,8 +663,8 @@ def test_approving_a_mixed_request_executes_budget_lines_and_applies_the_de_obli
     test_project,
     app_ctx,
 ):
-    """A pending de-obligation doesn't block, and is itself applied alongside, other work on the
-    same agreement (OPS-6489)."""
+    """Approval moves Planned lines to Executing; the de-obligation riding along keeps the amount
+    it was saved with (OPS-6672)."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="N")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     planned = ContractBudgetLineItem(
@@ -454,15 +693,14 @@ def test_approving_a_mixed_request_executes_budget_lines_and_applies_the_de_obli
         assert request.status == ContractModificationRequestStatus.APPROVED
         assert request.agreement_mod.mod_type == ModType.AS_IS  # de-obligation doesn't override the type here
         assert loaded_db.get(ContractBudgetLineItem, planned.id).status == BudgetLineItemStatus.IN_EXECUTION
+        assert loaded_db.get(ContractBudgetLineItem, planned.id).amount == Decimal("50000.00")
         assert _get_edit(loaded_db, bli.id) is None  # attached to the mod, no longer pending
-        de_obligated_bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert float(de_obligated_bli.amount) == 400000.00
-        assert de_obligated_bli.requested_de_obligation_amount is None
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("400000.00")
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_failed_de_obligation_approval_leaves_nothing_changed(
+def test_a_request_emptied_by_a_correction_cant_be_approved(
     modified_loe_enabled,
     basic_user_auth_client,
     division_director_auth_client,
@@ -471,35 +709,156 @@ def test_failed_de_obligation_approval_leaves_nothing_changed(
     test_project,
     app_ctx,
 ):
-    """All-or-nothing (AC): a de-obligation's budget line changed out of Obligated status after
-    the request was sent (a race with another user) leaves the request pending, with no mod
-    created and the line untouched."""
-    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="FAIL")
+    """A de-obligation corrected to $0 while its request is with the Director removes the edit
+    (OPS-6672 review). A request left with nothing in it isn't approved into an empty mod."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="EMPTY")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
         mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
-
-        # Simulate a race: the line is no longer Obligated by the time the Director approves.
-        bli.status = BudgetLineItemStatus.IN_EXECUTION
-        loaded_db.commit()
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 0).status_code == 200
 
         response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
         assert response.status_code == 400, response.json
 
         loaded_db.expire_all()
         assert loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all() == []
-        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert float(bli.amount) == 500000.00
-        assert bli.original_obligated_amount is None
-        assert float(bli.requested_de_obligation_amount) == 100000.00
+        assert (
+            loaded_db.get(ContractModificationRequest, mod_request_id).status
+            == ContractModificationRequestStatus.IN_REVIEW
+        )
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("500000.00")
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_approval_refuses_when_an_edit_is_removed_while_it_runs(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+    monkeypatch,
+):
+    """A $0 correction that lands after approval read the request's edits removes the edit before
+    approval moves it into the new mod. Approval refuses instead of starting an empty mod."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="RACE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+
+        attach = ContractModificationEditService.attach_pending_edits_to_mod
+
+        def correction_lands_first(self, agreement_id, agreement_mod_id, edit_ids):
+            # What a concurrent $0 correction committing at this point leaves in the database.
+            self.db_session.execute(
+                text("DELETE FROM contract_modification_edit WHERE id = ANY(:ids)"), {"ids": edit_ids}
+            )
+            return attach(self, agreement_id, agreement_mod_id, edit_ids)
+
+        monkeypatch.setattr(ContractModificationEditService, "attach_pending_edits_to_mod", correction_lands_first)
+
+        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
+        assert response.status_code == 400, response.json
+        assert "action" in response.json["errors"]
+
+        loaded_db.expire_all()
+        assert loaded_db.scalars(select(AgreementMod).where(AgreementMod.agreement_id == agreement.id)).all() == []
+        assert (
+            loaded_db.scalars(
+                select(DefaultProcurementTracker).where(DefaultProcurementTracker.agreement_id == agreement.id)
+            ).all()
+            == []
+        )
         assert (
             loaded_db.get(ContractModificationRequest, mod_request_id).status
             == ContractModificationRequestStatus.IN_REVIEW
         )
     finally:
-        bli.status = BudgetLineItemStatus.OBLIGATED
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_save_refused_while_a_legacy_de_obligation_is_still_pending(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """Before migration 7a1e5c9d3b20 runs, a line can still have a de-obligation the old code saved
+    without moving the line. This code would read it as applied (a $0 clear would give back money
+    never taken off), so the save is refused and nothing changes."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="LEGACY")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    loaded_db.execute(text("ALTER TABLE ops.budget_line_item ADD COLUMN requested_de_obligation_amount NUMERIC"))
+    loaded_db.commit()
+    try:
+        loaded_db.execute(
+            text("UPDATE ops.budget_line_item SET requested_de_obligation_amount = 100000 WHERE id = :id"),
+            {"id": bli.id},
+        )
         loaded_db.commit()
+
+        for amount in (0, 50000.00):
+            response = _submit_de_obligation(basic_user_auth_client, bli.id, amount)
+            assert response.status_code == 400, response.json
+            # Names the line, since one save can send several de-obligations.
+            assert f"Budget line {bli.id} " in response.json["errors"]["requested_de_obligation_amount"]
+
+        loaded_db.expire_all()
+        line = loaded_db.get(BudgetLineItem, bli.id)
+        assert line.amount == Decimal("500000.00")
+        assert line.total_de_obligated_amount == Decimal("0")
+        assert _get_edit(loaded_db, bli.id) is None
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("ALTER TABLE ops.budget_line_item DROP COLUMN requested_de_obligation_amount"))
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_a_save_that_loaded_the_agreement_before_an_approval_doesnt_apply_it_twice(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+    monkeypatch,
+):
+    """A re-save that read the agreement while its approval was still running would see no mod in
+    procurement, take the edit the approval attached for a new one, and subtract it again. The save
+    locks the agreement (as approval does) and re-reads its mods, so it corrects the edit in the mod."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="STALE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+
+        get_budget_line_item = BudgetLineItemService._get_budget_line_item
+
+        def loaded_before_the_approval(self, id):
+            budget_line_item = get_budget_line_item(self, id)
+            # What the session holds if it loaded these before the approval committed.
+            set_committed_value(budget_line_item.agreement, "procurement_trackers", [])
+            return budget_line_item
+
+        monkeypatch.setattr(BudgetLineItemService, "_get_budget_line_item", loaded_before_the_approval)
+
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00)
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        line = loaded_db.get(BudgetLineItem, bli.id)
+        assert line.amount == Decimal("400000.00")
+        assert line.total_de_obligated_amount == Decimal("100000.00")
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).all()
+        assert len(edits) == 1
+        assert edits[0].agreement_mod_id is not None
+    finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
@@ -512,12 +871,9 @@ def test_approved_de_obligation_notifies_submitter_and_writes_history(
     test_project,
     app_ctx,
 ):
-    """AC9/AC14: the submitter is notified, with any reviewer notes, and the decision
-    (who/when/what) appears in the agreement history. The notification itself uses the same
-    generic message every mod type gets (Figma: no per-line amounts in this alert, and reviewer
-    notes aren't embedded in the message text -- the frontend renders `reviewer_notes` in its
-    own separate "Notes:" block). The per-line amounts this AC also asks for are covered by the
-    agreement history assertion below instead."""
+    """The submitter is notified, with any reviewer notes, and the decision appears in the
+    agreement history. The approval applies nothing, so its history no longer describes a
+    de-obligation; the save's own history entry does (OPS-6672)."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="NOTIFY")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -540,8 +896,6 @@ def test_approved_de_obligation_notifies_submitter_and_writes_history(
             "Your Contract Modification has been successfully approved by your Division Director, "
             "and the procurement process has started."
         )
-        # The reviewer's notes reach the submitter via the request record (the frontend's own
-        # "Notes:" block), not embedded in the notification message above.
         assert notification.contract_modification_request.reviewer_notes == "Looks right to me"
 
         event = loaded_db.scalars(
@@ -557,8 +911,8 @@ def test_approved_de_obligation_notifies_submitter_and_writes_history(
                 AgreementHistory.ops_event_id == event.id,
             )
         ).one()
-        assert f"BL {bli.id} de-obligated $100,000.00" in history.history_message
-        assert "$400,000.00 remaining obligated" in history.history_message
+        assert "The procurement process has started." in history.history_message
+        assert "de-obligated" not in history.history_message
     finally:
         loaded_db.rollback()
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
@@ -566,118 +920,63 @@ def test_approved_de_obligation_notifies_submitter_and_writes_history(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_history_uses_the_lines_amount_at_approval_not_at_request(
-    modified_loe_enabled,
-    basic_user_auth_client,
-    division_director_auth_client,
-    loaded_db,
-    test_can,
-    test_project,
-    app_ctx,
+def test_removing_a_de_obligation_after_a_superuser_correction_keeps_the_can_funding(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """A superuser can correct an Obligated line's amount after the de-obligation is requested.
-    History must describe what approval actually left on the line, not the request-time amount."""
+    """A $0 correction gives back exactly what was de-obligated, so a superuser change to the
+    amount in between survives and the CAN's funding doesn't move (OPS-6672 review)."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CORRECTED")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
-        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
-        # The superuser correction, written directly: $500,000 -> $450,000.
+        # The superuser correction, written directly: $400,000 -> $450,000.
         loaded_db.get(ContractBudgetLineItem, bli.id).amount = Decimal("450000.00")
         loaded_db.commit()
-
-        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
-        assert response.status_code == 200, response.json
-
         loaded_db.expire_all()
-        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("350000.00")
-        event = loaded_db.scalars(
-            select(OpsEvent)
-            .where(OpsEvent.event_type == OpsEventType.REVIEW_CONTRACT_MODIFICATION)
-            .order_by(OpsEvent.id.desc())
-            .limit(1)
-        ).one()
-        history = loaded_db.scalars(
-            select(AgreementHistory).where(
-                AgreementHistory.agreement_id == agreement.id,
-                AgreementHistory.history_type == AgreementHistoryType.CONTRACT_MODIFICATION_APPROVED,
-                AgreementHistory.ops_event_id == event.id,
-            )
-        ).one()
-        assert "$350,000.00 remaining obligated ($100,000.00 de-obligated to date)" in history.history_message
-    finally:
-        loaded_db.rollback()
-        loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
-        loaded_db.commit()
-        _cleanup(loaded_db, agreement.id, bli.id, sc)
+        funding_before = loaded_db.get(ContractBudgetLineItem, bli.id).can_funding_amount
 
-
-def test_can_funding_summary_unchanged_before_and_after_approval(
-    modified_loe_enabled,
-    basic_user_auth_client,
-    division_director_auth_client,
-    loaded_db,
-    test_can,
-    test_project,
-    app_ctx,
-):
-    """AC: a CAN's balance is the same before and after approval -- the original obligated
-    amount remains deducted and consumed, and no funds are returned to it."""
-    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CANBAL")
-    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
-    try:
-        can = loaded_db.get(CAN, test_can.id)
-        before = calculate_can_funding(can)
-
-        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
-        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
-        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
-        assert response.status_code == 200, response.json
-
-        loaded_db.expire_all()
-        can = loaded_db.get(CAN, test_can.id)
-        after = calculate_can_funding(can)
-        assert after == before
-    finally:
-        _cleanup(loaded_db, agreement.id, bli.id, sc)
-
-
-def test_approving_a_sub_cent_edit_keeps_the_can_funded_amount_exact(
-    modified_loe_enabled,
-    basic_user_auth_client,
-    division_director_auth_client,
-    loaded_db,
-    test_can,
-    test_project,
-    app_ctx,
-):
-    """amount and total_de_obligated_amount each round to cents, so approval must apply one
-    rounded delta to both -- otherwise amount + total (what the CAN counts) drifts by a cent."""
-    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="SUBCENTAPPROVE")
-    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
-    try:
-        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100.00).status_code == 200
-        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
-        # A sub-cent value submit now rejects, as older data or a direct write could still hold.
-        edit = loaded_db.scalars(
-            select(ContractModificationEdit).where(
-                ContractModificationEdit.budget_line_item_id == bli.id,
-                ContractModificationEdit.modification_type == ModificationEditType.DE_OBLIGATION,
-            )
-        ).one()
-        edit.new_value = 12.345
-        loaded_db.commit()
-
-        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
-        assert response.status_code == 200, response.json
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 0).status_code == 200
 
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert bli.amount == Decimal("499987.66")
-        assert bli.total_de_obligated_amount == Decimal("12.34")
-        assert bli.can_funding_amount == Decimal("500000.00")
-        # The edit (which history reads) records what was actually applied, not the raw value.
-        assert loaded_db.get(ContractModificationEdit, edit.id).new_value == 12.34
+        assert bli.amount == Decimal("550000.00")
+        assert bli.total_de_obligated_amount == Decimal("0.00")
+        assert bli.can_funding_amount == funding_before
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_can_funding_summary_unchanged_by_saves_corrections_and_approval(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """A CAN's balance is the same before and after a de-obligation is saved, corrected and
+    approved -- the original obligated amount remains deducted, and no funds are returned to it."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="CANBAL")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        before = calculate_can_funding(loaded_db.get(CAN, test_can.id))
+
+        def funding_now():
+            loaded_db.expire_all()
+            return calculate_can_funding(loaded_db.get(CAN, test_can.id))
+
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        assert funding_now() == before
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 250000.00).status_code == 200
+        assert funding_now() == before
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 75000.00).status_code == 200
+        assert funding_now() == before
+
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        response = _review_mod(division_director_auth_client, mod_request_id, "APPROVE")
+        assert response.status_code == 200, response.json
+        assert funding_now() == before
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
@@ -734,9 +1033,11 @@ def test_can_funding_resyncs_after_an_unrelated_later_amount_change(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_resubmitting_while_the_modification_is_in_review_is_rejected(
+def test_correcting_while_the_modification_is_in_review_keeps_the_edit_in_the_request(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
+    """A de-obligation can be corrected while its request is with the Division Director; the
+    request keeps the same edit, corrected in place (OPS-6672)."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="R")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -745,20 +1046,18 @@ def test_resubmitting_while_the_modification_is_in_review_is_rejected(
         edit_id = _get_edit(loaded_db, bli.id).id
 
         response = _submit_de_obligation(basic_user_auth_client, bli.id, 150000.00)
-        assert response.status_code == 400, response.json
+        assert response.status_code == 200, response.json
 
         loaded_db.expire_all()
         request = loaded_db.get(ContractModificationRequest, mod_request_id)
         assert [edit.id for edit in request.edits] == [edit_id]
-        assert float(loaded_db.get(ContractBudgetLineItem, bli.id).requested_de_obligation_amount) == 100000.00
-
-        meta = basic_user_auth_client.get(url_for("api.budget-line-items-item", id=bli.id)).json["_meta"]
-        assert meta["inReviewModification"] is True
+        assert float(request.edits[0].new_value) == 150000.00
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("350000.00")
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
-def test_declining_a_de_obligation_request_puts_the_edit_back_to_pending(
+def test_declining_a_de_obligation_request_keeps_it_applied_and_pending(
     modified_loe_enabled,
     basic_user_auth_client,
     division_director_auth_client,
@@ -782,21 +1081,12 @@ def test_declining_a_de_obligation_request_puts_the_edit_back_to_pending(
         assert request.status == ContractModificationRequestStatus.DECLINED
         assert _get_edit(loaded_db, bli.id) is not None  # still pending, available for a new mod
 
-        # A decline neither applies the de-obligation nor reverts it: the requested amount stays
-        # on the line (so its displayed amount stays reduced), and the obligated amount is
-        # untouched. Editing the de-obligation back to $0 is how a user reverts it.
+        # A decline neither undoes the de-obligation nor applies anything else: it stays applied.
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert float(bli.requested_de_obligation_amount) == 100000.00
-        assert float(bli.amount) == 500000.00
-        assert not bli.total_de_obligated_amount
+        assert bli.amount == Decimal("400000.00")
+        assert bli.total_de_obligated_amount == Decimal("100000.00")
 
-        # A decline has nothing de-obligation-specific to say, so it gets the exact same wording
-        # as every other mod type's decline (OPS-6489 regression: the de-obligation-specific
-        # branch used to say "de-obligation request" instead, and also appended the reviewer
-        # notes into the message text -- doubling them, since the frontend's
-        # ContractModificationApprovalAlert already renders reviewer_notes in its own "Notes:"
-        # block from the request record directly).
         notification = loaded_db.scalars(
             select(ContractModificationRequestNotification).where(
                 ContractModificationRequestNotification.contract_modification_request_id == mod_request_id,
@@ -817,7 +1107,7 @@ def test_editing_a_declined_de_obligation_to_zero_reverts_it(
     test_project,
     app_ctx,
 ):
-    """After a decline the de-obligation stays pending; a $0 edit is the way to revert it."""
+    """After a decline the de-obligation stays applied; a $0 edit is the way to give it back."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="DECLINEZERO")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -830,11 +1120,34 @@ def test_editing_a_declined_de_obligation_to_zero_reverts_it(
 
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert bli.requested_de_obligation_amount is None
-        assert float(bli.amount) == 500000.00
+        assert bli.amount == Decimal("500000.00")
+        assert bli.total_de_obligated_amount == Decimal("0.00")
         assert _get_edit(loaded_db, bli.id) is None
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def _complete_active_mod(loaded_db, agreement_id):
+    """Finish the agreement's contract mod in procurement, as its tracker completing with an
+    approved award would, so a new one can start (OPS-6513)."""
+    tracker = loaded_db.scalars(
+        select(DefaultProcurementTracker).where(
+            DefaultProcurementTracker.agreement_id == agreement_id,
+            DefaultProcurementTracker.status == ProcurementTrackerStatus.ACTIVE,
+        )
+    ).one()
+    tracker.get_step(ProcurementTrackerStepType.AWARD).award_approval_status = "APPROVED"
+    tracker.status = ProcurementTrackerStatus.COMPLETED
+    loaded_db.commit()
+
+
+def _active_tracker(loaded_db, agreement_id):
+    return loaded_db.scalars(
+        select(DefaultProcurementTracker).where(
+            DefaultProcurementTracker.agreement_id == agreement_id,
+            DefaultProcurementTracker.status == ProcurementTrackerStatus.ACTIVE,
+        )
+    ).one()
 
 
 def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_the_remaining_amount(
@@ -846,23 +1159,19 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
     test_project,
     app_ctx,
 ):
-    """Regression guard (OPS-6489): a second de-obligation's old_value is only the amount left
-    after the first approval, not the line's true original -- the pending-review listing and
-    the agreement history must still show the correct lifetime original and the correct
-    cumulative total de-obligated to date for this second round."""
+    """A de-obligation in a later modification starts a new edit, capped at what remains; its
+    snapshots still show the line's true original and the running total before it."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="SECOND")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
-        # First round: de-obligate and approve.
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
         first_mod_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
         assert _review_mod(division_director_auth_client, first_mod_id, "APPROVE").status_code == 200
-        loaded_db.expire_all()
-        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert float(bli.amount) == 400000.00
+        _complete_active_mod(loaded_db, agreement.id)
 
-        # Second round: de-obligate again -- old_value on this new edit will be 400,000, not the
-        # line's true original of 500,000.
+        # The first mod is finished, so this is a new edit, capped at the $400,000 that remains.
+        over_cap = _submit_de_obligation(basic_user_auth_client, bli.id, 400000.01)
+        assert over_cap.status_code == 400, over_cap.json
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 50000.00).status_code == 200
         second_mod_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
 
@@ -871,17 +1180,16 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         ]
         second_request = next(r for r in pending if r["id"] == second_mod_id)
         de_obligation_edit = next(e for e in second_request["edits"] if e["modification_type"] == "DE_OBLIGATION")
-        assert de_obligation_edit["old_value"] == 400000.0  # the amount before THIS request
+        assert de_obligation_edit["old_value"] == 400000.0  # the amount before THIS modification
         assert de_obligation_edit["budget_line_original_obligated_amount"] == 500000.0  # the true original
-        assert de_obligation_edit["budget_line_total_de_obligated_to_date"] == 100000.0  # before this approval
+        assert de_obligation_edit["budget_line_total_de_obligated_to_date"] == 100000.0  # before this edit
 
-        # This submit's history entry names the true original (500,000), not the reduced 400,000.
         submit_history = loaded_db.scalars(
             select(AgreementHistory)
             .where(
                 AgreementHistory.agreement_id == agreement.id,
                 AgreementHistory.budget_line_id == bli.id,
-                AgreementHistory.history_title == "De-obligation Requested",
+                AgreementHistory.history_title == "De-obligation Saved",
             )
             .order_by(AgreementHistory.id.desc())
             .limit(1)
@@ -893,43 +1201,134 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
 
         loaded_db.expire_all()
         bli = loaded_db.get(ContractBudgetLineItem, bli.id)
-        assert float(bli.amount) == 350000.00
-        assert float(bli.original_obligated_amount) == 500000.00  # amount (350k) + total de-obligated (150k)
-        assert float(bli.total_de_obligated_to_date) == 150000.00
-
-        notification = loaded_db.scalars(
-            select(ContractModificationRequestNotification).where(
-                ContractModificationRequestNotification.contract_modification_request_id == second_mod_id,
-                ContractModificationRequestNotification.recipient_id == BASIC_USER_ID,
-            )
-        ).one()
-        # Generic approval text for every mod type (Figma: no per-line amounts in this alert --
-        # those live on the line's details and the agreement history, asserted below instead).
-        # The first round's mod is still in procurement, so this one joins it (OPS-6513).
-        assert notification.title == "Contract Modification Approved"
-        assert notification.message == (
-            "Your Contract Modification has been successfully approved by your Division Director, "
-            "and added to the contract modification already in procurement."
-        )
-
-        event = loaded_db.scalars(
-            select(OpsEvent)
-            .where(OpsEvent.event_type == OpsEventType.REVIEW_CONTRACT_MODIFICATION)
-            .order_by(OpsEvent.id.desc())
-            .limit(1)
-        ).one()
-        history = loaded_db.scalars(
-            select(AgreementHistory).where(
-                AgreementHistory.agreement_id == agreement.id,
-                AgreementHistory.history_type == AgreementHistoryType.CONTRACT_MODIFICATION_APPROVED,
-                AgreementHistory.ops_event_id == event.id,
-            )
-        ).one()
-        assert f"BL {bli.id} de-obligated $50,000.00" in history.history_message
-        assert "$350,000.00 remaining obligated" in history.history_message
-        assert "$150,000.00 de-obligated to date" in history.history_message
+        assert bli.amount == Decimal("350000.00")
+        assert bli.original_obligated_amount == Decimal("500000.00")
+        assert bli.total_de_obligated_to_date == Decimal("150000.00")
     finally:
         loaded_db.rollback()
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
         loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_a_de_obligation_saved_while_a_mod_is_in_procurement_joins_it_until_pre_award(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """Saved while a modification is in procurement, a de-obligation joins it, can be corrected in
+    place there, and can't be saved once the mod's Pre-Award approval is requested (OPS-6672)."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="JOIN")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    other, other_sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=2)
+    try:
+        # Start a mod with a de-obligation on the other line.
+        assert _submit_de_obligation(basic_user_auth_client, other.id, 10000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+        loaded_db.expire_all()
+        agreement_mod_id = loaded_db.get(ContractModificationRequest, mod_request_id).agreement_mod_id
+
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        loaded_db.expire_all()
+        edit = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).one()
+        assert edit.agreement_mod_id == agreement_mod_id
+
+        # A correction updates that same edit, still in the mod.
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 120000.00)
+        assert response.status_code == 200, response.json
+        assert response.json["requested_de_obligation_amount"] == 120000.00
+        loaded_db.expire_all()
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).all()
+        assert [(e.id, e.agreement_mod_id, float(e.new_value)) for e in edits] == [
+            (edit.id, agreement_mod_id, 120000.0)
+        ]
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("380000.00")
+        # The join's FOR UPDATE refresh must not flush the correction early (autoflush is off),
+        # or the before_commit history hook would miss it.
+        amount_changes = [
+            r.changes["amount"]
+            for r in loaded_db.scalars(
+                select(OpsDBHistory)
+                .where(
+                    OpsDBHistory.row_key == str(bli.id),
+                    OpsDBHistory.class_name == type(bli).__name__,
+                    OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
+                )
+                .order_by(OpsDBHistory.id)
+            ).all()
+            if "amount" in (r.changes or {})
+        ]
+        assert amount_changes == [{"old": 500000.0, "new": 400000.0}, {"old": 400000.0, "new": 380000.0}]
+
+        # Once Pre-Award approval is requested, the agreement is locked and the mod is final.
+        pre_award = _active_tracker(loaded_db, agreement.id).get_step(ProcurementTrackerStepType.PRE_AWARD)
+        pre_award.pre_award_approval_requested = True
+        loaded_db.commit()
+        locked = _submit_de_obligation(basic_user_auth_client, bli.id, 130000.00)
+        assert locked.status_code == 400, locked.json
+        loaded_db.expire_all()
+        assert loaded_db.get(ContractBudgetLineItem, bli.id).amount == Decimal("380000.00")
+    finally:
+        _cleanup(loaded_db, agreement.id, other.id, other_sc)
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_after_award_approval_a_save_leaves_the_frozen_mods_edit_and_starts_a_new_one(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """Once the mod's Pre-Award is completed and its Award approved, the agreement unlocks while the
+    tracker stays ACTIVE. The mod is frozen: a save leaves its edit as it is and starts a new
+    pending edit, capped at what remains, that doesn't join the mod (OPS-6672)."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="FROZEN")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 100000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+        loaded_db.expire_all()
+        agreement_mod_id = loaded_db.get(ContractModificationRequest, mod_request_id).agreement_mod_id
+        frozen_edit = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).one()
+        assert frozen_edit.agreement_mod_id == agreement_mod_id
+
+        tracker = _active_tracker(loaded_db, agreement.id)
+        tracker.get_step(ProcurementTrackerStepType.PRE_AWARD).status = ProcurementTrackerStepStatus.COMPLETED
+        tracker.get_step(ProcurementTrackerStepType.AWARD).award_approval_status = "APPROVED"
+        loaded_db.commit()
+
+        over_cap = _submit_de_obligation(basic_user_auth_client, bli.id, 400000.01)
+        assert over_cap.status_code == 400, over_cap.json
+        response = _submit_de_obligation(basic_user_auth_client, bli.id, 50000.00)
+        assert response.status_code == 200, response.json
+        assert response.json["requested_de_obligation_amount"] == 50000.00
+        assert response.json["amount"] == 350000.00
+
+        loaded_db.expire_all()
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit)
+            .where(ContractModificationEdit.budget_line_item_id == bli.id)
+            .order_by(ContractModificationEdit.id)
+        ).all()
+        assert [(e.id, e.agreement_mod_id, float(e.new_value)) for e in edits] == [
+            (frozen_edit.id, agreement_mod_id, 100000.0),
+            (edits[1].id, None, 50000.0),
+        ]
+        assert float(edits[1].old_value) == 400000.0
+    finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)

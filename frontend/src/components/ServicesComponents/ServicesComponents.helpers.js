@@ -144,6 +144,24 @@ export function hasExecutingBudgetLines(servicesComponent, allBudgetLines = []) 
     return hasBudgetLineWithStatus(servicesComponent, allBudgetLines, BLI_STATUS.EXECUTING);
 }
 
+/**
+ * Whether a Services Component has any budget line in review (a pending change request): if so,
+ * it can't be deleted -- deleting it would unassign a line the Division Director is reviewing --
+ * so the delete icon should be disabled rather than reactively blocked after a click.
+ *
+ * @param {object} servicesComponent - A services component as returned by the API.
+ * @param {import('../../types/BudgetLineTypes').BudgetLine[]} allBudgetLines - Every BLI on the agreement.
+ * @returns {boolean}
+ */
+export function hasInReviewBudgetLines(servicesComponent, allBudgetLines = []) {
+    return (
+        servicesComponent?.id != null &&
+        allBudgetLines.some(
+            (budgetLine) => isOnServicesComponent(budgetLine, servicesComponent) && budgetLine.in_review === true
+        )
+    );
+}
+
 export function getServicesComponentLockedMessage(servicesComponent) {
     // Its own edits are in a contract modification in review: the API rejects changing or deleting
     // it until the modification is approved or declined (OPS-3268).
