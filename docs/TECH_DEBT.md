@@ -16,11 +16,11 @@ Ask this before filing an issue, and before scoring one.
 |---|---|
 | A bug of any severity, including security, authorization or data problems | File it as a bug with its S0–S3 severity from [REVIEW.md](REVIEW.md). |
 | A feature, a user story or a business-rule question | Put it in the product backlog. |
-| UX design or consistency work (alert placement, tooltips, copy case) | Label it `design-debt` for UX to prioritize. |
+| UX design or consistency work (alert placement, tooltips, copy case) | Label it `design-debt` for UX to prioritize. In this repo `design-debt` means UX work, even though Flexion's engineering guidance uses "design debt" as another name for tech debt. |
 | An epic, a research spike, or open-ended ("refactor the API to REST") | Break it into concrete issues first, or close it. |
 | No longer true, already done, or a duplicate | Close it, with a note saying why. |
 
-Debt is what's left: working code that costs us more than it should to change, test or run.
+Debt is what's left. Flexion defines it as **the gap between how well the team now understands the domain and the technology, and what the code reflects.** For example, the code models a business rule the way the team used to understand it, or uses a library in a way that fights it. Debt shows up as extra cost: every story that touches that code takes longer than it would if the code matched what we now know. That extra cost is the interest.
 
 ## Step 2: Score it
 
@@ -33,6 +33,8 @@ Score each item 0–3 on two scales:
 | 2 | Slows regular work or causes repeat bugs | 15–29 |
 | 3 | Blocks planned work, or makes S1 bugs likely | 30 or more |
 
+Interest is about delivery: how much the debt slows the stories we're building, or blocks ones we've planned.
+
 Get the hotspot count from the script, so everyone counts the same way (no merge commits, no test files):
 
 ```bash
@@ -41,7 +43,10 @@ Get the hotspot count from the script, so everyone counts the same way (no merge
 
 Then:
 
-- **Effort:** S = 1 (a day or two, one area of the code), M = 2 (up to a sprint, or several areas), L = 3 (more than a sprint, or needs its own plan).
+- **Effort:** score it by how much has to change, not by a time estimate:
+  - **S = 1:** one localized change, with no new design decisions.
+  - **M = 2:** several steps or files, still with no new design decisions.
+  - **L = 3:** cross-cutting, or needs a new abstraction or design decision.
 - **Deadline:** add 1 if an outside date forces the work, such as a deprecation or a dependency reaching end of life.
 - **Score = (Interest + Hotspot + Deadline) ÷ Effort.**
 
@@ -51,11 +56,15 @@ Then:
 |---|---|---|
 | 3 or more | **Now** | Fix it soon. |
 | 1.5 to under 3 | **Next** | Fix it after the Now items. |
-| Under 1.5 | **When touched** | Fix it inside a story that already changes the same files. |
+| Under 1.5 | **When touched** | Fix it inside a story that already changes the same files. Flexion's engineering guidance asks for this whenever a story's change runs through the debt. |
 
 The buckets are for sorting, not exact ranking. Two items at 2.5 and 2.7 are equal in practice.
 
 Ongoing programs, like raising test coverage, don't map to a set of files. They need a decision about how much time each sprint gets, not a score.
+
+## How much time debt gets
+
+The rubric orders the debt queue. It doesn't decide how much time debt gets: the team does. For reference, Flexion's default is to spend the first 20% of each sprint on OpEx and DevEx work, including debt ("pay yourselves first"), and to keep the list of known debt near zero instead of letting it pile up.
 
 ## Filing a debt issue
 
@@ -69,6 +78,11 @@ Use the `/create-issue` skill, or [the generic issue template](../.github/ISSUE_
 
 | Idea | Source |
 |---|---|
+| Debt is the gap between the team's understanding and the code; its interest is the extra cost per story | Flexion engineering guidance: the *Fundamentals of Technical Agility* training and the *Agile Engineering* note (internal) |
+| Fix debt inside the story whose change runs through it; spend the first 20% of each sprint on OpEx/DevEx; keep known debt near zero | Same Flexion guidance |
+| Debt is its own kind of backlog item, separate from user stories and from design debt | Flexion `flexion-product-base` plugin (vertical slicing guidance and the DevEx/OpEx issue skill, whose tech-debt pattern centers on velocity impact and future work blocked) |
+| Score effort by the scope of the change, not by a time estimate | Flexion `code-review-protocol` (from the `flexion-engineer-base` plugin), which `/ops-pr-review` already uses |
+| Code should make future change cheap | Flexion's Option-Enabling Architecture principles (`flexion-ai-architecture-principles` plugin) |
 | Pay down debt where the interest is highest, not where the code looks worst | Ward Cunningham's original debt metaphor; Kruchten, Nord & Ozkaya, *Managing Technical Debt* (SEI, 2019) |
 | Debt in frequently changed code costs the most | Tornhill & Borg, [Code Red](https://arxiv.org/abs/2203.04374) (TechDebt '22): low-quality code had 15x more defects, and resolving issues in it took 124% longer |
 | Metrics alone don't find debt, so keep engineers' judgment in | Jaspan & Green, [Defining, Measuring, and Managing Technical Debt](https://research.google/pubs/defining-measuring-and-managing-technical-debt/) (Google, IEEE Software, 2023) |
