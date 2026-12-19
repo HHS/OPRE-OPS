@@ -856,7 +856,8 @@ def test_delete_sc_blocked_with_in_review_bli_via_api(auth_client, loaded_db, te
 
 def test_delete_sc_locks_the_sc_then_its_budget_lines_before_the_guards(auth_client, loaded_db, test_service_component):
     """Without the budget line locks, a concurrent save could move a line to Executing (or open a
-    change request on it) after the guards read it, and the delete would unassign it. The SC is
+    change request on it) after the guards read it, and the delete would unassign it. So both the
+    Executing guard and the in-review change request guard must run after the line locks. The SC is
     locked before its budget lines, the order the edit bundle takes them in, to avoid a deadlock."""
     from sqlalchemy import event
 
@@ -894,7 +895,9 @@ def test_delete_sc_locks_the_sc_then_its_budget_lines_before_the_guards(auth_cli
     executing_guard = next(
         i for i, sql in enumerate(statements) if "budget_line_item.status IN" in sql and not sql.endswith("FOR UPDATE")
     )
+    in_review_guard = next(i for i, sql in enumerate(statements) if "FROM change_request JOIN budget_line_item" in sql)
     assert sc_lock < bli_lock < executing_guard
+    assert bli_lock < in_review_guard
 
     loaded_db.delete(loaded_db.get(ContractBudgetLineItem, bli_id))
     loaded_db.commit()
