@@ -75,8 +75,9 @@ def _prefer_step_value(step_value: Optional[str], fallback: Optional[str]) -> Op
     The step values (OPS-5892) are captured per award cycle by the COR at step 6 and
     approved as-entered by the Budget Team, so they describe *this* award. The fallbacks
     do not: the agreement-level ``po_number`` / ``task_order_number`` columns hold one
-    value shared by every cycle, only ever written by the legacy MAPS import, so on an
-    imported agreement they can predate the award being displayed.
+    value shared by every cycle (from the legacy MAPS import, then overwritten by each
+    approved award's non-blank step value), so they can describe a different cycle than
+    the one being displayed.
 
     Blank/whitespace-only step values count as absent — the columns are free-form
     ``String`` with no NOT NULL or CHECK constraint, and a step saved before OPS-5892
@@ -143,8 +144,8 @@ class AgreementAwardHistoryService:
         # SQLAlchemy returns a live ContractAgreement/AaAgreement, so these "just work".
         # They are the same value on every accordion (see Decision 1 in the story).
         # po_number/task_order_number are now only the fallback for a cycle whose AWARD
-        # step has no step-6 value of its own (OPS-5892); contract_number has no
-        # step-level counterpart and always comes from here.
+        # step has no step-6 value of its own (OPS-5892). contract_number always comes from
+        # here; award approval copies the step's contract number onto the agreement.
         po_number = agreement.po_number
         task_order_number = agreement.task_order_number
         contract_number = agreement.contract_number
