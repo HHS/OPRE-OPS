@@ -1134,6 +1134,85 @@
         },
       ],
     },
+    // Seeded for manual testing of de-obligations applying on save (OPS-6672): Awarded, with two
+    // OBLIGATED budget lines in FY 2044 and no pending
+    // edits. A tester can de-obligate one line and see it apply right away (amount, totals,
+    // spending by FY) while the fee and the CAN don't change; correct it or set it back to $0;
+    // send it to the Division Director; and, once a modification is in procurement, de-obligate
+    // the other line and see it join that modification.
+    {
+      id: 531,
+      name: "CONTRACT #531: De-obligation On Save Test Contract (OPS-6672)",
+      nick_name: "DEOB-ON-SAVE",
+      description: "Awarded contract with two OBLIGATED budget lines, seeded for manual testing of de-obligations applying when saved.",
+      product_service_code_id: 1,
+      agreement_reason: "NEW_REQ",
+      project_officer_id: 500,
+      alternate_project_officer_id: 522,
+      agreement_type: "CONTRACT",
+      project_id: 1002,
+      awarding_entity_id: 4,
+      created_by: 503,
+      contract_number: "CTDEOB531",
+      vendor_id: 100,
+      delivered_status: false,
+      contract_type: "FIRM_FIXED_PRICE",
+      contract_category: "RESEARCH",
+      service_requirement_type: "SEVERABLE",
+      support_contacts: [],
+      start_date: "2044-06-13T14:00:00",
+      end_date: "2045-06-13T14:00:00",
+      psc_contract_specialist: "PSC Contract Specialist",
+      cotr_id: 520,
+      po_number: "PO-DEOB-0531",
+      task_order_number: "TO-DEOB-0531",
+      // User Demo (a non-superuser) is on the team so a tester can de-obligate and send the
+      // modification to the Division Director.
+      team_members: [
+        {
+          tablename: "ops_user",
+          id: 521,
+        },
+      ],
+    },
+    // Awarded contract for manually testing a declined contract modification (OPS-6673),
+    // modeled on CONTRACT #525: one OBLIGATED budget line and no Planned lines, edits or
+    // contract mod requests. The tester adds a current-FY Planned line and changes the COR in
+    // the app, then sends and declines a modification; its Services Component starts in FY2027
+    // so the Planned line can be dated today. Keep it free of seeded edits and E2E use.
+    {
+      id: 532,
+      name: "CONTRACT #532: Decline Keeps Edits Test Contract (OPS-6673)",
+      nick_name: "DECLINE-KEEPS-EDITS",
+      description: "Awarded contract with one OBLIGATED budget line and no pending edits, seeded for manual testing that declining a contract modification keeps edits made after award.",
+      product_service_code_id: 1,
+      agreement_reason: "NEW_REQ",
+      project_officer_id: 500,
+      alternate_project_officer_id: 522,
+      agreement_type: "CONTRACT",
+      project_id: 1002,
+      awarding_entity_id: 4,
+      created_by: 503,
+      contract_number: "CTDECL532",
+      vendor_id: 100,
+      delivered_status: false,
+      contract_type: "FIRM_FIXED_PRICE",
+      contract_category: "RESEARCH",
+      service_requirement_type: "SEVERABLE",
+      support_contacts: [],
+      start_date: "2026-10-01T14:00:00",
+      end_date: "2045-06-13T14:00:00",
+      psc_contract_specialist: "PSC Contract Specialist",
+      cotr_id: 520,
+      po_number: "PO-DECL-532",
+      task_order_number: "TO-DECL-532",
+      team_members: [
+        {
+          tablename: "ops_user",
+          id: 521,
+        },
+      ],
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 25,
@@ -1529,6 +1608,27 @@
       period_start: "2044-06-13T14:00:00",
       period_end: "2045-06-13T14:00:00",
       agreement_id: 530,
+    },
+    {
+      // CONTRACT #531's one Services Component (OPS-6672 de-obligation on save fixture).
+      id: 76,
+      number: 1,
+      optional: false,
+      description: "Research and Analysis",
+      period_start: "2044-06-13T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 531,
+    },
+    {
+      // CONTRACT #532's one Services Component (OPS-6673 declined mod test fixture). Starts in
+      // FY2027 so a Planned line in the current fiscal year fits its period.
+      id: 77,
+      number: 1,
+      optional: false,
+      description: "Research and Analysis",
+      period_start: "2026-10-01T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 532,
     },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
@@ -1928,6 +2028,28 @@
       need_by_date: "2044-06-20",
       action_description: "Initial award for CONTRACT #524: SC Deletion Test Fixture (OPS-3268)",
       comments: "Seeded for manual testing of SC deletion on an Awarded agreement (OPS-3268).",
+      created_by: 503,
+    },
+    {
+      id: 125,
+      agreement_id: 531,
+      award_type: "NEW_AWARD",
+      status: "AWARDED",
+      date_awarded_obligated: "2044-06-20",
+      need_by_date: "2044-06-20",
+      action_description: "Initial award for CONTRACT #531: De-obligation On Save Test Contract (OPS-6672)",
+      comments: "Seeded for manual testing of de-obligations applying on save (OPS-6672).",
+      created_by: 503,
+    },
+    {
+      id: 126,
+      agreement_id: 532,
+      award_type: "NEW_AWARD",
+      status: "AWARDED",
+      date_awarded_obligated: "2044-06-20",
+      need_by_date: "2044-06-20",
+      action_description: "Initial award for CONTRACT #532: Decline Keeps Edits Test Contract (OPS-6673)",
+      comments: "Seeded for manual testing of a declined contract modification (OPS-6673).",
       created_by: 503,
     },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
@@ -19183,6 +19305,65 @@
       proc_shop_fee_percentage: 0,
       services_component_id: 75,
       procurement_action_id: 123,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // CONTRACT #531's two OBLIGATED budget lines (OPS-6672 de-obligation on save fixture), both in
+      // FY 2044 (a later FY would add project 1002 to FY-filtered project lists the project tests
+      // count). Explicit ids for the same reason as 90010 above.
+      id: 90016,
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 1",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 531,
+      amount: 500000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 76,
+      procurement_action_id: 125,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      id: 90017,
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 2",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 531,
+      amount: 250000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-08-15T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 76,
+      procurement_action_id: 125,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
+    {
+      // CONTRACT #532's one OBLIGATED budget line (OPS-6673 declined mod test fixture). Explicit
+      // id for the same reason as 90010 above.
+      id: 90018,
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 1",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 532,
+      amount: 500000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 77,
+      procurement_action_id: 126,
       on_hold: false,
       certified: false,
       closed: false,

@@ -24,7 +24,11 @@ import {
     getProcurementShopFeeTooltip,
     getProcurementShopLabel,
     calculateProcShopFeePercentage,
-    handleExport
+    handleExport,
+    getAmountBeforeDeObligation,
+    getNetAmount,
+    getTotalDeObligated,
+    getOriginalObligatedAmount
 } from "./budgetLines.helpers";
 import { budgetLine, agreement } from "../tests/data";
 import { formatDateNeeded } from "./utils";
@@ -1044,5 +1048,48 @@ describe("handleExport", () => {
         const budgetLineTrigger = await runExportCapturingFetch();
 
         expect(budgetLineTrigger).toHaveBeenCalledWith(expect.objectContaining({ enableObe: false }));
+    });
+});
+
+describe("de-obligation amount helpers (OPS-6672)", () => {
+    // A $500,000 line. A saved de-obligation is already off `amount`; the editor stages a change in
+    // requested_de_obligation_amount and keeps the saved one in _savedDeObligationAmount.
+    it.each([
+        ["never de-obligated", { amount: 500000, total_de_obligated_to_date: 0 }, [500000, 500000, 0, 500000]],
+        [
+            "$100,000 saved",
+            { amount: 400000, total_de_obligated_to_date: 100000, requested_de_obligation_amount: 100000 },
+            [500000, 400000, 100000, 500000]
+        ],
+        [
+            "saved $100,000 staged up to $150,000",
+            {
+                amount: 400000,
+                total_de_obligated_to_date: 100000,
+                requested_de_obligation_amount: 150000,
+                _savedDeObligationAmount: 100000
+            },
+            [500000, 350000, 150000, 500000]
+        ],
+        [
+            "saved $100,000 staged to $0",
+            {
+                amount: 400000,
+                total_de_obligated_to_date: 100000,
+                requested_de_obligation_amount: 0,
+                _savedDeObligationAmount: 100000
+            },
+            [500000, 500000, 0, 500000]
+        ],
+        [
+            "$100,000 final in an earlier modification",
+            { amount: 400000, total_de_obligated_to_date: 100000, requested_de_obligation_amount: null },
+            [400000, 400000, 100000, 500000]
+        ]
+    ])("%s", (_label, budgetLine, [before, net, totalDeObligated, original]) => {
+        expect(getAmountBeforeDeObligation(budgetLine)).toBe(before);
+        expect(getNetAmount(budgetLine)).toBe(net);
+        expect(getTotalDeObligated(budgetLine)).toBe(totalDeObligated);
+        expect(getOriginalObligatedAmount(budgetLine)).toBe(original);
     });
 });

@@ -77,6 +77,7 @@ export const ContainerModal = ({
             <div
                 className="usa-modal-wrapper is-visible"
                 role="dialog"
+                aria-modal="true"
                 id="ops-modal"
                 aria-labelledby="ops-modal-heading"
                 aria-describedby="ops-modal-description"
