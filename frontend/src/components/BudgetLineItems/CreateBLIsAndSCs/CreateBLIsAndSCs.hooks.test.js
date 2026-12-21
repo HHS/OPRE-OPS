@@ -10,16 +10,8 @@ const useSelectorMock = vi.fn();
 
 const addAgreementMock = vi.fn();
 const deleteAgreementMock = vi.fn();
-const updateBudgetLineItemMock = vi.fn();
-const addBudgetLineItemMock = vi.fn();
-const deleteBudgetLineItemMock = vi.fn();
-const deleteServicesComponentMock = vi.fn();
-const addServicesComponentMock = vi.fn();
-const updateServicesComponentMock = vi.fn();
-const addGrantNumberMock = vi.fn();
-const updateGrantNumberMock = vi.fn();
-const deleteGrantNumberMock = vi.fn();
-const submitDeObligationMock = vi.fn();
+const updateAgreementEditBundleMock = vi.fn();
+const submitDeObligationBundleMock = vi.fn();
 const useGetVersionQueryMock = vi.fn();
 const useGetServicesComponentsListQueryMock = vi.fn(() => ({ data: [] }));
 
@@ -67,16 +59,8 @@ vi.mock("react-router-dom", async (importOriginal) => {
 vi.mock("../../../api/opsAPI", () => ({
     useAddAgreementMutation: () => [addAgreementMock],
     useDeleteAgreementMutation: () => [deleteAgreementMock],
-    useUpdateBudgetLineItemMutation: () => [updateBudgetLineItemMock],
-    useAddBudgetLineItemMutation: () => [addBudgetLineItemMock],
-    useDeleteBudgetLineItemMutation: () => [deleteBudgetLineItemMock],
-    useDeleteServicesComponentMutation: () => [deleteServicesComponentMock],
-    useAddServicesComponentMutation: () => [addServicesComponentMock],
-    useUpdateServicesComponentMutation: () => [updateServicesComponentMock],
-    useAddGrantNumberMutation: () => [addGrantNumberMock],
-    useUpdateGrantNumberMutation: () => [updateGrantNumberMock],
-    useDeleteGrantNumberMutation: () => [deleteGrantNumberMock],
-    useSubmitDeObligationMutation: () => [submitDeObligationMock],
+    useUpdateAgreementEditBundleMutation: () => [updateAgreementEditBundleMock],
+    useSubmitDeObligationBundleMutation: () => [submitDeObligationBundleMock],
     useGetVersionQuery: (...args) => useGetVersionQueryMock(...args),
     useGetServicesComponentsListQuery: (...args) => useGetServicesComponentsListQueryMock(...args)
 }));
@@ -210,6 +194,9 @@ describe("useCreateBLIsAndSCs", () => {
             })
         );
         deleteAgreementMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+        // Default: every save succeeds unless a test overrides these to reject.
+        updateAgreementEditBundleMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+        submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
         // Default: capability OFF and version query resolved.
         useGetVersionQueryMock.mockReturnValue({
             data: { version: "1.0.0", skip_cr_for_draft_planned: false },
@@ -344,9 +331,7 @@ describe("useCreateBLIsAndSCs", () => {
             expect(result.current.isDeObligating).toBe(true);
         });
 
-        it("sends a staged de-obligation through its own endpoint on save, not the budget line update", async () => {
-            submitDeObligationMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+        it("sends a staged de-obligation through its own bundle endpoint on save, excluded from the edit bundle", async () => {
             const { result } = renderSubject({
                 budgetLines: [obligatedLine],
                 servicesComponents: [],
@@ -359,12 +344,46 @@ describe("useCreateBLIsAndSCs", () => {
                 await result.current.handleSave(false);
             });
 
-            expect(submitDeObligationMock).toHaveBeenCalledWith({
-                id: obligatedLine.id,
-                requestedAmount: 100000,
-                lineDescription: undefined
+            expect(submitDeObligationBundleMock).toHaveBeenCalledWith([
+                {
+                    id: obligatedLine.id,
+                    requestedAmount: 100000,
+                    lineDescription: undefined
+                }
+            ]);
+            const editBundleCall = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+            expect(editBundleCall.data.budget_line_items.update).toEqual([]);
+        });
+
+        // OPS-6552: the edit-bundle and de-obligation bundle are each atomic on their own, but
+        // not atomic with each other -- a rejected de-obligation bundle after the edit-bundle has
+        // already committed must say so, not read like nothing was saved.
+        it("discloses that the edit-bundle already saved when the de-obligation bundle then fails", async () => {
+            const rtkError = {
+                status: 400,
+                data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
+            };
+            submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine],
+                servicesComponents: [],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
             });
-            expect(updateBudgetLineItemMock).not.toHaveBeenCalled();
+            startDeObligation(result);
+            stageDeObligation(result, 100000);
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            expect(updateAgreementEditBundleMock).toHaveBeenCalled();
+            expect(submitDeObligationBundleMock).toHaveBeenCalled();
+            expect(setAlertMock).toHaveBeenLastCalledWith({
+                type: "error",
+                heading: "Error",
+                message:
+                    "Your budget line, services component, and grant number changes were saved. However, the de-obligation request could not be processed: Amount too large"
+            });
         });
 
         // OPS-6489: putting a line back at its original amount ($0 de-obligated) isn't a
@@ -373,7 +392,6 @@ describe("useCreateBLIsAndSCs", () => {
             const linePendingDeObligation = { ...obligatedLine, requested_de_obligation_amount: 100000 };
 
             it("does not for $0 on a line with a saved pending de-obligation, and still sends the $0", async () => {
-                submitDeObligationMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
                 const { result } = renderSubject({
                     budgetLines: [linePendingDeObligation],
                     servicesComponents: [],
@@ -389,11 +407,13 @@ describe("useCreateBLIsAndSCs", () => {
                     await result.current.handleSave(false);
                 });
 
-                expect(submitDeObligationMock).toHaveBeenCalledWith({
-                    id: obligatedLine.id,
-                    requestedAmount: 0,
-                    lineDescription: undefined
-                });
+                expect(submitDeObligationBundleMock).toHaveBeenCalledWith([
+                    {
+                        id: obligatedLine.id,
+                        requestedAmount: 0,
+                        lineDescription: undefined
+                    }
+                ]);
             });
 
             it("does not when an amount staged this session is changed back to $0", () => {
@@ -453,7 +473,6 @@ describe("useCreateBLIsAndSCs", () => {
 
         // Figma leaves Description editable on an Obligated line (OPS-6488).
         it("sends an edited description with the de-obligation", async () => {
-            submitDeObligationMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
             const { result } = renderSubject({
                 budgetLines: [{ ...obligatedLine, line_description: "Old" }],
                 servicesComponents: [],
@@ -474,11 +493,13 @@ describe("useCreateBLIsAndSCs", () => {
                 await result.current.handleSave(false);
             });
 
-            expect(submitDeObligationMock).toHaveBeenCalledWith({
-                id: obligatedLine.id,
-                requestedAmount: 100000,
-                lineDescription: "New description"
-            });
+            expect(submitDeObligationBundleMock).toHaveBeenCalledWith([
+                {
+                    id: obligatedLine.id,
+                    requestedAmount: 100000,
+                    lineDescription: "New description"
+                }
+            ]);
         });
     });
 
@@ -930,8 +951,6 @@ describe("useCreateBLIsAndSCs", () => {
                     services_components: [{ number: 3, optional: false, display_title: "Services Component 3" }],
                     budget_line_items: [{ id: "temp-1", status: "PLANNED", services_component_number: 3 }]
                 });
-                addServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 31, number: 3 }) });
-                addBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
                 const { result } = renderAwarded();
 
                 await act(async () => {
@@ -955,7 +974,7 @@ describe("useCreateBLIsAndSCs", () => {
                     status: 400,
                     data: Object.freeze({ message: "Validation failed", errors: { services_component: [reason] } })
                 });
-                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                updateAgreementEditBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
                 const { result } = renderAwarded();
 
                 await act(async () => {
@@ -973,7 +992,7 @@ describe("useCreateBLIsAndSCs", () => {
                     deleted_services_components_ids: [21]
                 });
                 const rtkError = { status: 400, data: { errors: { services_component: ["Name <b>x</b> & y"] } } };
-                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                updateAgreementEditBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
                 const { result } = renderAwarded();
 
                 await act(async () => {
@@ -993,7 +1012,7 @@ describe("useCreateBLIsAndSCs", () => {
                     services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
                 });
                 const rtkError = { status: 400, data: { errors: { services_component: ["Name <b>x</b> & y"] } } };
-                updateServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+                updateAgreementEditBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
                 const { result } = renderAwarded();
 
                 await act(async () => {
@@ -1028,7 +1047,9 @@ describe("useCreateBLIsAndSCs", () => {
                     ...editAgreementMockData,
                     services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
                 });
-                updateServicesComponentMock.mockReturnValue({ unwrap: () => Promise.reject(Object.freeze(rejection)) });
+                updateAgreementEditBundleMock.mockReturnValue({
+                    unwrap: () => Promise.reject(Object.freeze(rejection))
+                });
                 const { result } = renderAwarded();
 
                 await act(async () => {
@@ -1038,78 +1059,14 @@ describe("useCreateBLIsAndSCs", () => {
                 expect(setAlertMock).toHaveBeenLastCalledWith(expectedAlert);
             });
 
-            it("deletes services components only after the budget line deletes finish", async () => {
-                useEditAgreementMock.mockReturnValue({
-                    ...editAgreementMockData,
-                    services_components: [{ id: 11, number: 1 }],
-                    deleted_services_components_ids: [21],
-                    deleted_budget_line_items_ids: [710]
-                });
-                let finishBudgetLineDelete;
-                deleteBudgetLineItemMock.mockReturnValue({
-                    unwrap: () => new Promise((resolve) => (finishBudgetLineDelete = resolve))
-                });
-                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-                const { result } = renderAwarded();
-
-                let save;
-                await act(async () => {
-                    save = result.current.handleSave(false);
-                });
-                expect(deleteBudgetLineItemMock).toHaveBeenCalledWith(710);
-                expect(deleteServicesComponentMock).not.toHaveBeenCalled();
-
-                await act(async () => {
-                    finishBudgetLineDelete({});
-                    await save;
-                });
-                expect(deleteServicesComponentMock).toHaveBeenCalledWith(21);
-            });
-
-            // A rejected delete must not end the save (and leave edit mode) while a sibling delete is
-            // still in flight: the page would then read the API as idle while RTK still holds that
-            // delete's cache invalidation, and reopening the editor could seed it with stale data.
-            it("waits for every delete in a group to finish before reporting a failed delete", async () => {
-                useEditAgreementMock.mockReturnValue({
-                    ...editAgreementMockData,
-                    services_components: [],
-                    deleted_services_components_ids: [21, 22]
-                });
-                let finishSecondDelete;
-                deleteServicesComponentMock.mockImplementation((id) => ({
-                    unwrap: () =>
-                        id === 21
-                            ? Promise.reject(Object.freeze({ status: 400, data: { message: "blocked" } }))
-                            : new Promise((resolve) => (finishSecondDelete = resolve))
-                }));
-                const { result } = renderAwarded();
-
-                let save;
-                await act(async () => {
-                    save = result.current.handleSave(false);
-                    // Let the save run up to the pending delete.
-                    await new Promise((resolve) => setTimeout(resolve, 0));
-                });
-                expect(finishSecondDelete).toBeTypeOf("function");
-                expect(deleteServicesComponentMock).toHaveBeenCalledWith(21);
-                expect(deleteServicesComponentMock).toHaveBeenCalledWith(22);
-                expect(setIsEditModeMock).not.toHaveBeenCalled();
-                expect(setAlertMock).not.toHaveBeenCalled();
-
-                await act(async () => {
-                    finishSecondDelete({});
-                    await save;
-                });
-                expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
-                expect(setIsEditModeMock).toHaveBeenCalledWith(false);
-            });
-
             // Regression: deleting an SC with a non-Draft BL (OPS-3268) clears that BL's SC link
             // locally (editor reducer). That link clearing alone must not be sent as a BLI update:
             // the backend already nulls it via the FK as part of the SC delete, and for an
             // Obligated/Executing BL a non-superuser's update would be rejected outright, blocking
-            // the whole save (including the SC delete itself).
-            it("does not update a budget line's services component link when it was only cleared by its SC's deletion", async () => {
+            // the whole save (including the SC delete itself). (The field-stripping/dirty-check
+            // logic itself is buildEditBundleSlice's, covered in CreateBLIsAndSCs.helpers.test.js;
+            // this just confirms the hook wires the live link-cleared state into the one bundle call.)
+            it("does not include a budget line's services component link in the edit bundle when it was only cleared by its SC's deletion", async () => {
                 const original = {
                     id: 710,
                     status: "OBLIGATED",
@@ -1127,19 +1084,19 @@ describe("useCreateBLIsAndSCs", () => {
                     deleted_services_components_ids: [21],
                     budget_line_items: [linkCleared]
                 });
-                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
                 const { result } = renderAwarded([original]);
 
                 await act(async () => {
                     await result.current.handleSave(false);
                 });
 
-                expect(updateBudgetLineItemMock).not.toHaveBeenCalled();
-                expect(deleteServicesComponentMock).toHaveBeenCalledWith(21);
+                const { data } = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+                expect(data.budget_line_items.update).toEqual([]);
+                expect(data.services_components.delete).toEqual([21]);
             });
 
             // A genuine edit on the same line still goes through, alongside the SC delete.
-            it("still updates a budget line for its own change even when its SC is also being deleted", async () => {
+            it("still includes a budget line's own change in the edit bundle even when its SC is also being deleted", async () => {
                 const original = {
                     id: 710,
                     status: "IN_EXECUTION",
@@ -1159,15 +1116,14 @@ describe("useCreateBLIsAndSCs", () => {
                     deleted_services_components_ids: [21],
                     budget_line_items: [edited]
                 });
-                updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-                deleteServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
                 const { result } = renderAwarded([original]);
 
                 await act(async () => {
                     await result.current.handleSave(false);
                 });
 
-                expect(updateBudgetLineItemMock).toHaveBeenCalled();
+                const { data } = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+                expect(data.budget_line_items.update).toEqual([expect.objectContaining({ id: 710, amount: 150000 })]);
             });
 
             it("does not flag SC changes for a superuser", () => {
@@ -1869,7 +1825,7 @@ describe("useCreateBLIsAndSCs", () => {
         expect(sc).toHaveProperty("ref", "Base Period 1");
     });
 
-    it("does not send UI-only fields in services_components when editing an existing agreement", async () => {
+    it("sends a correctly-shaped edit bundle (no UI-only fields) when editing an existing agreement", async () => {
         useEditAgreementMock.mockReturnValue({
             agreement: { id: 42, team_members: [] },
             services_components: [
@@ -1906,9 +1862,6 @@ describe("useCreateBLIsAndSCs", () => {
             deleted_budget_line_items_ids: []
         });
 
-        addServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 88, number: 1 }) });
-        updateServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 77, number: 2 }) });
-
         const { result } = renderHook(() =>
             useCreateBLIsAndSCs(
                 true,
@@ -1932,8 +1885,11 @@ describe("useCreateBLIsAndSCs", () => {
             await result.current.handleSave(false);
         });
 
-        expect(addServicesComponentMock).toHaveBeenCalled();
-        const createdSc = addServicesComponentMock.mock.calls[0][0];
+        expect(updateAgreementEditBundleMock).toHaveBeenCalled();
+        const { id, data } = updateAgreementEditBundleMock.mock.calls[0][0];
+        expect(id).toBe(42);
+
+        const createdSc = data.services_components.create[0];
         expect(createdSc).not.toHaveProperty("has_changed");
         expect(createdSc).not.toHaveProperty("popStartDate");
         expect(createdSc).not.toHaveProperty("popEndDate");
@@ -1941,14 +1897,13 @@ describe("useCreateBLIsAndSCs", () => {
         expect(createdSc).not.toHaveProperty("display_title");
         expect(createdSc).toHaveProperty("number", 1);
 
-        expect(updateServicesComponentMock).toHaveBeenCalled();
-        const updateCall = updateServicesComponentMock.mock.calls[0][0];
-        expect(updateCall.data).not.toHaveProperty("has_changed");
-        expect(updateCall.data).not.toHaveProperty("popStartDate");
-        expect(updateCall.data).not.toHaveProperty("popEndDate");
-        expect(updateCall.data).not.toHaveProperty("mode");
-        expect(updateCall.data).not.toHaveProperty("display_title");
-        expect(updateCall.data).toHaveProperty("number", 2);
+        const updatedSc = data.services_components.update[0];
+        expect(updatedSc).not.toHaveProperty("has_changed");
+        expect(updatedSc).not.toHaveProperty("popStartDate");
+        expect(updatedSc).not.toHaveProperty("popEndDate");
+        expect(updatedSc).not.toHaveProperty("mode");
+        expect(updatedSc).not.toHaveProperty("display_title");
+        expect(updatedSc).toMatchObject({ id: 77, number: 2 });
     });
 
     describe("delete routed to approval (issue #5819 / PR #5832)", () => {
@@ -2029,11 +1984,6 @@ describe("useCreateBLIsAndSCs", () => {
         });
 
         it("saving after a PLANNED delete shows 'Changes Sent to Approval', not 'Agreement Updated'", async () => {
-            deleteBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-            // That shared data's services_component has no created_on, so the flow treats it as new and
-            // calls addServicesComponent().unwrap() before the BLI work; mock it so the save completes.
-            addServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 11, number: 1 }) });
             useEditAgreementMock.mockReturnValue({
                 ...editAgreementMockData,
                 budget_line_items: [existingBli("PLANNED")]
@@ -2067,15 +2017,11 @@ describe("useCreateBLIsAndSCs", () => {
             expect(successCall).toBeDefined();
             expect(successCall.heading).toBe("Changes Sent to Approval");
             expect(successCall.redirectUrl).toBe("/agreements/1/budget-lines");
-            expect(deleteBudgetLineItemMock).toHaveBeenCalled();
+            const { data } = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+            expect(data.budget_line_items.delete).toContain(existingBli("PLANNED").id);
         });
 
         it("saving after a DRAFT delete shows 'Agreement Updated'", async () => {
-            deleteBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-            // That shared data's services_component has no created_on, so the flow treats it as new and
-            // calls addServicesComponent().unwrap() before the BLI work; mock it so the save completes.
-            addServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 11, number: 1 }) });
             useEditAgreementMock.mockReturnValue({
                 ...editAgreementMockData,
                 budget_line_items: [existingBli("DRAFT")]
@@ -2109,8 +2055,6 @@ describe("useCreateBLIsAndSCs", () => {
         });
 
         it("showSuccessMessage uses blocker.location.pathname as redirectUrl when savedViaModal is true", async () => {
-            addServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 11, number: 1 }) });
-
             const { result } = renderSubject({ continueOverRide: undefined });
 
             setAlertMock.mockClear();
@@ -2125,9 +2069,9 @@ describe("useCreateBLIsAndSCs", () => {
             expect(successCall.redirectUrl).toBe("/agreements/1");
         });
 
-        it("handleFinancialSnapshotChanges redirects to budget-lines after modal confirm (suppressSuccessAlert path)", async () => {
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-
+        // suppressSuccessAlert is used by the saveTrigger/onSaved batch-save path (CreateBLIsAndSCs.jsx),
+        // which reports completion via its own `onSaved` callback rather than reading an alert.
+        it("suppresses the success alert for the modal-confirm path when suppressSuccessAlert=true", async () => {
             useEditAgreementMock.mockReturnValue({
                 agreement: { id: 1, team_members: [] },
                 services_components: [],
@@ -2173,16 +2117,14 @@ describe("useCreateBLIsAndSCs", () => {
                 await savePromise;
             });
 
-            const successCall = setAlertMock.mock.calls.map((c) => c[0]).find((a) => a.type === "success");
-            expect(successCall?.redirectUrl).toBe("/agreements/1/budget-lines");
+            expect(updateAgreementEditBundleMock).toHaveBeenCalled();
+            expect(setAlertMock).not.toHaveBeenCalled();
         });
 
         // Regression: the footer button's contract-modification confirm passes approvalConfirmed.
         // It must skip the Division-Director modal but still redirect to the budget-lines URL,
         // not the blocker's (undefined) destination the savedViaModal path uses.
         it("handleSave with approvalConfirmed sends to approval without the modal and redirects to budget-lines", async () => {
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-
             useEditAgreementMock.mockReturnValue({
                 agreement: { id: 1, team_members: [] },
                 services_components: [],
@@ -2215,7 +2157,7 @@ describe("useCreateBLIsAndSCs", () => {
             });
 
             expect(result.current.showModal).toBe(false);
-            expect(updateBudgetLineItemMock).toHaveBeenCalled();
+            expect(updateAgreementEditBundleMock).toHaveBeenCalled();
             const successCalls = setAlertMock.mock.calls.map((c) => c[0]).filter((a) => a.type === "success");
             expect(successCalls.length).toBeGreaterThan(0);
             successCalls.forEach((call) => {
@@ -2224,11 +2166,11 @@ describe("useCreateBLIsAndSCs", () => {
             });
         });
 
-        it("shows the specific partial-failure alert, not a generic one, when an approval-routed update rejects via the unsaved-changes modal with suppressErrorAlert=true (regression)", async () => {
-            // Before this fix, sendExistingBLIsToApproval's own throw (for the partial-failure
-            // branch below) re-entered its own catch block, which immediately overwrote the
-            // "Error Sending Agreement Edits" alert with a generic "An error occurred..." one.
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.reject(new Error("network error")) });
+        // Regression (OPS-6552): a rejected atomic save confirmed via the Division-Director modal
+        // must propagate to handleSave's caller when suppressErrorAlert=true, without handleSave
+        // itself setting any alert — the caller (e.g. the unsaved-changes blocker) owns that.
+        it("rethrows without setting an alert when suppressErrorAlert=true and the edit bundle rejects via the modal confirm", async () => {
+            updateAgreementEditBundleMock.mockReturnValue({ unwrap: () => Promise.reject(new Error("network error")) });
 
             useEditAgreementMock.mockReturnValue({
                 agreement: { id: 1, team_members: [] },
@@ -2259,8 +2201,6 @@ describe("useCreateBLIsAndSCs", () => {
 
             let savePromise;
             act(() => {
-                // suppressErrorAlert=true isolates the assertion to the alert set inside
-                // sendExistingBLIsToApproval, rather than handleSave's own outer catch.
                 savePromise = result.current.handleSave(false, true, true);
                 // Attach a catch immediately so Node doesn't flag this as an unhandled
                 // rejection during the microtask window before the awaits below run.
@@ -2275,18 +2215,12 @@ describe("useCreateBLIsAndSCs", () => {
                 await result.current.modalProps.handleConfirm();
             });
 
-            await act(async () => {
-                await savePromise.catch(() => {});
-            });
-
-            const errorAlerts = setAlertMock.mock.calls.map((c) => c[0]).filter((a) => a.type === "error");
-            expect(errorAlerts).toHaveLength(1);
-            expect(errorAlerts[0].heading).toBe("Error Sending Agreement Edits");
+            await expect(savePromise).rejects.toThrow("network error");
+            expect(setAlertMock).not.toHaveBeenCalled();
         });
     });
 
     it("redirects to the blocker's pending destination when saved via the unsaved-changes modal (regression: blocker.nextLocation typo)", async () => {
-        addServicesComponentMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 11, number: 1 }) });
         const { result } = renderSubject({
             selectedAgreement: { id: 1, agreement_type: "CONTRACT" },
             continueOverRide: undefined
@@ -2304,7 +2238,7 @@ describe("useCreateBLIsAndSCs", () => {
         expect(successCall.redirectUrl).toBe("/agreements/1");
     });
 
-    it("flushes grant number create, update, and delete to the API when editing an existing grant agreement", async () => {
+    it("sends grant number create, update, and delete in the same edit bundle when editing an existing grant agreement", async () => {
         useEditAgreementMock.mockReturnValue({
             agreement: { id: 42, team_members: [] },
             services_components: [],
@@ -2339,10 +2273,6 @@ describe("useCreateBLIsAndSCs", () => {
             deleted_budget_line_items_ids: []
         });
 
-        addGrantNumberMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 66, number: 1 }) });
-        updateGrantNumberMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 55, number: 2 }) });
-        deleteGrantNumberMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-
         const { result } = renderHook(() =>
             useCreateBLIsAndSCs(
                 true,
@@ -2366,9 +2296,10 @@ describe("useCreateBLIsAndSCs", () => {
             await result.current.handleSave(false);
         });
 
+        const { data } = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+
         // New grant number created without UI-only fields.
-        expect(addGrantNumberMock).toHaveBeenCalled();
-        const createdGn = addGrantNumberMock.mock.calls[0][0];
+        const createdGn = data.grant_numbers.create[0];
         expect(createdGn).not.toHaveProperty("has_changed");
         expect(createdGn).not.toHaveProperty("popStartDate");
         expect(createdGn).not.toHaveProperty("popEndDate");
@@ -2376,15 +2307,13 @@ describe("useCreateBLIsAndSCs", () => {
         expect(createdGn).not.toHaveProperty("display_title");
         expect(createdGn).toHaveProperty("number", 1);
 
-        // Changed grant number PATCHed.
-        expect(updateGrantNumberMock).toHaveBeenCalled();
-        const updateGnCall = updateGrantNumberMock.mock.calls[0][0];
-        expect(updateGnCall.id).toBe(55);
-        expect(updateGnCall.data).not.toHaveProperty("has_changed");
-        expect(updateGnCall.data).toHaveProperty("number", 2);
+        // Changed grant number included.
+        const updatedGn = data.grant_numbers.update[0];
+        expect(updatedGn).not.toHaveProperty("has_changed");
+        expect(updatedGn).toMatchObject({ id: 55, number: 2 });
 
-        // Removed grant number deleted.
-        expect(deleteGrantNumberMock).toHaveBeenCalledWith(99);
+        // Removed grant number included.
+        expect(data.grant_numbers.delete).toEqual([99]);
     });
 
     it("reassigns a grant BLI to the selected grant number on edit (regression: stale grant_number_id)", () => {
@@ -2467,8 +2396,6 @@ describe("useCreateBLIsAndSCs", () => {
             deleted_budget_line_items_ids: []
         });
 
-        addBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({ id: 1 }) });
-
         const { result } = renderHook(() =>
             useCreateBLIsAndSCs(
                 true,
@@ -2504,7 +2431,8 @@ describe("useCreateBLIsAndSCs", () => {
         });
 
         // BLI is saved with grant_number_id: null — disassociated, not errored.
-        expect(addBudgetLineItemMock).toHaveBeenCalledWith(expect.objectContaining({ grant_number_id: null }));
+        const { data } = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+        expect(data.budget_line_items.create).toContainEqual(expect.objectContaining({ grant_number_id: null }));
         expect(setAlertMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: "error" }));
     });
 
@@ -2527,9 +2455,6 @@ describe("useCreateBLIsAndSCs", () => {
         };
 
         it("settles handleSave instead of hanging forever when the blocker engages while the modal is open", async () => {
-            // Explicit, not spread from editAgreementMockData: its default services_components
-            // entry has no created_on, so persistPartitionedEntities would try to create it too,
-            // via addServicesComponentMock, which no test here configures a resolved value for.
             useEditAgreementMock.mockReturnValue({
                 agreement: { id: 1, team_members: [] },
                 services_components: [],
@@ -2569,151 +2494,7 @@ describe("useCreateBLIsAndSCs", () => {
 
             expect(result.current.hasUnsavedChanges).toBe(false);
             // Abandoned like "Continue Editing" — nothing was actually sent to approval.
-            expect(updateBudgetLineItemMock).not.toHaveBeenCalled();
-        });
-
-        it("does not re-create a new budget line a second handleSave call already created once (prevents a duplicate write)", async () => {
-            addBudgetLineItemMock.mockReturnValue({
-                unwrap: () => Promise.resolve({ id: 999, created_on: "2026-02-01" })
-            });
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-
-            useEditAgreementMock.mockReturnValue({
-                agreement: { id: 1, team_members: [] },
-                services_components: [],
-                deleted_services_components_ids: [],
-                grant_numbers: [],
-                deleted_grant_numbers_ids: [],
-                budget_line_items: [
-                    plannedLineNeedingApproval,
-                    // Not-yet-persisted BLI (no created_on) in the same save as the one above.
-                    { id: "temp-new-1", status: "DRAFT", amount: 500, grant_number_number: null }
-                ],
-                deleted_budget_line_items_ids: []
-            });
-
-            const { result, rerender } = renderSubject({ continueOverRide: undefined });
-
-            await waitFor(() => {
-                expect(result.current.tempBudgetLines).toHaveLength(2);
-            });
-
-            let firstSavePromise;
-            act(() => {
-                firstSavePromise = result.current.handleSave(false, false, true);
-            });
-
-            await waitFor(() => {
-                expect(result.current.showModal).toBe(true);
-            });
-            // The new BLI is created before the approval-gated step opens its modal.
-            expect(addBudgetLineItemMock).toHaveBeenCalledTimes(1);
-
-            // Browser Back interrupts the pending confirmation (same as the test above); the
-            // save-before-leaving modal's own "Save" button then calls handleSave again.
-            mockBlockerState = "blocked";
-            rerender();
-            await act(async () => {
-                await firstSavePromise;
-            });
-
-            await act(async () => {
-                await result.current.handleSave(true, true);
-            });
-
-            // The already-created new BLI must not be POSTed again.
-            expect(addBudgetLineItemMock).toHaveBeenCalledTimes(1);
-            // The approval-gated update for the existing BLI did go through on this second,
-            // uncontested save.
-            expect(updateBudgetLineItemMock).toHaveBeenCalled();
-        });
-    });
-
-    // OPS-1081 review round 8, S0 (found by independent review after round 7's "NOT BLOCKING"):
-    // persistPartitionedEntities' alreadyCreatedCache was keyed by `.id`, but a brand-new,
-    // not-yet-persisted SC/grant-number never has an id -- neither the add-form hooks nor
-    // AgreementEditorContext's reducers stamp one, unlike buildNewBudgetLineItem's client-side id
-    // for BLIs. So every new SC/grant-number in a save collapsed onto the single Map key
-    // `undefined`, and the LAST one's created response silently overwrote all the others'. A
-    // retried save (e.g. "Save" again after browser-back interrupts the first one) then resolved
-    // every new SC's/grant-number's link from that single surviving entry, nulling out any other
-    // budget line's link to one of the lost ones. Fixed by keying the cache on `.number` instead --
-    // already the identifier AgreementEditorContext's own update-reducers match new items on, and
-    // unique per agreement for both entity types.
-    describe("two new services components created in the same save (OPS-1081 review round 8, S0)", () => {
-        it("keeps both new SCs' created ids distinct across a retried save, instead of collapsing them onto one cache entry", async () => {
-            addServicesComponentMock.mockImplementation(({ number }) => ({
-                unwrap: () => Promise.resolve({ id: number === 3 ? 303 : 404, number })
-            }));
-            updateBudgetLineItemMock.mockReturnValue({ unwrap: () => Promise.resolve({}) });
-
-            // An already-persisted line, previously linked to a different SC, reassigned in this
-            // edit session to the new SC 3 above -- its services_component_id must be re-resolved
-            // from the (possibly corrupted) created-SC list on every save, including the retry.
-            const originalLine = {
-                id: 710,
-                status: "PLANNED",
-                in_review: false,
-                created_on: "2026-01-01",
-                services_component_id: 11,
-                amount: 500
-            };
-
-            useEditAgreementMock.mockReturnValue({
-                ...editAgreementMockData,
-                agreement: { id: 1, team_members: [] },
-                services_components: [
-                    { number: 3, display_title: "Services Component 3" },
-                    { number: 4, display_title: "Services Component 4" }
-                ],
-                budget_line_items: [{ ...originalLine, services_component_number: 3 }]
-            });
-
-            const { result } = renderHook(() =>
-                useCreateBLIsAndSCs(
-                    true,
-                    false,
-                    [originalLine],
-                    vi.fn(),
-                    goBackMock,
-                    vi.fn(),
-                    { id: 1, agreement_type: "CONTRACT", display_name: "AGR-1" },
-                    { fee_percentage: 5, abbr: "PSC" },
-                    setIsEditModeMock,
-                    "none",
-                    true,
-                    false,
-                    "Save & Exit",
-                    1
-                )
-            );
-
-            await waitFor(() => {
-                expect(result.current.tempBudgetLines).toHaveLength(1);
-            });
-
-            // First save: the cache is empty, so both new SCs are created and correctly cached --
-            // the existing line's link resolves to SC 3's real id.
-            await act(async () => {
-                await result.current.handleSave(false);
-            });
-            expect(addServicesComponentMock).toHaveBeenCalledTimes(2);
-            expect(updateBudgetLineItemMock).toHaveBeenLastCalledWith(
-                expect.objectContaining({ data: expect.objectContaining({ services_component_id: 303 }) })
-            );
-
-            // Retry (the editor's local state is never updated with server-assigned ids, so the
-            // same two "new" SCs are submitted again): both must still be recognized as
-            // already-created, not re-POSTed...
-            await act(async () => {
-                await result.current.handleSave(false);
-            });
-            expect(addServicesComponentMock).toHaveBeenCalledTimes(2);
-
-            // ...and SC 3's real id must survive the retry, not be silently replaced by SC 4's.
-            expect(updateBudgetLineItemMock).toHaveBeenLastCalledWith(
-                expect.objectContaining({ data: expect.objectContaining({ services_component_id: 303 }) })
-            );
+            expect(updateAgreementEditBundleMock).not.toHaveBeenCalled();
         });
     });
 

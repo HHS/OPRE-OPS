@@ -6,6 +6,7 @@ import {
     useGetAgreementByIdQuery,
     useGetGrantNumbersListQuery,
     useGetServicesComponentsListQuery,
+    useSubmitDeObligationBundleMutation,
     useUpdateAgreementEditBundleMutation
 } from "../../../api/opsAPI";
 import AgreementEditForm from "../../../components/Agreements/AgreementEditor/AgreementEditForm";
@@ -35,9 +36,11 @@ import EditorLoadingStatus from "../../../components/Agreements/AgreementEditor/
  * stepping through the Create Agreement wizard.
  *
  * On Save Changes, the page reads each child's bundle slice via a ref and fires a single
- * `PATCH /agreements/:id/edit-bundle`. The backend commits every change in one DB transaction —
- * any failure rolls back the whole thing, so this screen can never leave the agreement in a
- * partially-saved state.
+ * `PATCH /agreements/:id/edit-bundle`, which the backend commits in one DB transaction -- any
+ * failure rolls back the whole thing. A staged de-obligation on an Obligated budget line is
+ * never part of that bundle (Obligated lines aren't editable through it), so it's sent
+ * separately via its own atomic endpoint (OPS-6552) -- atomic on its own, but not atomic
+ * together with the edit-bundle call, matching CreateBLIsAndSCs.hooks.js's own save pipeline.
  *
  * Route: /agreements/review/:id/edit
  *
@@ -160,6 +163,10 @@ const EditAgreementAndBudgetLines = () => {
     });
 
     const [updateEditBundle] = useUpdateAgreementEditBundleMutation();
+    // De-obligations are never part of getSlice()'s edit-bundle payload (Obligated lines
+    // aren't editable through that generic bundle) -- this page must send them separately
+    // or a staged de-obligation is silently dropped (OPS-6552).
+    const [submitDeObligationBundle] = useSubmitDeObligationBundleMutation();
 
     useEffect(() => {
         if (agreement?.project_officer_id) {
@@ -239,6 +246,11 @@ const EditAgreementAndBudgetLines = () => {
         try {
             const bundle = buildBundle();
             const result = await updateEditBundle({ id: agreementId, data: bundle }).unwrap();
+
+            const deObligationItems = blisSliceRef.current?.getDeObligations?.() ?? [];
+            if (deObligationItems.length > 0) {
+                await submitDeObligationBundle(deObligationItems).unwrap();
+            }
 
             const { shouldRequestChange, oldProcurementShop, newProcurementShop } = procurementShopChangeState;
             if (shouldRequestChange && oldProcurementShop && newProcurementShop) {

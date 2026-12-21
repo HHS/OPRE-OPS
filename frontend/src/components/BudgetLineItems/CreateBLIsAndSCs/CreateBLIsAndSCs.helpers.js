@@ -1,5 +1,10 @@
 import cryptoRandomString from "crypto-random-string";
-import { cleanAgreementForApi, cleanBudgetLineItemsForApi, formatTeamMember } from "../../../helpers/agreement.helpers";
+import {
+    cleanAgreementForApi,
+    cleanBudgetLineItemForApi,
+    cleanBudgetLineItemsForApi,
+    formatTeamMember
+} from "../../../helpers/agreement.helpers";
 import { BLI_STATUS, budgetLinesTotal, getNetAmount } from "../../../helpers/budgetLines.helpers";
 import { escapeHtml, formatDateForApi, renderField } from "../../../helpers/utils";
 
@@ -206,65 +211,6 @@ export const isDeletionRoutedToApproval = (budgetLine, isSuperUser, tracksContra
 export const getBudgetLinesUrl = (agreementId) => `/agreements/${agreementId}/budget-lines`;
 
 /**
- *
- * @param {import("../../../types/BudgetLineTypes").BudgetLine} budgetLineItem
- * @param {Array<import("../../../types/ServicesComponents").ServicesComponents>} createdServiceComponents
- */
-export const addServiceComponentIdToBLI = (budgetLineItem, createdServiceComponents) => {
-    let matchServiceComponent;
-    // for new BLIs without a grouping label, match only on number
-    if (!budgetLineItem.serviceComponentGroupingLabel) {
-        matchServiceComponent = createdServiceComponents
-            .filter((serviceComponent) => !serviceComponent.sub_component)
-            .find((sC) => sC.number === budgetLineItem.services_component_number);
-    } else {
-        // for existing BLIs with a grouping label, match on full grouping label
-        matchServiceComponent = createdServiceComponents.find((sc) => {
-            const scGroupingLabel = sc.sub_component ? `${sc.number}-${sc.sub_component}` : `${sc.number}`;
-            return scGroupingLabel === budgetLineItem.serviceComponentGroupingLabel;
-        });
-    }
-
-    return {
-        ...budgetLineItem,
-        services_component_id: matchServiceComponent?.id ?? null,
-        services_component_number: undefined, // Remove this property immutably
-        serviceComponentGroupingLabel: undefined // Remove this property immutably
-    };
-};
-
-/**
- * Grant analog of addServiceComponentIdToBLI. Resolves grant_number_id by matching the
- * editor-state grant_number_number against the (possibly just-created) grant numbers and
- * strips the UI-only key. See plan §9/§11.
- * @param {import("../../../types/BudgetLineTypes").BudgetLine} budgetLineItem
- * @param {Array<import("../../../types/GrantNumbers").GrantNumber>} createdGrantNumbers
- */
-export const addGrantNumberIdToBLI = (budgetLineItem, createdGrantNumbers) => {
-    // For persisted BLIs (have a grant_number_id), prefer ID-based matching so a renamed
-    // grant number (same id, changed number) is not incorrectly disassociated on save.
-    if (budgetLineItem.grant_number_id != null) {
-        const byId = createdGrantNumbers.find((gn) => gn.id === budgetLineItem.grant_number_id);
-        return {
-            ...budgetLineItem,
-            grant_number_id: byId?.id ?? null,
-            grant_number_number: undefined
-        };
-    }
-    // New BLIs have no ID yet — fall back to number matching.
-    // When a grant number is deleted mid-edit its referencing BLIs retain their
-    // grant_number_number but the number no longer resolves. Mirror the SC path
-    // (addServiceComponentIdToBLI) and null the link so the BLI is disassociated
-    // rather than causing an error.
-    const matchGrantNumber = createdGrantNumbers.find((gn) => gn.number === budgetLineItem.grant_number_number);
-    return {
-        ...budgetLineItem,
-        grant_number_id: matchGrantNumber?.id ?? null,
-        grant_number_number: undefined
-    };
-};
-
-/**
  * Build the message(s) describing pending financial change requests for an alert, in bullet points.
  * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} tempBudgetLines - The temporary budget lines
  * @param {import("../../../types/CANTypes").CAN[]} cans - The CANs, used to resolve CAN display names
@@ -463,42 +409,6 @@ export const buildNewAgreementBudgetPayload = ({
 };
 
 /**
- * Resolve the services-component / grant-number links for an existing agreement's budget lines
- * once their (possibly just-created) SCs and grant numbers are known, ahead of sending the new
- * BLIs to the API.
- * @param {Object} args
- * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} args.tempBudgetLines
- * @param {boolean} args.isGrant
- * @param {Array<import("../../../types/ServicesComponents").ServicesComponents>} args.createdServiceComponents
- * @param {Array<import("../../../types/ServicesComponents").ServicesComponents>} args.existingServicesComponents
- * @param {Array<import("../../../types/GrantNumbers").GrantNumber>} args.createdGrantNumbers
- * @param {Array<import("../../../types/GrantNumbers").GrantNumber>} args.existingGrantNumbers
- * @returns {{newBudgetLineItemsWithIds: import("../../../types/BudgetLineTypes").BudgetLine[], existingBudgetLineItemsWithIds: import("../../../types/BudgetLineTypes").BudgetLine[]}}
- */
-export const linkBudgetLinesToApi = ({
-    tempBudgetLines,
-    isGrant,
-    createdServiceComponents,
-    existingServicesComponents,
-    createdGrantNumbers,
-    existingGrantNumbers
-}) => {
-    const newBudgetLineItems = tempBudgetLines.filter((budgetLineItem) => !("created_on" in budgetLineItem));
-    const existingBudgetLineItems = tempBudgetLines.filter((budgetLineItem) => "created_on" in budgetLineItem);
-    const allServicesComponents = [...createdServiceComponents, ...existingServicesComponents];
-    const allGrantNumbers = [...createdGrantNumbers, ...existingGrantNumbers];
-
-    // Grant BLIs link via grant_number_id; contract/other BLIs via services_component_id.
-    const addLinkToBLI = (bli) =>
-        isGrant ? addGrantNumberIdToBLI(bli, allGrantNumbers) : addServiceComponentIdToBLI(bli, allServicesComponents);
-
-    const newBudgetLineItemsWithIds = newBudgetLineItems.map((newBLI) => addLinkToBLI(newBLI));
-    const existingBudgetLineItemsWithIds = existingBudgetLineItems.map((existingBLI) => addLinkToBLI(existingBLI));
-
-    return { newBudgetLineItemsWithIds, existingBudgetLineItemsWithIds };
-};
-
-/**
  * Build the object-construction half of adding a new budget line item from the current form state.
  * @param {Object} args
  * @param {number|null} args.servicesComponentNumber
@@ -613,20 +523,19 @@ export const buildEditedBudgetLinePayload = ({
     // The SC dropdown only offers non-sub-component SCs, so an actual change here can only
     // ever land on a bare number. When the number is unchanged, preserve the original
     // grouping label as-is — it may carry a sub-component suffix (e.g. "2-A") that a bare
-    // number would not match in addServiceComponentIdToBLI, silently dropping the BLI's SC
-    // link on save.
+    // number would not match in buildEditBundleSlice's linkBliToSc, silently dropping the
+    // BLI's SC link on save.
     const serviceComponentGroupingLabel =
         servicesComponentNumber === currentBudgetLine.services_component_number
             ? currentBudgetLine.serviceComponentGroupingLabel
             : (servicesComponentNumber ?? 0).toString();
 
     // Keep grant_number_id in sync with the dropdown selection. Spreading currentBudgetLine
-    // alone would retain the BLI's original (stale) grant_number_id, and both save paths key
-    // off it: the non-bundle path's addGrantNumberIdToBLI resolves by id (ignoring the new
-    // selection), and the bundle dirty-check compares grant_number_id (treating a
-    // reassignment as no change). For an existing (persisted) grant number we stamp its id
-    // now; for a not-yet-persisted in-session grant number there is no id yet, so null it and
-    // let the save-time number/ref resolution link it.
+    // alone would retain the BLI's original (stale) grant_number_id, and buildEditBundleSlice's
+    // dirty-check compares grant_number_id directly (treating a reassignment as no change) before
+    // its own linkBliToGrantNumber resolves the number to a ref/id. For an existing (persisted)
+    // grant number we stamp its id now; for a not-yet-persisted in-session grant number there is
+    // no id yet, so null it and let the save-time number/ref resolution link it.
     const selectedGrantNumber = grantNumbers?.find((gn) => gn.number === grantNumberNumber);
     const reassignedGrantNumberId =
         selectedGrantNumber && "created_on" in selectedGrantNumber ? selectedGrantNumber.id : null;
@@ -722,5 +631,189 @@ export const buildDuplicatedBudgetLineItem = (budgetLine, loggedInUserFullName, 
         // edit/delete/duplicate icons stay enabled. Without this the row reads
         // _meta?.isEditable as undefined and renders the disabled icons. (issue #6020)
         _meta: { isEditable: true }
+    };
+};
+
+/**
+ * Build the payload for `PATCH /agreements/:id/edit-bundle` (services components, grant
+ * numbers, and budget line items create/update/delete buckets) from the editor's current
+ * state. Shared by `CreateBLIsAndSCs.jsx`'s `bundleSliceRef.getSlice` export (the review-flow
+ * edit page) and `useCreateBLIsAndSCs.hooks.js`'s save pipeline (OPS-6552), so every caller of
+ * the edit-bundle endpoint builds the exact same shape.
+ *
+ * De-obligation-changed budget lines are deliberately excluded from `budget_line_items.update`:
+ * Obligated lines are never editable through the generic bundle, so they're always sent to the
+ * separate, equally atomic de-obligation bundle endpoint instead (see `submitDeObligationBundle`
+ * in opsAPI.js). Including one here -- even if cleaning makes it look unchanged -- would risk
+ * double-applying a description edit that rode along with the de-obligation.
+ * @param {Object} args
+ * @param {Array<import("../../../types/ServicesComponents").ServicesComponents>} args.servicesComponents
+ * @param {Array<import("../../../types/GrantNumbers").GrantNumber>} args.grantNumbers
+ * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} args.tempBudgetLines
+ * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} args.budgetLines - The original (pre-edit) budget lines, for the dirty check.
+ * @param {number[]} args.deletedServicesComponentsIds
+ * @param {number[]} args.deletedGrantNumbersIds
+ * @param {Array<number|{id: number}>} args.deletedBudgetLines - Ids of deleted budget lines, or the deleted line objects themselves.
+ * @param {boolean} args.isGrant
+ * @returns {Object} The edit-bundle payload.
+ */
+export const buildEditBundleSlice = ({
+    servicesComponents,
+    grantNumbers,
+    tempBudgetLines,
+    budgetLines,
+    deletedServicesComponentsIds,
+    deletedGrantNumbersIds,
+    deletedBudgetLines,
+    isGrant
+}) => {
+    // Capture each new SC's ref BEFORE stripping UI-only fields. The ref is used
+    // by new BLIs to link to a not-yet-persisted SC via `services_component_ref`.
+    const newScsRaw = servicesComponents.filter((sc) => !("created_on" in sc));
+    const newScs = newScsRaw.map((sc) => ({
+        ...stripFormOnlyFields(sc),
+        ref: sc.display_title ?? String(sc.number ?? "")
+    }));
+    const changedScs = servicesComponents
+        .filter((sc) => "created_on" in sc && sc.has_changed)
+        .map((sc) => ({ id: sc.id, ...stripFormOnlyFields(sc) }));
+
+    // Grant numbers, mirroring the SC create/update buckets. Defined before the BLI
+    // link resolution so new grant BLIs can reference an in-bundle grant number's ref.
+    const newGns = grantNumbers
+        .filter((gn) => !("created_on" in gn))
+        .map((gn) => ({
+            ...stripFormOnlyFields(gn),
+            ref: gn.display_title ?? String(gn.number ?? "")
+        }));
+    const changedGns = grantNumbers
+        .filter((gn) => "created_on" in gn && gn.has_changed)
+        .map((gn) => ({ id: gn.id, ...stripFormOnlyFields(gn) }));
+
+    // For BLIs we need to resolve the SC link. New BLIs carry only
+    // `services_component_number`; the link is either:
+    //   - an existing persisted SC (use services_component_id directly), or
+    //   - a new SC in the same bundle (use services_component_ref).
+    const existingScByNumber = new Map(
+        servicesComponents.filter((sc) => "created_on" in sc).map((sc) => [sc.number, sc])
+    );
+    const newScByNumber = new Map(newScs.map((sc) => [sc.number, sc]));
+
+    const linkBliToSc = (bli) => {
+        if (bli.services_component_number == null) return {};
+        const existingSc = existingScByNumber.get(bli.services_component_number);
+        if (existingSc) {
+            return { services_component_id: existingSc.id };
+        }
+        const newSc = newScByNumber.get(bli.services_component_number);
+        if (newSc) {
+            return { services_component_ref: newSc.ref };
+        }
+        return {};
+    };
+
+    // Apply the SC link last so it wins over whatever services_component_id
+    // was present on the cleaned payload — for an existing BLI reassigned to
+    // a not-yet-persisted (in-bundle) SC, we must drop the stale id and emit
+    // services_component_ref instead.
+    const applyScLink = (cleaned, link) => {
+        const out = { ...cleaned, ...link };
+        if ("services_component_ref" in link) {
+            delete out.services_component_id;
+        }
+        return out;
+    };
+
+    // Grant analog of the SC link resolution above. A grant BLI carries
+    // grant_number_number in editor state; resolve it to either a persisted
+    // grant number's id or a not-yet-persisted (in-bundle) grant number's ref.
+    const existingGnByNumber = new Map(grantNumbers.filter((gn) => "created_on" in gn).map((gn) => [gn.number, gn]));
+    const newGnByNumber = new Map(newGns.map((gn) => [gn.number, gn]));
+
+    const linkBliToGrantNumber = (bli) => {
+        if (bli.grant_number_number == null) return {};
+        const existingGn = existingGnByNumber.get(bli.grant_number_number);
+        if (existingGn) {
+            return { grant_number_id: existingGn.id };
+        }
+        const newGn = newGnByNumber.get(bli.grant_number_number);
+        if (newGn) {
+            return { grant_number_ref: newGn.ref };
+        }
+        // The grant number was deleted mid-edit — disassociate the BLI by
+        // explicitly nulling grant_number_id, mirroring the SC path.
+        return { grant_number_id: null };
+    };
+
+    // Drop a stale grant_number_id when emitting a ref, mirroring applyScLink.
+    // When disassociating (grant_number_id: null), spread the explicit null so
+    // the cleaned payload doesn't keep a stale persisted id.
+    const applyGnLink = (cleaned, link) => {
+        const out = { ...cleaned, ...link };
+        if ("grant_number_ref" in link) {
+            delete out.grant_number_id;
+        }
+        return out;
+    };
+
+    // For grant agreements, link BLIs to grant numbers; otherwise to services components.
+    const applyBliLink = (cleaned, bli) =>
+        isGrant ? applyGnLink(cleaned, linkBliToGrantNumber(bli)) : applyScLink(cleaned, linkBliToSc(bli));
+
+    // De-obligation-changed BLIs never appear in create — they're always existing,
+    // persisted (Obligated) lines — but exclude them here too for symmetry with updatedBlis.
+    const newBlis = tempBudgetLines
+        .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
+        .map((bli) => {
+            const { data: cleaned } = cleanBudgetLineItemForApi(bli);
+            return applyBliLink(cleaned, bli);
+        });
+
+    // For the dirty check we compare cleaned-vs-cleaned so the UI-only
+    // decorations (services_component_number, grant_number_number,
+    // serviceComponentGroupingLabel, fees, _meta, etc.) don't make every existing
+    // BLI look "changed". Apply the link to updates as well so an existing BLI moved
+    // onto an in-bundle (newly-created) SC/grant number carries the appropriate ref.
+    // Excludes de-obligation-changed lines entirely: Obligated lines are never editable
+    // through the generic bundle, so they're always sent to the separate de-obligation
+    // bundle endpoint instead (OPS-6552).
+    const updatedBlis = tempBudgetLines
+        .filter((bli) => "created_on" in bli && !bli.deObligationChanged)
+        .map((bli) => {
+            const baseline = budgetLines.find((b) => b.id === bli.id);
+            const { id, data: cleaned } = cleanBudgetLineItemForApi(bli);
+            // Resolve the SC/grant link BEFORE the dirty check. The edit form only
+            // stamps services_component_number (a UI-only field clean() strips), not
+            // services_component_id — so comparing the pre-link payload would treat a
+            // newly-assigned SC as "unchanged" and silently drop it from the update.
+            const linked = applyBliLink(cleaned, bli);
+            if (baseline) {
+                // A deleted SC's cleared link alone isn't an edit to send.
+                const comparisonBaseline = clearDeletedServicesComponentLink(baseline, deletedServicesComponentsIds);
+                const { data: cleanedBaseline } = cleanBudgetLineItemForApi(comparisonBaseline);
+                if (JSON.stringify(linked) === JSON.stringify(cleanedBaseline)) {
+                    return null;
+                }
+            }
+            return { id, ...linked };
+        })
+        .filter(Boolean);
+
+    return {
+        services_components: {
+            create: newScs,
+            update: changedScs,
+            delete: deletedServicesComponentsIds
+        },
+        grant_numbers: {
+            create: newGns,
+            update: changedGns,
+            delete: deletedGrantNumbersIds
+        },
+        budget_line_items: {
+            create: newBlis,
+            update: updatedBlis,
+            delete: (deletedBudgetLines ?? []).map((bl) => bl?.id ?? bl)
+        }
     };
 };

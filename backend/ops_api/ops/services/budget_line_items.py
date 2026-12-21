@@ -1108,6 +1108,35 @@ class BudgetLineItemService:
             self.db_session.flush()
         return budget_line_item
 
+    def submit_de_obligation_bundle(self, items: list[dict[str, Any]]) -> list[BudgetLineItem]:
+        """Submit (or clear) de-obligation requests on multiple Obligated budget lines in one
+        transaction (OPS-6552).
+
+        Kept as its own endpoint, separate from ``AgreementEditBundleService`` -- Obligated
+        lines are never editable through the generic agreement/BLI bundle, and folding a
+        status-dependent special case into that resource-agnostic orchestrator would muddy it.
+        Delegates each item to ``submit_de_obligation`` with ``commit=False`` (which itself
+        only flushes), so a validation failure on any one line rolls back every line in the
+        same bundle rather than leaving some de-obligations applied and others not.
+
+        Each item is ``{"id": <bli_id>, "requested_amount": <float|None>, "line_description": <str>}``,
+        with ``line_description`` optional (omitted keeps the current description, matching
+        ``submit_de_obligation``).
+        """
+        budget_line_items = []
+        try:
+            for item in items:
+                line_description = item["line_description"] if "line_description" in item else _KEEP_DESCRIPTION
+                bli = self.submit_de_obligation(
+                    item["id"], item.get("requested_amount"), commit=False, line_description=line_description
+                )
+                budget_line_items.append(bli)
+            self.db_session.commit()
+        except Exception:
+            self.db_session.rollback()
+            raise
+        return budget_line_items
+
     def _validate_not_in_review_modification(self, budget_line_item: BudgetLineItem) -> None:
         # Not gated by ENABLE_MODIFIED_LOE_EDITS: a request already in review stays locked (#6585).
         if ContractModificationEditService(self.db_session).budget_line_in_review_modification(budget_line_item.id):

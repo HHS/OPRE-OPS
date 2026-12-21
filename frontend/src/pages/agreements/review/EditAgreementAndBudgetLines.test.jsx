@@ -48,6 +48,11 @@ let mockGrantNumbersResult = { data: [], error: null, isLoading: false };
 const updateBundleMock = vi.fn();
 let nextBundleResult = { resolveWith: { ok: true } };
 
+// Spy + result for the separate de-obligation bundle endpoint (OPS-6552). Only
+// called when CreateBLIsAndSCs' bundleSliceRef reports pending de-obligations.
+const submitDeObligationBundleMock = vi.fn();
+let nextDeObligationBundleResult = { resolveWith: {} };
+
 vi.mock("../../../api/opsAPI", () => ({
     useGetAgreementByIdQuery: () => mockAgreementResult,
     useGetServicesComponentsListQuery: () => mockServicesComponentsResult,
@@ -61,6 +66,19 @@ vi.mock("../../../api/opsAPI", () => ({
                         return Promise.reject(nextBundleResult.rejectWith);
                     }
                     return Promise.resolve(nextBundleResult.resolveWith);
+                }
+            };
+        }
+    ],
+    useSubmitDeObligationBundleMutation: () => [
+        (...args) => {
+            submitDeObligationBundleMock(...args);
+            return {
+                unwrap: () => {
+                    if (nextDeObligationBundleResult.rejectWith) {
+                        return Promise.reject(nextDeObligationBundleResult.rejectWith);
+                    }
+                    return Promise.resolve(nextDeObligationBundleResult.resolveWith);
                 }
             };
         }
@@ -92,6 +110,8 @@ let blisSlice = {
     services_components: { create: [], update: [], delete: [] },
     budget_line_items: { create: [], update: [], delete: [] }
 };
+// Tests set this to simulate a staged de-obligation on the Budget Lines child.
+let blisDeObligations = [];
 
 // simulateProcurementShopChange is set by tests to trigger onProcurementShopChangeStateChange.
 let simulateProcurementShopChange = false;
@@ -156,7 +176,7 @@ vi.mock("../../../components/BudgetLineItems/CreateBLIsAndSCs", async () => {
     }) {
         useEffect(() => {
             if (bundleSliceRef) {
-                bundleSliceRef.current = { getSlice: () => blisSlice };
+                bundleSliceRef.current = { getSlice: () => blisSlice, getDeObligations: () => blisDeObligations };
             }
         });
         // Report financial change state; dependency array mirrors the real component.
@@ -223,11 +243,13 @@ describe("EditAgreementAndBudgetLines", () => {
     beforeEach(() => {
         navigateMock.mockReset();
         updateBundleMock.mockReset();
+        submitDeObligationBundleMock.mockReset();
         blockerResetMock.mockReset();
         blockerProceedMock.mockResolvedValue(undefined);
         blockerState = "idle";
         blockerLocation = null;
         nextBundleResult = { resolveWith: { ok: true } };
+        nextDeObligationBundleResult = { resolveWith: {} };
         simulateFinancialChange = false;
         simulateProcurementShopChange = false;
         simulateCorChange = false;
@@ -238,6 +260,7 @@ describe("EditAgreementAndBudgetLines", () => {
             services_components: { create: [], update: [], delete: [] },
             budget_line_items: { create: [], update: [], delete: [] }
         };
+        blisDeObligations = [];
         mockAgreementResult = { data: mockAgreement, error: null, isLoading: false };
         mockServicesComponentsResult = { data: [], error: null, isLoading: false };
         mockGrantNumbersResult = { data: [], error: null, isLoading: false };
@@ -397,6 +420,42 @@ describe("EditAgreementAndBudgetLines", () => {
         });
         await waitFor(() => {
             expect(screen.getByRole("button", { name: "Save changes" })).not.toBeDisabled();
+        });
+    });
+
+    // OPS-6552 regression: a staged de-obligation is never part of getSlice()'s edit-bundle
+    // payload (Obligated lines aren't editable through it), so this page must send it
+    // separately or it's silently dropped even though the page reports "Changes Saved".
+    describe("de-obligation bundle (OPS-6552)", () => {
+        it("does not call the de-obligation endpoint when there are no pending de-obligations", async () => {
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            expect(submitDeObligationBundleMock).not.toHaveBeenCalled();
+        });
+
+        it("sends staged de-obligations through the separate bundle endpoint after the edit-bundle succeeds", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: "Reduced scope" }];
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            expect(submitDeObligationBundleMock).toHaveBeenCalledWith([
+                { id: 710, requestedAmount: 100000, lineDescription: "Reduced scope" }
+            ]);
+            await waitFor(() => {
+                expect(screen.getByRole("button", { name: "Save changes" })).not.toBeDisabled();
+            });
+        });
+
+        it("shows an error, not a false success, when the de-obligation call fails after the edit-bundle succeeds", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
+            nextDeObligationBundleResult = { rejectWith: { status: 400, data: { error: "Amount too large" } } };
+            const { store } = renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => expect(store.getState().alert.type).toBe("error"));
+            expect(store.getState().alert.message).toBe("An error occurred while saving. Amount too large");
         });
     });
 
