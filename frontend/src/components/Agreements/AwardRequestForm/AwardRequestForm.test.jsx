@@ -27,6 +27,7 @@ vi.mock("../../BudgetLineItems/BLIReviewTable", () => ({
             data-clin-show-column={String(clin?.showColumn ?? false)}
             data-clin-has-add-click={String(typeof clin?.onAddClick === "function")}
             data-clin-has-assignments={String(clin?.assignments != null)}
+            data-clin-read-only={String(clin?.readOnly ?? false)}
         >
             {budgetLines?.map((bl) => (
                 <span
@@ -387,7 +388,7 @@ describe("AwardRequestForm", () => {
             expect(screen.getByTestId("accordion-modification-award-information")).toBeInTheDocument();
             expect(screen.getByText("Add the modification information for this contract.")).toBeInTheDocument();
             expect(screen.getByTestId("bli-accordion-instructions")).toHaveTextContent(
-                "Hover over each budget line and click Edit CLIN to enter the Contract Line Item Number as outlined in the modification award. The budget team will double check the CLINs match the modification award exactly."
+                "Please review the Services Components and Budget Lines below to ensure everything is up to date."
             );
             expect(screen.getByLabelText("Modification #")).toHaveValue("P00001");
             expect(screen.getByLabelText("Modification Amount")).toBeInTheDocument();
@@ -405,6 +406,24 @@ describe("AwardRequestForm", () => {
             // The rest of the form stays.
             expect(screen.getByTestId("accordion-upload-signed-award")).toBeInTheDocument();
             expect(screen.getByLabelText("Notes (Optional)")).toBeInTheDocument();
+        });
+
+        it.each(["request", "edit"])("locks the CLINs (%s): read-only, no Edit CLIN, no selector", (mode) => {
+            const group = buildGroup(1, [buildBLI(101)]);
+            renderForm({
+                isContractMod: true,
+                mode,
+                groupedBudgetLinesByServicesComponent: [group],
+                selectedBudgetLineId: 101,
+                hasMissingCLINs: true
+            });
+
+            expect(screen.getByTestId("bli-accordion-title")).toHaveTextContent("Review Budget Lines");
+            const table = screen.getByTestId("bli-review-table");
+            expect(table).toHaveAttribute("data-clin-show-column", "true");
+            expect(table).toHaveAttribute("data-clin-read-only", "true");
+            expect(table).toHaveAttribute("data-clin-has-add-click", "false");
+            expect(screen.queryByTestId("clin-selector")).not.toBeInTheDocument();
         });
 
         it("uses Edit copy for the Budget Team", () => {

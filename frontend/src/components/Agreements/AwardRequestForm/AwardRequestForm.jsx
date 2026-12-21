@@ -58,6 +58,7 @@ import { formatVendorType, MODIFICATION_NUMBER_OPTIONS } from "./awardForm.helpe
  *   Award Information section (Modification #, Modification Amount, Modification Date) replaces Update
  *   Agreement Title, Vendor Information and Current Award Information, as in the Figma "Request
  *   Modification Award Approval" frame. The mod keeps the contract's title, vendor and numbers.
+ *   Its CLINs are assigned before its award, so they're shown read-only, with no Edit CLIN.
  * @param {"request"|"edit"} [props.mode="request"]           - Controls instruction copy and Notes visibility.
  *   "request" = submitter creating a new award approval request (Add … copy, Notes shown).
  *   "edit"    = Budget Team editing a pending request (Edit … copy, Notes hidden).
@@ -150,14 +151,21 @@ const AwardRequestForm = ({
     );
     return (
         <>
-            {/* Add / Edit CLINs to Budget Lines */}
+            {/* Add / Edit CLINs to Budget Lines. A contract mod's CLINs are assigned before its award,
+                so they're shown locked: no Edit CLIN, no CLIN selector, nothing required (OPS-6513). */}
             <AgreementBLIAccordion
-                title={isEditMode ? "Edit CLINs on Budget Lines" : "Add CLINs to Budget Lines"}
+                title={
+                    isContractMod
+                        ? "Review Budget Lines"
+                        : isEditMode
+                          ? "Edit CLINs on Budget Lines"
+                          : "Add CLINs to Budget Lines"
+                }
                 instructions={
-                    isEditMode
-                        ? "Hover over each budget line and click Edit CLIN to edit the Contract Line Item Number as outlined in the award."
-                        : isContractMod
-                          ? "Hover over each budget line and click Edit CLIN to enter the Contract Line Item Number as outlined in the modification award. The budget team will double check the CLINs match the modification award exactly."
+                    isContractMod
+                        ? "Please review the Services Components and Budget Lines below to ensure everything is up to date."
+                        : isEditMode
+                          ? "Hover over each budget line and click Edit CLIN to edit the Contract Line Item Number as outlined in the award."
                           : "Hover over each budget line and click Add CLIN to enter the Contract Line Item Number as outlined in the award. The budget team will double check the CLINs match the award exactly."
                 }
                 budgetLineItems={agreement?.budget_line_items ?? []}
@@ -178,7 +186,7 @@ const AwardRequestForm = ({
                         </span>
                     </div>
                 )}
-                {selectedBudgetLineId && (
+                {selectedBudgetLineId && !isContractMod && (
                     <div ref={clinSelectorRef}>
                         <CLINSelector
                             key={selectedBudgetLineId}
@@ -216,11 +224,15 @@ const AwardRequestForm = ({
                                             isReviewMode={true}
                                             servicesComponentNumber={group.servicesComponentNumber}
                                             action=""
-                                            clin={{
-                                                showColumn: true,
-                                                onAddClick: setSelectedBudgetLineId,
-                                                assignments: clinAssignments
-                                            }}
+                                            clin={
+                                                isContractMod
+                                                    ? { showColumn: true, readOnly: true }
+                                                    : {
+                                                          showColumn: true,
+                                                          onAddClick: setSelectedBudgetLineId,
+                                                          assignments: clinAssignments
+                                                      }
+                                            }
                                         />
                                     ) : (
                                         <p className="text-center margin-y-7">

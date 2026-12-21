@@ -147,10 +147,12 @@ export default function useEditAwardApproval(agreementId) {
     // Get all budget lines
     const allBudgetLines = useMemo(() => agreement?.budget_line_items ?? [], [agreement?.budget_line_items]);
 
-    // Every line is shown, but only the lines this award covers need a CLIN: a contract mod's own
-    // lines (OPS-6513), or every line for the initial award.
+    // Every line is shown, but only the initial award needs its CLINs entered here. A contract
+    // mod's CLINs are assigned before its award and are locked on this page (OPS-6513).
     const hasMissingCLINs = useMemo(
-        () => hasMissingClins(getTrackerBudgetLines(activeTracker, allBudgetLines), clinAssignments),
+        () =>
+            !isContractModTracker(activeTracker) &&
+            hasMissingClins(getTrackerBudgetLines(activeTracker, allBudgetLines), clinAssignments),
         [activeTracker, allBudgetLines, clinAssignments]
     );
 

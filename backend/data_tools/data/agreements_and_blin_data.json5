@@ -1340,6 +1340,14 @@
       number: 2,
       agreement_id: 523,
     },
+    {
+      // LI 9's CLIN: a contract mod's CLINs are assigned before its award, and the mod's award
+      // pages show them locked (OPS-6513).
+      id: 6,
+      name: "CLIN 3",
+      number: 3,
+      agreement_id: 523,
+    },
   ],
   services_component: [
     {
@@ -19547,6 +19555,7 @@
       proc_shop_fee_percentage: 0,
       services_component_id: 54,
       procurement_action_id: 117,
+      clin_id: 6,
       on_hold: false,
       certified: false,
       closed: false,

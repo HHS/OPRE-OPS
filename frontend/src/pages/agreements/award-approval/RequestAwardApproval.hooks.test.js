@@ -541,12 +541,9 @@ describe("useRequestAwardApproval — CLINs required only on the lines this awar
         expect(result.current.hasMissingCLINs).toBe(false);
     });
 
-    it("a mod's award still needs a CLIN on its own line, and picking one clears it", async () => {
+    it("a mod's award doesn't ask for a CLIN on its own line: its CLINs are locked here", async () => {
         const { result } = render([modTracker], [obligatedLine, plannedLine, modLine]);
         await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(3));
-        expect(result.current.hasMissingCLINs).toBe(true);
-
-        act(() => result.current.setClinAssignments({ [modLine.id]: 7 }));
         expect(result.current.hasMissingCLINs).toBe(false);
     });
 
