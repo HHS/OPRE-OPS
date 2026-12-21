@@ -49,7 +49,9 @@ import {
     getBudgetLinesUrl,
     getEffectiveScDateRange,
     isDeletionRoutedToApproval,
+    PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX,
     subTotalForCards,
+    throwDeObligationErrorAfterEditBundleSaved,
     totalsForCards
 } from "./CreateBLIsAndSCs.helpers";
 import useCreateBLIsAndSCsSaveBlocker from "./useCreateBLIsAndSCsSaveBlocker";
@@ -470,8 +472,7 @@ const useCreateBLIsAndSCs = (
         try {
             await persistPendingDeObligations();
         } catch (error) {
-            error.editBundleAlreadySaved = true;
-            throw error;
+            throwDeObligationErrorAfterEditBundleSaved(error);
         }
     }, [persistEditBundle, persistPendingDeObligations]);
 
@@ -944,13 +945,7 @@ const useCreateBLIsAndSCs = (
                 // A rejected save (e.g. a Services Component locked by a contract modification in
                 // review, OPS-3268) says why; show that here rather than the generic error page.
                 const backendMessage = extractBackendErrorMessage(error);
-                // The edit-bundle and de-obligation bundle are each atomic on their own, but not
-                // atomic with each other (OPS-6552): when the edit-bundle already committed and
-                // the de-obligation bundle then failed, say so -- otherwise this reads like
-                // nothing was saved, when the budget line / SC / grant number changes were.
-                const partialSavePrefix = error?.editBundleAlreadySaved
-                    ? "Your budget line, services component, and grant number changes were saved. However, the de-obligation request could not be processed: "
-                    : "";
+                const partialSavePrefix = error?.editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
                 setAlert(
                     backendMessage
                         ? { type: "error", heading: "Error", message: escapeHtml(partialSavePrefix + backendMessage) }

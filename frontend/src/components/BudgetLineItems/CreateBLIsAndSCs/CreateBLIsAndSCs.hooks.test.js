@@ -359,10 +359,12 @@ describe("useCreateBLIsAndSCs", () => {
         // not atomic with each other -- a rejected de-obligation bundle after the edit-bundle has
         // already committed must say so, not read like nothing was saved.
         it("discloses that the edit-bundle already saved when the de-obligation bundle then fails", async () => {
-            const rtkError = {
+            // RTK Query hands back its errors frozen -- model that here so a fix that mutates
+            // the rejection in place (throwing a TypeError instead of the real error) fails.
+            const rtkError = Object.freeze({
                 status: 400,
                 data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
-            };
+            });
             submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
             const { result } = renderSubject({
                 budgetLines: [obligatedLine],

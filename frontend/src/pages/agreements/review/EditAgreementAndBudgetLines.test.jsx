@@ -98,8 +98,15 @@ vi.mock("../../../App", () => ({
     )
 }));
 
+// Captures the reseed-key props on every render so tests can assert whether a failure
+// reseeded a given slice (discarding its unsaved edits) or left it alone (OPS-6552).
+const editAgreementProviderPropsMock = vi.fn();
+
 vi.mock("../../../components/Agreements/AgreementEditor/AgreementEditorContext", () => ({
-    EditAgreementProvider: ({ children }) => <div data-testid="edit-agreement-provider">{children}</div>
+    EditAgreementProvider: ({ children, ...props }) => {
+        editAgreementProviderPropsMock(props);
+        return <div data-testid="edit-agreement-provider">{children}</div>;
+    }
 }));
 
 // Each child mock immediately registers a `getSlice` getter on the bundleSliceRef so
@@ -244,6 +251,7 @@ describe("EditAgreementAndBudgetLines", () => {
         navigateMock.mockReset();
         updateBundleMock.mockReset();
         submitDeObligationBundleMock.mockReset();
+        editAgreementProviderPropsMock.mockReset();
         blockerResetMock.mockReset();
         blockerProceedMock.mockResolvedValue(undefined);
         blockerState = "idle";
@@ -448,14 +456,55 @@ describe("EditAgreementAndBudgetLines", () => {
             });
         });
 
-        it("shows an error, not a false success, when the de-obligation call fails after the edit-bundle succeeds", async () => {
+        it("discloses that the edit-bundle already saved when the de-obligation call fails after it succeeds", async () => {
             blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
-            nextDeObligationBundleResult = { rejectWith: { status: 400, data: { error: "Amount too large" } } };
+            // RTK Query hands back its errors frozen -- model that here so a fix that mutates
+            // the rejection in place (throwing a TypeError instead of the real error) fails.
+            nextDeObligationBundleResult = {
+                rejectWith: Object.freeze({ status: 400, data: { error: "Amount too large" } })
+            };
             const { store } = renderPage();
             fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
             await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
             await waitFor(() => expect(store.getState().alert.type).toBe("error"));
-            expect(store.getState().alert.message).toBe("An error occurred while saving. Amount too large");
+            expect(store.getState().alert.message).toBe(
+                "Your budget line, services component, and grant number changes were saved. " +
+                    "However, the de-obligation request could not be processed: Amount too large"
+            );
+        });
+
+        it("does not reseed budget lines (discarding the rejected de-obligation input) when the edit-bundle already saved", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
+            nextDeObligationBundleResult = {
+                rejectWith: Object.freeze({ status: 400, data: { error: "Amount too large" } })
+            };
+            renderPage();
+            const before = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => {
+                const latest = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+                expect(latest.servicesComponentsReseedKey).toBe(before.servicesComponentsReseedKey + 1);
+            });
+            // Services components / grant numbers reseed normally (they did commit), but budget
+            // lines must not -- a reseed would wipe the rejected, still-unsaved de-obligation
+            // input the user needs to fix and retry (AC2).
+            const after = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+            expect(after.budgetLinesReseedKey).toBe(before.budgetLinesReseedKey);
+        });
+
+        it("still reseeds budget lines when the edit-bundle itself fails (nothing committed)", async () => {
+            nextBundleResult = { rejectWith: { data: { error: "boom" } } };
+            renderPage();
+            const budgetLinesReseedKeyBefore =
+                editAgreementProviderPropsMock.mock.calls.at(-1)[0].budgetLinesReseedKey;
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => {
+                expect(editAgreementProviderPropsMock.mock.calls.at(-1)[0].budgetLinesReseedKey).toBe(
+                    budgetLinesReseedKeyBefore + 1
+                );
+            });
         });
     });
 
