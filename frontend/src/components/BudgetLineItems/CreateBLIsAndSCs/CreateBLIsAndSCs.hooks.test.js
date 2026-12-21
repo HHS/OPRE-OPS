@@ -65,7 +65,9 @@ vi.mock("../../../api/opsAPI", () => ({
     useGetServicesComponentsListQuery: (...args) => useGetServicesComponentsListQueryMock(...args)
 }));
 
-vi.mock("../../../helpers/agreement.helpers", () => ({
+vi.mock("../../../helpers/agreement.helpers", async (importOriginal) => ({
+    // The real check, so the De-obligate gate is tested against the actual supported types.
+    isContractOrAaAgreement: (await importOriginal()).isContractOrAaAgreement,
     cleanAgreementForApi: vi.fn(() => ({ cleanData: {} })),
     cleanBudgetLineItemForApi: vi.fn((bli) => ({ id: bli.id, data: bli })),
     cleanBudgetLineItemsForApi: vi.fn((blis) => blis),
@@ -80,7 +82,9 @@ vi.mock("../../../helpers/agreement.helpers", () => ({
     UNSAVED_CHANGES_WILL_BE_LOST_MESSAGE: "Unsaved changes will be lost"
 }));
 
-vi.mock("../../../helpers/budgetLines.helpers", () => ({
+vi.mock("../../../helpers/budgetLines.helpers", async (importOriginal) => ({
+    // Real: the de-obligation cap is part of what's under test.
+    getAmountBeforeDeObligation: (await importOriginal()).getAmountBeforeDeObligation,
     BLI_STATUS: { DRAFT: "DRAFT", PLANNED: "PLANNED", EXECUTING: "IN_EXECUTION" },
     BLILabel: vi.fn((bli) => `${bli?.id ?? "Unknown"}`),
     budgetLinesTotal: vi.fn((blis) => blis.reduce((sum, bli) => sum + (bli.amount ?? 0), 0)),
@@ -283,6 +287,23 @@ describe("useCreateBLIsAndSCs", () => {
             });
         };
 
+        it.each([
+            ["CONTRACT", true],
+            ["AA", true],
+            ["IAA", false],
+            ["GRANT", false],
+            ["DIRECT_OBLIGATION", false]
+        ])("offers De-obligate on an Awarded %s agreement: %s", (agreementType, expected) => {
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine],
+                selectedAgreement: { agreement_type: agreementType, is_awarded: true }
+            });
+
+            // The backend only accepts de-obligations on Contract and AA agreements (OPS-6672 review).
+            expect(result.current.tracksContractModifications).toBe(true);
+            expect(result.current.canDeObligateBudgetLines).toBe(expected);
+        });
+
         it("opens the form in de-obligation mode after the user confirms", () => {
             const { result } = renderSubject({
                 budgetLines: [obligatedLine],
@@ -329,6 +350,35 @@ describe("useCreateBLIsAndSCs", () => {
             const line = result.current.tempBudgetLines.find((bli) => bli.id === obligatedLine.id);
             expect(line.deObligationChanged).toBeUndefined();
             expect(result.current.isDeObligating).toBe(true);
+        });
+
+        // OPS-6672: a saved de-obligation is already off `amount`, so correcting it is capped at the
+        // amount before it, and the staged line keeps the saved amount beside the new one.
+        it("caps a correction at the amount before the saved de-obligation", () => {
+            const savedLine = {
+                ...obligatedLine,
+                amount: 400000,
+                requested_de_obligation_amount: 100000,
+                total_de_obligated_to_date: 100000
+            };
+            const { result } = renderSubject({
+                budgetLines: [savedLine],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            expect(result.current.enteredAmount).toBe(100000);
+
+            stageDeObligation(result, 500000.01);
+            expect(result.current.isDeObligating).toBe(true);
+
+            stageDeObligation(result, 500000);
+            const staged = result.current.tempBudgetLines.find((bli) => bli.id === obligatedLine.id);
+            expect(staged).toMatchObject({
+                amount: 400000,
+                _savedDeObligationAmount: 100000,
+                requested_de_obligation_amount: 500000,
+                deObligationChanged: true
+            });
         });
 
         it("sends a staged de-obligation through its own bundle endpoint on save, excluded from the edit bundle", async () => {

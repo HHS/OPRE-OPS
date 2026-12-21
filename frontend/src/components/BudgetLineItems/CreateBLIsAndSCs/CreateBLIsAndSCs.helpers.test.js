@@ -298,23 +298,34 @@ describe("buildEditedBudgetLinePayload — Modified LOE amount edit (OPS-3072)",
     );
 });
 
-// OPS-6488: the editor's Agreement Subtotal and Total net pending de-obligations; fees don't change.
-describe("subTotalForCards with a pending de-obligation", () => {
+// OPS-6672: the editor's Agreement Subtotal and Total reflect de-obligations, saved (already off
+// `amount`) or staged; fees don't change.
+describe("subTotalForCards with a de-obligation", () => {
     const budgetLines = [
-        { id: 1, status: "OBLIGATED", amount: 500000, requested_de_obligation_amount: 100000, fees: 25000 },
+        {
+            id: 1,
+            status: "OBLIGATED",
+            amount: 400000,
+            requested_de_obligation_amount: 100000,
+            total_de_obligated_to_date: 100000,
+            fees: 25000
+        },
         { id: 2, status: "PLANNED", amount: 50000, fees: 2500 }
     ];
 
-    it("subtracts the pending de-obligation from the subtotal", () => {
+    it("counts a saved de-obligation once, from the reduced amount", () => {
         expect(subTotalForCards(budgetLines)).toBe(450000);
+    });
+
+    it("shows a staged correction to a saved de-obligation", () => {
+        const corrected = [
+            { ...budgetLines[0], _savedDeObligationAmount: 100000, requested_de_obligation_amount: 150000 }
+        ];
+        expect(subTotalForCards(corrected)).toBe(350000);
     });
 
     it("carries the netted subtotal into the total, with fees unchanged", () => {
         expect(totalsForCards(subTotalForCards(budgetLines), budgetLines)).toBe(477500);
-    });
-
-    it("uses the edited amount rather than a stale net_amount from the API", () => {
-        expect(subTotalForCards([{ id: 3, status: "PLANNED", amount: 999999, net_amount: 1000000 }])).toBe(999999);
     });
 });
 

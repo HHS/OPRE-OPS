@@ -4,6 +4,8 @@ Kept separate from the generic agreement edit-bundle tests: this endpoint exists
 because Obligated lines are never editable through that bundle.
 """
 
+from decimal import Decimal
+
 import pytest
 from sqlalchemy import select, text
 
@@ -86,8 +88,8 @@ def test_bundle_applies_every_line_in_one_commit(
 
         loaded_db.refresh(bli1)
         loaded_db.refresh(bli2)
-        assert float(bli1.requested_de_obligation_amount) == 100000.00
-        assert float(bli2.requested_de_obligation_amount) == 50000.00
+        assert bli1.total_de_obligated_amount == Decimal("100000.00")
+        assert bli2.total_de_obligated_amount == Decimal("50000.00")
         assert _get_edit(loaded_db, bli1.id) is not None
         assert _get_edit(loaded_db, bli2.id) is not None
 
@@ -124,8 +126,8 @@ def test_bundle_rolls_back_every_line_when_one_item_is_rejected(
         loaded_db.expire_all()
         bli1 = loaded_db.get(ContractBudgetLineItem, bli1.id)
         bli2 = loaded_db.get(ContractBudgetLineItem, bli2.id)
-        assert bli1.requested_de_obligation_amount is None
-        assert bli2.requested_de_obligation_amount is None
+        assert bli1.total_de_obligated_amount == Decimal("0.00")
+        assert bli2.total_de_obligated_amount == Decimal("0.00")
         assert _get_edit(loaded_db, bli1.id) is None
         assert _get_edit(loaded_db, bli2.id) is None
 
@@ -160,7 +162,7 @@ def test_bundle_updates_description_alongside_amount(
 
         loaded_db.refresh(bli)
         assert bli.line_description == "Bundled de-obligation"
-        assert float(bli.requested_de_obligation_amount) == 100000.00
+        assert bli.total_de_obligated_amount == Decimal("100000.00")
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
@@ -203,7 +205,7 @@ def test_bundle_writes_agreement_history_per_line(
             .where(AgreementHistory.agreement_id_record == agreement.id)
             .order_by(AgreementHistory.id)
         ).all()
-        requested_entries = [h for h in history if h.history_title == "De-obligation Requested"]
+        requested_entries = [h for h in history if h.history_title == "De-obligation Saved"]
         assert {h.budget_line_id_record for h in requested_entries} == {bli1.id, bli2.id}
     finally:
         loaded_db.rollback()

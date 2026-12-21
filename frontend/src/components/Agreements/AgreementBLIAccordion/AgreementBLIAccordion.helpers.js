@@ -22,7 +22,8 @@ export const getAgreementTotalCardValues = (agreement, selectedBudgetLineItems =
     const selectedDRAFTBudgetLines = getBudgetByStatus(selectedBudgetLineItems, draftBudgetLineStatuses);
     const budgetLines = afterApproval ? [...selectedDRAFTBudgetLines, ...notDraftBLIs] : notDraftBLIs;
     const fees = getProcurementShopFees(agreement, budgetLines, afterApproval);
-    // Net of pending de-obligations, like the Budget Lines tab; fees stay on the obligated amount (OPS-6488).
+    // Net of any de-obligation staged but not saved yet (saved ones are already off amount, OPS-6672);
+    // fees stay on the original amount.
     const subtotal = budgetLinesTotal(budgetLines.map((bli) => ({ ...bli, amount: getNetAmount(bli) })));
     return { budgetLines, subtotal, fees, total: subtotal + fees };
 };

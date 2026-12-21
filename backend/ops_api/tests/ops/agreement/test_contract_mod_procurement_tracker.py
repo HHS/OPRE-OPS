@@ -779,9 +779,9 @@ def test_a_declined_pre_award_request_lets_edits_join_again(approved_as_is, load
     assert mod.mod_type == ModType.MODIFIED_LOE
 
 
-def test_a_de_obligation_stays_pending_while_a_mod_is_in_procurement(approved_as_is, loaded_db, app_ctx):
-    """De-obligations are applied only when a Division Director approves a mod carrying them, so
-    one doesn't join a mod already in procurement; it waits for the next Start Modification."""
+def test_a_de_obligation_joins_a_mod_in_procurement(approved_as_is, loaded_db, app_ctx):
+    """De-obligations apply when saved (OPS-6672), like every other post-award edit, so one saved
+    while a mod is in procurement joins it."""
     agreement, _, _, tracker = approved_as_is
     edit = _pending_edit(
         loaded_db,
@@ -795,8 +795,7 @@ def test_a_de_obligation_stays_pending_while_a_mod_is_in_procurement(approved_as
     loaded_db.commit()
 
     loaded_db.expire_all()
-    assert loaded_db.get(ContractModificationEdit, edit.id).agreement_mod_id is None
-    assert _mod_of(loaded_db, tracker).mod_type == ModType.AS_IS
+    assert loaded_db.get(ContractModificationEdit, edit.id).agreement_mod_id == _mod_of(loaded_db, tracker).id
 
 
 def test_edits_on_an_agreement_with_no_mod_in_procurement_stay_pending(

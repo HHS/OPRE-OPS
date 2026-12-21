@@ -14,3 +14,12 @@ Feature: Start a Contract Modification for a COR change
     Then the agreement's COR is still the new COR
     And an Admin agreement modification is created with the COR change attached
     And the agreement history records the COR change
+
+  Scenario: The Division Director declines a contract modification with a COR change
+    Given I have an Awarded contract whose COR I changed
+    When I send a contract modification to approval without selecting budget lines
+    And the Division Director declines the contract modification with notes
+    Then the agreement's COR is still the new COR
+    And the COR change is pending again and not In Review
+    And the COR can be changed again
+    And I can send a new contract modification

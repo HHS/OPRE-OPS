@@ -362,13 +362,11 @@ class BudgetLineItemResponseSchema(Schema):
     clin = fields.Nested("ops_api.ops.schemas.clins.CLINSchema", load_default=None, dump_default=None, allow_none=True)
     amount = fields.Float(required=True)
     total = fields.Float(required=True)
-    # Pending, unapproved de-obligation request (OPS-6488): null when there is none.
-    # `amount` stays the real/original obligated amount; `net_amount` is `amount` minus this.
+    # The current (not yet approved, or in the active mod) de-obligation edit's amount: null when
+    # there is none. It's already off `amount` (OPS-6672).
     requested_de_obligation_amount = fields.Float(load_default=None, dump_default=None, allow_none=True)
-    net_amount = fields.Float(required=True)
-    # Set once an approved de-obligation (OPS-6489) has reduced `amount`: the amount before any
-    # de-obligation, and how much has been de-obligated across every approval to date. Both null
-    # (and 0, respectively) when the line has never had a de-obligation approved.
+    # Set once a de-obligation has been saved (OPS-6672): the amount before any de-obligation, and
+    # how much has been de-obligated to date. Null (and 0, respectively) when the line has none.
     original_obligated_amount = fields.Float(load_default=None, dump_default=None, allow_none=True)
     total_de_obligated_to_date = fields.Float(dump_default=0, allow_none=False)
     line_description = fields.Str(required=True)

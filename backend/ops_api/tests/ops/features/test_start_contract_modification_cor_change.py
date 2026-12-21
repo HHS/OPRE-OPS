@@ -1,4 +1,4 @@
-"""BDD scenario for a Contract Modification that carries a COR change (#3269)."""
+"""BDD scenarios for a Contract Modification that carries a COR change (#3269, OPS-6673)."""
 
 import datetime
 
@@ -25,6 +25,13 @@ from tests.ops.agreement.test_cor_change_awarded import (  # noqa: F401 (fixture
 )
 def test_director_approves_cor_change_modification(app):
     """``app`` makes pytest-flask push a request context, which url_for needs."""
+
+
+@scenario(
+    "start_contract_modification_cor_change.feature",
+    "The Division Director declines a contract modification with a COR change",
+)
+def test_director_declines_cor_change_modification(app): ...
 
 
 @given("I have an Awarded contract whose COR I changed", target_fixture="agreement")
@@ -76,6 +83,27 @@ def cor_change_in_review(agreement, basic_user_auth_client):
     assert edit["in_review"] is True
 
 
+@then("the COR change is pending again and not In Review")
+def cor_change_pending_again(agreement, basic_user_auth_client):
+    response = basic_user_auth_client.get(url_for("api.agreements-contract-modification-edits", id=agreement.id))
+    (edit,) = response.json["data"]
+    assert edit["field"] == "project_officer_id"
+    assert edit["new_value"] == NEW_COR_ID
+    assert edit["in_review"] is False
+
+
+@then("the COR can be changed again")
+def cor_unlocked(agreement, basic_user_auth_client):
+    assert _patch(basic_user_auth_client, agreement.id, {"project_officer_id": OTHER_COR_ID}).status_code == 200
+
+
+@then("I can send a new contract modification")
+def can_send_again(agreement, basic_user_auth_client):
+    response = basic_user_auth_client.post(url_for("api.agreements-contract-modifications", id=agreement.id), json={})
+    assert response.status_code == 201, response.json
+    assert [edit["field"] for edit in response.json["edits"]] == ["project_officer_id"]
+
+
 @then("the COR cannot be changed again")
 def cor_locked(agreement, basic_user_auth_client):
     assert _patch(basic_user_auth_client, agreement.id, {"project_officer_id": OTHER_COR_ID}).status_code == 400
@@ -85,6 +113,16 @@ def cor_locked(agreement, basic_user_auth_client):
 def director_approves(mod_request, division_director_auth_client):
     response = division_director_auth_client.patch(
         url_for("api.contract-modification-requests-item", id=mod_request["id"]), json={"action": "APPROVE"}
+    )
+    assert response.status_code == 200, response.json
+    return response.json
+
+
+@when("the Division Director declines the contract modification with notes", target_fixture="review")
+def director_declines(mod_request, division_director_auth_client):
+    response = division_director_auth_client.patch(
+        url_for("api.contract-modification-requests-item", id=mod_request["id"]),
+        json={"action": "DECLINE", "reviewer_notes": "Hold the COR change until next quarter"},
     )
     assert response.status_code == 200, response.json
     return response.json

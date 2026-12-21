@@ -32,6 +32,7 @@ from ops_api.ops.services.budget_line_items import (
     BudgetLineItemService,
     _lock_for_in_review_modification,
     batch_load_change_requests_in_review,
+    fill_current_de_obligation_amounts,
     get_change_requests_for_bli,
     get_is_editable_meta_data,
 )
@@ -59,6 +60,7 @@ class BudgetLineItemsItemAPI(BaseItemAPI):
     def get(self, id: int) -> Response:
         service: OpsService[BudgetLineItem] = BudgetLineItemService(current_app.db_session)
         serialized_bli = self._response_schema.dump(service.get(id))
+        fill_current_de_obligation_amounts([serialized_bli])
 
         meta = get_is_editable_meta_data(serialized_bli)
         serialized_bli["_meta"] = meta
@@ -147,16 +149,16 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
         """
         POST /budget-line-items/<int:id>/de-obligation/
 
-        Body: ``{"requested_amount": "100000.00"}``. A `requested_amount` of 0 or omitted
-        clears a pending de-obligation instead of submitting one. Never touches `amount` --
-        only the pending `requested_de_obligation_amount` the Agreement's totals net against.
+        Body: ``{"requested_amount": "100000.00"}``: the line's de-obligated amount in its current
+        modification. It applies to `amount` when saved, and a repeat save corrects it (OPS-6672).
+        A `requested_amount` of 0 or omitted gives it back and removes the edit.
 
         Raises:
             ResourceNotFoundError: The budget line doesn't exist (404).
             AuthorizationError: The user is not associated with the agreement (403).
-            ValidationError: The agreement isn't Awarded, the line isn't Obligated, the line is
-                already in a modification that's in review, the amount is out of range, or
-                contract modifications are disabled (400).
+            ValidationError: The agreement isn't Awarded, the line isn't Obligated, the agreement is
+                locked for Pre-Award, the amount is out of range, or contract modifications are
+                disabled (400).
         """
         with OpsEventHandler(OpsEventType.SUBMIT_DE_OBLIGATION) as meta:
             data = self._request_schema.load(request.json or {})
@@ -174,7 +176,9 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
                     "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),
                 }
             )
-            return make_response_with_headers(self._response_schema.dump(bli), 200)
+            serialized_bli = self._response_schema.dump(bli)
+            fill_current_de_obligation_amounts([serialized_bli])
+            return make_response_with_headers(serialized_bli, 200)
 
 
 class BudgetLineItemDeObligationBundleAPI(BaseListAPI):
@@ -295,6 +299,7 @@ class BudgetLineItemsListAPI(BaseListAPI):
         user_agreement_associations = {}
 
         serialized_blis = list_schema.dump(budget_line_items)
+        fill_current_de_obligation_amounts(serialized_blis)
         for serialized_bli in serialized_blis:
             bli_id = serialized_bli.get("id")
             agreement_id = serialized_bli.get("agreement_id")
@@ -407,6 +412,7 @@ class BudgetLineItemsBatchAPI(BaseListAPI):
         user_agreement_associations: dict = {}
 
         serialized_blis = self._response_schema_collection.dump(budget_line_items)
+        fill_current_de_obligation_amounts(serialized_blis)
         for serialized_bli in serialized_blis:
             bli_id = serialized_bli.get("id")
             agreement_id = serialized_bli.get("agreement_id")

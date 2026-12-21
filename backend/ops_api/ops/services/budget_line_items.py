@@ -7,7 +7,7 @@ from typing import Any, Optional, Tuple
 from flask import current_app
 from flask_jwt_extended import current_user, get_current_user
 from loguru import logger
-from sqlalchemy import Select, String, case, cast, func, or_, select
+from sqlalchemy import Select, String, case, cast, func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectin_polymorphic, selectinload
 
@@ -36,6 +36,7 @@ from ops_api.ops.schemas.budget_line_items import (
     BudgetLineItemListFilterOptionResponseSchema,
     PATCHRequestBodySchema,
 )
+from ops_api.ops.services.agreement_award_history import _SUPPORTED_AGREEMENT_TYPES
 from ops_api.ops.services.change_requests import ChangeRequestService
 from ops_api.ops.services.contract_modification_edits import (
     BLI_IN_REVIEW_MODIFICATION_MESSAGE,
@@ -122,6 +123,58 @@ class BudgetLineItemFilters:
             can_active_periods=data.get("can_active_period", []),
             divisions=data.get("division", []),
             cor_ids=data.get("cor_id", []),
+        )
+
+
+def _check_line_can_be_de_obligated(agreement, budget_line_item: BudgetLineItem) -> None:
+    """Raise ValidationError unless the line is Obligated on an Awarded Contract or AA agreement."""
+    if not agreement or not agreement.is_awarded:
+        raise ValidationError({"agreement_id": "Only an Awarded agreement can submit a de-obligation."})
+    # Same rule as reading and submitting contract modification edits: a grant's edit could
+    # never be shown or sent for approval, so don't change its amounts.
+    if agreement.agreement_type not in _SUPPORTED_AGREEMENT_TYPES:
+        raise ValidationError({"agreement_type": "Only a Contract or AA agreement can submit a de-obligation."})
+    if budget_line_item.status != BudgetLineItemStatus.OBLIGATED:
+        raise ValidationError({"status": "Only an Obligated budget line can be de-obligated."})
+    # A change request sets the amount it was given when approved. Applied on top of a de-obligation
+    # saved meanwhile, it would undo the reduction while total_de_obligated_amount kept it, so the
+    # CAN would count the de-obligated amount twice. Same lock as other edits to a line in review.
+    if budget_line_item.in_review:
+        raise ValidationError(
+            {"status": "This budget line has a change in review. Wait for it to be approved or declined."}
+        )
+
+
+def _check_no_legacy_de_obligation(db_session, budget_line_item_id: int) -> None:
+    """Raise ValidationError while the line still has a de-obligation pending from before OPS-6672.
+
+    The old code saved a request in ``requested_de_obligation_amount`` without moving the line, and
+    migration 7a1e5c9d3b20 applies it. This code reads a pending edit as already applied, so acting
+    on one before the migration runs (the backend and schema deploys are independent) would give
+    back money that was never taken off. The column isn't mapped any more, so read it directly,
+    and only while it still exists.
+    """
+    column_exists = db_session.execute(
+        text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'ops' "
+            "AND table_name = 'budget_line_item' AND column_name = 'requested_de_obligation_amount'"
+        )
+    ).scalar()
+    if not column_exists:
+        return
+    legacy = db_session.execute(
+        text("SELECT requested_de_obligation_amount FROM ops.budget_line_item WHERE id = :id"),
+        {"id": budget_line_item_id},
+    ).scalar()
+    if legacy is not None:
+        raise ValidationError(
+            {
+                "requested_de_obligation_amount": (
+                    f"Budget line {budget_line_item_id} has a de-obligation from before a system update "
+                    "that's still being processed. Try again later, or contact support if this keeps "
+                    "happening."
+                )
+            }
         )
 
 
@@ -1042,24 +1095,37 @@ class BudgetLineItemService:
         commit: bool = True,
         line_description: Optional[str] | object = _KEEP_DESCRIPTION,
     ) -> BudgetLineItem:
-        """Submit (or clear) a de-obligation request on an Obligated budget line (OPS-6488).
+        """Save (or correct, or clear) a de-obligation on an Obligated budget line (OPS-6488, OPS-6672).
 
         Separate from the generic ``update``/direct-edit path on purpose: Obligated isn't in
-        ``EDITABLE_STATUSES``, and this never writes ``amount`` -- only the pending
-        ``requested_de_obligation_amount`` and its tracking ``ContractModificationEdit`` row (see
-        ``ContractModificationEditService.record_de_obligation_request``). ``requested_amount``
-        of 0 or None clears a pending de-obligation instead of submitting one. ``line_description``
+        ``EDITABLE_STATUSES``. The de-obligation applies to ``amount`` as soon as it's saved, and is
+        recorded on the line's ``ContractModificationEdit`` for its modification (see
+        ``ContractModificationEditService.record_de_obligation_request``). ``requested_amount`` is
+        the line's de-obligated amount in its current modification; 0 or None gives it back and
+        removes the edit. The Division Director's approval doesn't change amounts. ``line_description``
         is the only other field the de-obligation form edits; unlike the amount it applies right
         away, and leaving it out keeps the current description.
 
         Raises:
             ResourceNotFoundError: The budget line doesn't exist (404).
             AuthorizationError: The user is not associated with the agreement (403).
-            ValidationError: The agreement isn't Awarded, the line isn't Obligated, the line is
-                already in a modification that's in review, or the amount is out of range (400).
+            ValidationError: The agreement isn't an Awarded Contract or AA, the line isn't Obligated, the agreement
+                is locked for Pre-Award, or the amount is out of range (400).
         """
         budget_line_item = self._get_budget_line_item(id)
         agreement = budget_line_item.agreement
+        if agreement is not None:
+            # Lock the agreement first, the same lock a contract mod approval takes, so an approval
+            # either has committed (and its new mod and tracker are re-read below) or waits for this
+            # save. Re-reading matters: a save that saw no mod in procurement would treat the edit
+            # the approval just attached as new and apply it again (OPS-6672 review). FOR NO KEY
+            # UPDATE (key_share), as a COR save takes, so a contract mod being sent isn't blocked.
+            self.db_session.refresh(agreement, with_for_update={"key_share": True})
+            self.db_session.expire(agreement, ["procurement_actions", "procurement_trackers"])
+        # Then the row, before reading anything the de-obligation is computed from, so a concurrent
+        # save (double-click/retry) waits and then sees this one's result instead of overwriting it
+        # with stale amounts (OPS-6672 review).
+        self.db_session.refresh(budget_line_item, with_for_update=True)
         user = get_current_user()
         # Decimal, not float, from here on: this is money, and it's compared against and stored
         # alongside budget_line_item.amount (Numeric).
@@ -1070,17 +1136,29 @@ class BudgetLineItemService:
                 f"User is not associated with the agreement {agreement.id if agreement else None}",
                 "BudgetLineItem",
             )
-        if not agreement or not agreement.is_awarded:
-            raise ValidationError({"agreement_id": "Only an Awarded agreement can submit a de-obligation."})
-        if budget_line_item.status != BudgetLineItemStatus.OBLIGATED:
-            raise ValidationError({"status": "Only an Obligated budget line can be de-obligated."})
-        self._validate_not_in_review_modification(budget_line_item)
-        if requested_amount and not (0 < requested_amount <= (budget_line_item.amount or Decimal("0"))):
+        _check_line_can_be_de_obligated(agreement, budget_line_item)
+        _check_no_legacy_de_obligation(self.db_session, budget_line_item.id)
+        # Saving is allowed while a modification request is with the Division Director (the request
+        # keeps the corrected edit), but not once the agreement is locked for Pre-Award (OPS-6672).
+        # Lock the mod in procurement first, so a Pre-Award request can't land after this check and
+        # let a correction change a frozen mod.
+        edit_service = ContractModificationEditService(self.db_session)
+        edit_service.lock_active_contract_mod(agreement)
+        if get_pre_award_lock(agreement):
+            raise ValidationError(
+                {"status": "Cannot de-obligate a budget line while the agreement is locked for Pre-Award Approval."}
+            )
+        current_edit = edit_service._current_de_obligation_edit(budget_line_item)
+        already_applied = Decimal(str(current_edit.new_value)) if current_edit is not None else Decimal("0")
+        # The cap is the line's amount before its current modification: what's obligated now plus
+        # what this modification already de-obligated.
+        cap = (budget_line_item.amount or Decimal("0")) + already_applied
+        if requested_amount and not (0 < requested_amount <= cap):
             raise ValidationError(
                 {
                     "requested_de_obligation_amount": (
                         "The de-obligated amount must be greater than $0 and no more than the "
-                        "budget line's obligated amount."
+                        "budget line's amount before this de-obligation."
                     )
                 }
             )
@@ -1092,7 +1170,6 @@ class BudgetLineItemService:
                 {"requested_de_obligation_amount": "The de-obligated amount can't include fractions of a cent."}
             )
 
-        edit_service = ContractModificationEditService(self.db_session)
         # Checked last among validations, like ContractModificationRequestService.submit(): the
         # flag only gates starting a new de-obligation, never clearing one already pending (a
         # `requested_amount` of 0/None), and must run before any mutation below.
@@ -1697,37 +1774,39 @@ class BudgetLineItemService:
 
 def _get_totals_with_or_without_fees(all_results, include_fees):
     if include_fees and True in include_fees:
-        total_amount = sum([result.amount + result.fees for result in all_results if result.amount])
+        # A fully de-obligated line ($0) still carries its fee on the original obligated amount
+        # (OPS-6672), so only a missing amount is skipped here.
+        total_amount = sum([result.amount + result.fees for result in all_results if result.amount is not None])
         total_draft_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.DRAFT
+                if result.amount is not None and result.status == BudgetLineItemStatus.DRAFT
             ]
         )
         total_planned_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.PLANNED
+                if result.amount is not None and result.status == BudgetLineItemStatus.PLANNED
             ]
         )
         total_in_execution_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.IN_EXECUTION
+                if result.amount is not None and result.status == BudgetLineItemStatus.IN_EXECUTION
             ]
         )
         total_obligated_amount = sum(
             [
                 result.amount + result.fees
                 for result in all_results
-                if result.amount and result.status == BudgetLineItemStatus.OBLIGATED
+                if result.amount is not None and result.status == BudgetLineItemStatus.OBLIGATED
             ]
         )
         total_overcome_by_events_amount = sum(
-            [result.amount + result.fees for result in all_results if result.amount and result.is_obe]
+            [result.amount + result.fees for result in all_results if result.amount is not None and result.is_obe]
         )
     else:
         total_amount = sum([result.amount for result in all_results if result.amount])
@@ -1847,6 +1926,7 @@ def get_bli_is_editable_meta_data_for_agreements(serialized_agreement):
     in_review_modification_ids = ContractModificationEditService(
         current_app.db_session
     ).budget_line_ids_in_review_modification(bli_ids)
+    fill_current_de_obligation_amounts(serialized_agreement["budget_line_items"])
 
     for bli in serialized_agreement["budget_line_items"]:
         bli_id = bli.get("id")
@@ -1871,6 +1951,19 @@ def get_bli_is_editable_meta_data_for_agreements(serialized_agreement):
                 _lock_for_in_review_modification(bli["_meta"])
         else:
             bli["_meta"] = {"isEditable": False, "isDeletable": False, "lockedMessage": None}
+
+
+def fill_current_de_obligation_amounts(serialized_blis: list[dict]) -> None:
+    """Set each serialized line's ``requested_de_obligation_amount`` to its de-obligated amount in
+    its current modification (OPS-6672): the editable de-obligation edit's amount, or None when the
+    line has none. The de-obligation is already applied to ``amount``; this is what the form edits
+    and what the line's row and the Division Director's review highlight. One batch of queries for
+    all the lines."""
+    ids = [bli["id"] for bli in serialized_blis if bli.get("id") and bli.get("status") == "OBLIGATED"]
+    current = ContractModificationEditService(current_app.db_session).current_de_obligation_edits(ids)
+    for bli in serialized_blis:
+        edit = current.get(bli.get("id"))
+        bli["requested_de_obligation_amount"] = float(edit.new_value) if edit is not None else None
 
 
 def _lock_for_in_review_modification(meta: dict) -> None:
