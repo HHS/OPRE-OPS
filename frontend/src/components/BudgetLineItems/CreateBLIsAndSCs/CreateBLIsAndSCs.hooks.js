@@ -179,8 +179,10 @@ const useCreateBLIsAndSCs = (
     currentStep
 ) => {
     const [showModal, setShowModal] = React.useState(false);
-    const [deletedBudgetLineAlert, setDeletedBudgetLineAlert] = React.useState(
-        /** @type {import("../../../hooks/use-alert.hooks").AlertData | null} */ (null)
+    const [pendingFocus, setPendingFocus] = React.useState(
+        /** @type {{ target: () => HTMLElement | null | undefined, alert?: import("../../../hooks/use-alert.hooks").AlertData } | null} */ (
+            null
+        )
     );
     const addButtonRef = React.useRef(/** @type {HTMLButtonElement | null} */ (null));
     const [modalProps, setModalProps] = React.useState({});
@@ -790,6 +792,24 @@ const useCreateBLIsAndSCs = (
         resetForm();
     };
     /**
+     * Update Budget Line turns back into Add Budget Line, so the button that had focus is gone.
+     * Return focus to the edited row's Edit button, then announce the update.
+     * @param {import("../../../types/BudgetLineTypes").BudgetLine} budgetLine
+     * @returns {void}
+     */
+    const focusRowAfterUpdate = (budgetLine) => {
+        setPendingFocus({
+            target: () => document.getElementById(`edit-${budgetLine.id}`) ?? addButtonRef.current,
+            alert: {
+                type: "success",
+                message: `Budget line ${BLILabel(budgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
+                screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} updated. When you're done editing, select ${continueBtnText}.`,
+                isCloseable: false,
+                isToastMessage: true
+            }
+        });
+    };
+    /**
      * Handle editing a budget line
      * @param {Event} e - The event object
      * @returns {void}
@@ -831,12 +851,7 @@ const useCreateBLIsAndSCs = (
                 }
             });
             setHasUnsavedChanges(true);
-            setAlert({
-                type: "success",
-                message: `Budget line ${BLILabel(currentBudgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
-                isCloseable: false,
-                isToastMessage: true
-            });
+            focusRowAfterUpdate(currentBudgetLine);
             resetForm();
             return;
         }
@@ -863,12 +878,7 @@ const useCreateBLIsAndSCs = (
         dispatch({ type: "UPDATE_BUDGET_LINE_ITEM", payload });
         setHasUnsavedChanges(true);
 
-        setAlert({
-            type: "success",
-            message: `Budget line ${BLILabel(currentBudgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
-            isCloseable: false,
-            isToastMessage: true
-        });
+        focusRowAfterUpdate(currentBudgetLine);
         resetForm();
     };
     /**
@@ -896,29 +906,32 @@ const useCreateBLIsAndSCs = (
                 const message = isRoutedToApproval
                     ? `The deletion of budget line ${BLILabel(budgetLine)} has been queued and will be sent to your Division Director for approval when you save.`
                     : `The budget line ${BLILabel(budgetLine)} has been successfully deleted.`;
-                setDeletedBudgetLineAlert({
-                    type: "success",
-                    message,
-                    ...(!isRoutedToApproval && {
-                        screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} deleted. ${budgetLineCount(tempBudgetLines.length - 1)} When you're done editing, select ${continueBtnText}.`
-                    }),
-                    isCloseable: false,
-                    isToastMessage: true
+                setPendingFocus({
+                    target: () => addButtonRef.current,
+                    alert: {
+                        type: "success",
+                        message,
+                        ...(!isRoutedToApproval && {
+                            screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} deleted. ${budgetLineCount(tempBudgetLines.length - 1)} When you're done editing, select ${continueBtnText}.`
+                        }),
+                        isCloseable: false,
+                        isToastMessage: true
+                    }
                 });
                 resetForm();
             }
         });
     };
 
-    // A confirmed delete removes the row that had focus, so focus would fall to the page (WCAG 2.4.3).
-    // This runs after the dialog has sent focus back to that row's trash button. The toast comes after
-    // the focus move so screen readers don't drop it in favour of announcing the newly focused button.
+    // Moves focus once the page has re-rendered, so the target exists and the dialog's own focus return
+    // has already run (WCAG 2.4.3). The toast comes after the focus move so screen readers don't drop it
+    // in favour of announcing the newly focused element.
     React.useEffect(() => {
-        if (!deletedBudgetLineAlert) return;
-        addButtonRef.current?.focus();
-        setAlert(deletedBudgetLineAlert);
-        setDeletedBudgetLineAlert(null);
-    }, [deletedBudgetLineAlert, setAlert]);
+        if (!pendingFocus) return;
+        pendingFocus.target()?.focus();
+        if (pendingFocus.alert) setAlert(pendingFocus.alert);
+        setPendingFocus(null);
+    }, [pendingFocus, setAlert]);
 
     /**
      * Set the budget line for editing by its ID
@@ -947,6 +960,12 @@ const useCreateBLIsAndSCs = (
             setEnteredDescription(line_description);
             setIsEditing(true);
             setIsBudgetLineNotDraft(tempBudgetLines[index].status !== BLI_STATUS.DRAFT);
+            setPendingFocus({
+                target: () =>
+                    document
+                        .getElementById("budget-line-form")
+                        ?.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
+            });
         }
     };
     /**

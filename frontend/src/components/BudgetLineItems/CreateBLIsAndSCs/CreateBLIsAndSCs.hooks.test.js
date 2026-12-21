@@ -1,4 +1,4 @@
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { renderHook, act, waitFor, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTrailState } from "../../../helpers/breadcrumb.helpers";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
@@ -1984,6 +1984,63 @@ describe("useCreateBLIsAndSCs", () => {
         expect(updateCall.data).not.toHaveProperty("mode");
         expect(updateCall.data).not.toHaveProperty("display_title");
         expect(updateCall.data).toHaveProperty("number", 2);
+    });
+
+    describe("focus after editing and updating a budget line", () => {
+        const savedLine = {
+            id: 100,
+            status: "DRAFT",
+            created_on: "2026-01-15",
+            amount: 1000,
+            can_id: 22,
+            date_needed: "2026-01-01"
+        };
+
+        it("moves focus to the form's first field when a row's Edit is pressed", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `
+                <form id="budget-line-form">
+                    <select disabled></select>
+                    <input aria-label="first editable field" />
+                </form>`;
+            document.body.append(page);
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+
+            expect(screen.getByRole("textbox", { name: "first editable field" })).toHaveFocus();
+            page.remove();
+        });
+
+        it("returns focus to the row's Edit button before raising the update toast", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `<button id="edit-100">Edit</button>`;
+            document.body.append(page);
+            const editButton = screen.getByRole("button", { name: "Edit" });
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+            let editFocusedWhenToastRaised = false;
+            setAlertMock.mockClear();
+            setAlertMock.mockImplementationOnce(() => {
+                editFocusedWhenToastRaised = editButton.matches(":focus");
+            });
+
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+
+            expect(editFocusedWhenToastRaised).toBe(true);
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    screenReaderMessage: "Budget line 100 updated. When you're done editing, select Save & Exit."
+                })
+            );
+            page.remove();
+        });
     });
 
     describe("delete routed to approval (issue #5819 / PR #5832)", () => {
