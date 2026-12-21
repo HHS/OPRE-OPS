@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from models import Agreement, BudgetLineItem, BudgetLineItemStatus, ServicesComponent
+from models import Agreement, BudgetLineItem, BudgetLineItemChangeRequest, BudgetLineItemStatus, ServicesComponent
 from ops_api.ops.auth.exceptions import ExtraCheckError
 from ops_api.ops.services.change_requests import ChangeRequestService
 from ops_api.ops.services.contract_modification_edits import (
@@ -38,6 +38,10 @@ AWARDED_LOCKED_MESSAGE = "This can't be changed after the agreement is awarded."
 HAS_EXECUTING_BUDGET_LINES_MESSAGE = (
     "This services component has Executing or Obligated budget lines. "
     "Move them to another services component before deleting it."
+)
+
+HAS_IN_REVIEW_BUDGET_LINES_MESSAGE = (
+    "This services component has a budget line in review. Wait for the review to be decided before deleting it."
 )
 
 
@@ -234,6 +238,7 @@ class ServicesComponentService:
         self._check_not_in_review(services_component)
         self._check_not_in_review_modification(obj_id)
         self._check_no_executing_budget_lines(obj_id)
+        self._check_no_in_review_budget_lines(obj_id)
 
         if sc_requires_approval_gate(services_component.agreement):
             ContractModificationEditService(self.db_session).record_services_component_delete(
@@ -333,6 +338,28 @@ class ServicesComponentService:
         )
         if has_executing is not None:
             raise ValidationError({"services_component": [HAS_EXECUTING_BUDGET_LINES_MESSAGE]})
+
+    def _check_no_in_review_budget_lines(self, obj_id: int) -> None:
+        """Block deleting an SC with a budget line that has a change request in review: the FK is
+        ``ON DELETE SET NULL``, so the delete would unassign a line the Division Director is
+        reviewing. Applies to every user, superusers too.
+
+        A pending deletion request doesn't block: the services component delete modal's "Delete"
+        choice routes a Planned line's deletion to approval and then deletes the SC in the same
+        save, and leaving that line unassigned until the request is decided is the intended
+        outcome."""
+        blocking_request = self.db_session.scalar(
+            select(BudgetLineItemChangeRequest.id)
+            .join(BudgetLineItem, BudgetLineItem.id == BudgetLineItemChangeRequest.budget_line_item_id)
+            .where(
+                BudgetLineItem.services_component_id == obj_id,
+                BudgetLineItemChangeRequest.in_review_filter(),
+                ~BudgetLineItemChangeRequest.has_delete_change,
+            )
+            .limit(1)
+        )
+        if blocking_request is not None:
+            raise ValidationError({"services_component": [HAS_IN_REVIEW_BUDGET_LINES_MESSAGE]})
 
     @staticmethod
     def _check_pre_award_lock(agreement: Agreement | None) -> None:

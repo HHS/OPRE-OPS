@@ -99,6 +99,18 @@ describe("ServicesComponentListItem", () => {
         );
     });
 
+    it("disables delete (but not edit) with an in-review-budget-line tooltip", () => {
+        renderItem({ hasInReviewBudgetLines: true });
+        hoverItem();
+
+        const [editButton, deleteButton] = screen.getAllByRole("button");
+        expect(editButton).toHaveAttribute("aria-disabled", "false");
+        expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+        expect(deleteButton).toHaveAccessibleDescription(
+            "This services component has a budget line in review and can't be deleted."
+        );
+    });
+
     it("shows the SC1 tooltip for the first services component's delete", () => {
         renderItem({ number: 1 });
         hoverItem();

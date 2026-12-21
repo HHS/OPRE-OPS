@@ -1,6 +1,6 @@
 /// <reference types="cypress" />
 
-import { testLogin } from "./utils";
+import { BACKEND_DOMAIN, testLogin } from "./utils";
 
 // OPS-6513: when the Division Director approves a contract modification, the agreement's contract
 // mod gets a Procurement Tracker, and the Procurement Tracker tab opens on the most recent one. An
@@ -13,7 +13,7 @@ import { testLogin } from "./utils";
 // procurement on a fresh seed. Approving new mods is covered on their own fixtures by
 // startContractModification.cy.js and reviewContractModificationFromList.cy.js.
 const AGREEMENT_ID = 523;
-const API = "http://localhost:8080/api/v1";
+const API = `${BACKEND_DOMAIN}/api/v1`;
 // Seeded users to change a COR to; the test uses one that isn't the COR or Alternate COR.
 const CANDIDATE_COR_IDS = [512, 513, 514];
 

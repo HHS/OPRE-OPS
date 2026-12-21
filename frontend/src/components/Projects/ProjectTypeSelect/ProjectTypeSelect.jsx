@@ -25,8 +25,9 @@ export const ProjectTypeSelect = ({
     isRequired = false
 }) => {
     const PROJECT_TYPES = [
-        { value: "Research", label: "Research Projects" },
-        { value: "Admin & Support", label: "Admin/Support Projects" }
+        { value: "Research", label: "Research" },
+        { value: "Administrative", label: "Administrative" },
+        { value: "Technical Assistance", label: "Technical Assistance" }
     ];
 
     return (

@@ -10,6 +10,7 @@ approved before that change shipped is still recorded on approval.
 
 import functools
 from datetime import datetime
+from decimal import Decimal
 from typing import Optional
 
 from flask import current_app
@@ -229,53 +230,73 @@ class ContractModificationEditService:
                 {field: ["Another change to this field was saved at the same time. Refresh and try again."]}
             ) from None
 
+    @_joins_active_contract_mod(lambda budget_line_item: budget_line_item.agreement_id)
     def record_de_obligation_request(self, budget_line_item: BudgetLineItem, requested_amount, user_id: int) -> None:
-        """Record a pending de-obligation request on an Obligated budget line (OPS-6488).
+        """Apply and record a de-obligation on an Obligated budget line, as soon as it's saved (OPS-6672).
 
-        ``requested_amount`` is the amount to de-obligate (the delta), not the resulting net
-        amount. Replaces any existing pending de-obligation for this line (last edit wins, same
-        as ``record_direct_edit``) rather than stacking requests, so ``old_value`` always carries
-        forward the line's true original obligated amount across repeat edits. Setting
-        ``requested_amount`` to 0 (or None) removes the pending edit and its mailbox card
-        entirely -- per the UX team's "Human-centered Context" doc, "if the amount is edited
-        back to the original, the card is removed" -- rather than leaving a zero-value edit.
-        Also keeps ``budget_line_item.requested_de_obligation_amount`` (which the Agreement's
-        totals net against) in lockstep with the pending edit. Never touches
-        ``budget_line_item.amount``: the real obligated amount isn't touched until OPS-6489
-        applies an approved de-obligation. Does not commit.
+        ``requested_amount`` is the line's de-obligated amount in its current modification (the
+        delta from the line's amount before that modification), not the resulting amount. The line
+        has one editable de-obligation edit per modification -- pending, or in the agreement's
+        contract mod in procurement until that mod is frozen at Pre-Award (``_current_de_obligation_edit``).
+        A repeat save corrects that edit in place (keeping its id, so a request in review keeps it)
+        and applies only the difference; 0 (or None) gives the whole amount back and removes the
+        edit and its card. Once the mod is frozen its edit is final, and a later save starts a new
+        edit, capped at what remains.
+
+        ``amount`` and ``total_de_obligated_amount`` always move by the same cent-rounded delta, in
+        both directions, so ``can_funding_amount`` (what the CAN counts) never changes. The edit's
+        ``budget_line_total_de_obligated_to_date`` snapshot is the total de-obligated *before* this
+        edit, carried across corrections like ``old_value`` (the amount before this modification),
+        because history adds ``new_value`` on top of it. Joins the active contract mod (OPS-6513).
+        Does not commit; the caller locks the budget line row first (``submit_de_obligation``).
         """
-        pending = self._pending_for_budget_line(budget_line_item.id, DE_OBLIGATION_AMOUNT_FIELD)
-        # old_value/new_value are JSONB: floats, never Decimal, same as record_direct_edit's
-        # (schema-dumped) values.
-        original_amount = pending[0].old_value if pending else float(budget_line_item.amount or 0)
-        for edit in pending:
-            self.db_session.delete(edit)
-        if pending:
-            # Flush the delete(s) first: SQLAlchemy's unit of work otherwise flushes the new
-            # row's INSERT before these DELETEs, tripping the unique index on a merge that is
-            # actually fine (the row below replaces the one just deleted).
-            self.db_session.flush()
-        if not requested_amount:
-            budget_line_item.requested_de_obligation_amount = None
+        edit = self._current_de_obligation_edit(budget_line_item)
+        applied = Decimal(str(edit.new_value)) if edit is not None else Decimal("0")
+        target = Decimal(str(requested_amount or 0)).quantize(Decimal("0.01"))
+        delta = target - applied
+        budget_line_item.amount = (budget_line_item.amount or Decimal("0")) - delta
+        budget_line_item.total_de_obligated_amount = (
+            budget_line_item.total_de_obligated_amount or Decimal("0")
+        ) + delta
+
+        if edit is not None:
+            if not target:
+                self.db_session.delete(edit)
+                return
+            # old_value/new_value are JSONB: floats, never Decimal, same as record_direct_edit's values.
+            edit.new_value = float(target)
+            # The amount before this modification, from the live line: a superuser may have changed
+            # the amount since the first save, and the card shows old_value -> old_value - new_value.
+            edit.old_value = float(budget_line_item.amount + target)
+            edit.requested_by_id = user_id
+            edit.requested_on = datetime.now()  # a Python value: the history hook serializes it pre-flush
+            edit.updated_by = user_id
+            edit.budget_line_original_obligated_amount = budget_line_item.original_obligated_amount
             return
+        if not target:
+            return
+        before = budget_line_item.total_de_obligated_amount - target
         self._add_direct_edit(
             budget_line_item.agreement_id,
             budget_line_item.id,
             None,
             DE_OBLIGATION_AMOUNT_FIELD,
-            original_amount,
-            float(requested_amount),
+            float(budget_line_item.amount + target),
+            float(target),
             user_id,
             modification_type=ModificationEditType.DE_OBLIGATION,
             # Stored on the edit, not looked up from the budget line when read (OPS-6489 review):
             # the line may be deleted later, same reasoning as services_component_display_name
-            # (see ContractModificationEdit's docstring). Approval re-takes these from the line
-            # just before reducing it (ContractModificationRequestService._apply_de_obligation_edits),
-            # so a correction made in between is reflected.
+            # (see ContractModificationEdit's docstring).
             budget_line_original_obligated_amount=budget_line_item.original_obligated_amount,
-            budget_line_total_de_obligated_to_date=budget_line_item.total_de_obligated_to_date,
+            budget_line_total_de_obligated_to_date=float(before),
         )
-        budget_line_item.requested_de_obligation_amount = requested_amount
+        # The before_commit history hook only sees columns still dirty at commit, so record the
+        # line's amount change before this flush clears it (corrections and $0 don't flush here).
+        # The same hook stamps updated_by, so set it here too.
+        budget_line_item.updated_by = user_id
+        user = self.db_session.get(User, user_id)
+        self.db_session.add_all(add_obj_to_db_history([budget_line_item], OpsDBHistoryType.UPDATED, user))
         try:
             self.db_session.flush()
         except IntegrityError:
@@ -288,6 +309,53 @@ class ContractModificationEditService:
                     ]
                 }
             ) from None
+
+    def lock_active_contract_mod(self, agreement):
+        """The agreement's contract mod in procurement (``active_contract_mod``), with its tracker
+        and Pre-Award step locked FOR UPDATE and re-read, so a Pre-Award request either is already
+        visible or waits for this transaction. None when there isn't one."""
+        active = active_contract_mod(agreement) if agreement is not None else None
+        if active is not None:
+            tracker = active[1]
+            self.db_session.refresh(tracker, with_for_update=True)
+            pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+            if pre_award is not None:
+                self.db_session.refresh(pre_award, with_for_update=True)
+        return active
+
+    def _current_de_obligation_edit(self, budget_line_item: BudgetLineItem) -> Optional[ContractModificationEdit]:
+        """The line's editable de-obligation edit: pending, or in the agreement's contract mod in
+        procurement that isn't frozen at Pre-Award yet (OPS-6672). None when there isn't one."""
+        return self.current_de_obligation_edits([budget_line_item.id]).get(budget_line_item.id)
+
+    def current_de_obligation_edits(self, budget_line_item_ids: list[int]) -> dict[int, ContractModificationEdit]:
+        """The editable de-obligation edit of each given budget line (see ``_current_de_obligation_edit``),
+        keyed by budget line id, in two queries whatever the number of lines."""
+        if not budget_line_item_ids:
+            return {}
+        edits = self.db_session.scalars(
+            select(ContractModificationEdit)
+            .where(
+                ContractModificationEdit.budget_line_item_id.in_(budget_line_item_ids),
+                ContractModificationEdit.services_component_id.is_(None),
+                ContractModificationEdit.field == DE_OBLIGATION_AMOUNT_FIELD,
+            )
+            .order_by(ContractModificationEdit.requested_on, ContractModificationEdit.id)
+        ).all()
+        if not edits:
+            return {}
+        open_mod_ids = set()
+        agreement_ids = {edit.agreement_id for edit in edits if edit.agreement_mod_id is not None}
+        if agreement_ids:
+            for agreement in self.db_session.scalars(select(Agreement).where(Agreement.id.in_(agreement_ids))).all():
+                active = active_contract_mod(agreement)
+                if active is not None and not contract_mod_is_frozen(active[1]):
+                    open_mod_ids.add(active[0].agreement_mod_id)
+        current = {}
+        for edit in edits:
+            if edit.agreement_mod_id is None or edit.agreement_mod_id in open_mod_ids:
+                current[edit.budget_line_item_id] = edit
+        return current
 
     @_joins_active_contract_mod(lambda budget_line_item: budget_line_item.agreement_id)
     def record_direct_delete(self, budget_line_item, old_amount, user_id: int) -> None:
@@ -628,24 +696,15 @@ class ContractModificationEditService:
         for the next mod). The mod's type is recomputed over all its edits, and the tracker steps
         the new type needs come back from SKIPPED (``ProcurementTracker.unskip_steps``).
 
-        De-obligations stay pending: they're applied only when the Division Director approves a
-        modification that carries them (``ContractModificationRequestService._approve``).
-
         Call after recording an edit, before the commit. Picks up edits not yet flushed, and
         doesn't flush. Does nothing when the agreement has no contract mod in procurement.
         """
         session = self.db_session
-        agreement = session.get(Agreement, agreement_id)
-        active = active_contract_mod(agreement) if agreement is not None else None
+        # Locked, so a Pre-Award request can't land between this check and the join.
+        active = self.lock_active_contract_mod(session.get(Agreement, agreement_id))
         if active is None:
             return
         action, tracker = active
-        # Lock the tracker and its Pre-Award step, so a Pre-Award request can't land between this
-        # check and the join.
-        session.refresh(tracker, with_for_update=True)
-        pre_award = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
-        if pre_award is not None:
-            session.refresh(pre_award, with_for_update=True)
         if contract_mod_is_frozen(tracker):
             return
         agreement_mod = action.agreement_mod
@@ -665,7 +724,7 @@ class ContractModificationEditService:
 
         mod_edits = []
         for edit in candidates:
-            if edit.agreement_mod_id is None and edit.modification_type != ModificationEditType.DE_OBLIGATION:
+            if edit.agreement_mod_id is None:
                 edit.agreement_mod_id = agreement_mod.id
             if edit.agreement_mod_id == agreement_mod.id:
                 mod_edits.append(edit)
@@ -738,8 +797,9 @@ class ContractModificationEditService:
         needs a modification for it. There is one card per agreement showing the net change, from
         the COR on the contract to the current COR: a further change updates its To, and changing
         back to the COR on the contract removes it. ``cleared_alternate_project_officer_id`` is the
-        Alternate COR this save cleared by promoting it; the card keeps the first one, so declining
-        the modification can put it back (``revert_project_officer_change``). Does not commit.
+        Alternate COR this save cleared by promoting it; the card keeps the first one, so changing
+        back to the COR on the contract can put it back (``alternate_to_restore_on_change_back``).
+        Does not commit.
 
         A card in a modification that is in review is never changed here: the COR is locked
         until the modification is approved or declined (``check_project_officer_change_not_in_review``).
@@ -784,39 +844,13 @@ class ContractModificationEditService:
         """The Alternate COR to put back when a save changes the COR back to the COR on the contract.
 
         Changing back removes the agreement's pending COR card (``record_project_officer_change``).
-        If the change cleared the Alternate COR by promoting it, it's restored, as a decline does
-        (``revert_project_officer_change``). Returns None when there's nothing to restore.
+        If the change cleared the Alternate COR by promoting it, it's restored. Returns None when
+        there's nothing to restore.
         """
         pending = self._pending_project_officer_edit(agreement_id)
         if pending is None or pending.old_value != new_project_officer_id:
             return None
         return pending.cleared_alternate_project_officer_id
-
-    def revert_project_officer_change(self, agreement: Agreement, edit: ContractModificationEdit) -> dict:
-        """Undo a COR change whose contract modification was declined (#3269), and remove its card.
-
-        The COR goes back to the card's From, the COR on the contract. If saving the change cleared
-        the Alternate COR (a promotion), it's restored, unless someone has picked a new Alternate
-        COR since. If the restored COR is the current Alternate COR, the Alternate COR is cleared,
-        so one person isn't both. Returns what changed, for the review event's history:
-        ``{"from", "to", "alternate_from", "alternate_to"}``. Does not commit.
-        """
-        # Agreement first, then the card: the same lock order as a COR save.
-        self.db_session.refresh(agreement, with_for_update={"key_share": True})
-        reverted_from = agreement.project_officer_id
-        alternate_from = agreement.alternate_project_officer_id
-        agreement.project_officer_id = edit.old_value
-        if alternate_from is None and edit.cleared_alternate_project_officer_id is not None:
-            agreement.alternate_project_officer_id = edit.cleared_alternate_project_officer_id
-        elif alternate_from is not None and alternate_from == edit.old_value:
-            agreement.alternate_project_officer_id = None
-        self.db_session.delete(edit)
-        return {
-            "from": reverted_from,
-            "to": edit.old_value,
-            "alternate_from": alternate_from,
-            "alternate_to": agreement.alternate_project_officer_id,
-        }
 
     def project_officer_locked_message(self, agreement_id: int) -> Optional[str]:
         """Why the COR can't be changed right now, or None (#3269): the pending COR change is in

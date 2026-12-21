@@ -1,0 +1,113 @@
+name: Review Rotation Fallback
+
+# Catch-up for cases rotate-on-label (review_rotation.yml) can't cover on its own: fork PRs
+# (which it explicitly skips, since a fork gets no secrets under pull_request anyway) and PRs
+# with merge conflicts (pull_request never fires at all then -- see the comment in
+# review_rotation.yml). It's also insurance against anything else going wrong with
+# rotate-on-label, including the still-unexplained startup_failure every pull_request_target run
+# hit since 2026-12-02 (see review_rotation.yml) -- rotate-on-label now avoids that by using
+# pull_request instead, but the root cause is still unknown. This scheduled job periodically
+# re-checks every open ready-for-human-review PR and re-invokes the picker in "label" mode.
+# review_rotation.py is a safe no-op once a reviewer is already picked for a PR (see main()'s
+# `mode == "label" and picked` check), so re-running it on an already-picked PR does nothing.
+#
+# Two jobs, not one: list-prs only lists PR numbers (no secrets, no picking) and fans out a
+# matrix; catch-up runs once per PR, each in the same `review-rotation-<PR#>` concurrency group
+# review_rotation.yml's rotate-on-label/rotate-on-reroll use. That matters for correctness, not
+# just duplicate notifications: a single job-wide group can't key off a PR number (a
+# schedule/workflow_dispatch event has no PR to key off at dispatch time), so a fallback run
+# could read a PR's pick history before a concurrent /reroll updates it, then overwrite that
+# history with its own stale read -- re-requesting the reviewer /reroll just removed. Per-PR
+# matrix jobs close that, by serializing each PR's fallback run against any real label/reroll
+# run already in that PR's group.
+on:
+  schedule:
+    - cron: '*/15 11-23 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  list-prs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.list.outputs.prs }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - id: list
+        run: |
+          set -e
+          # Label name must match "label" in .github/review_rotation.json. 256, not gh's own
+          # default of 30 or some other larger number, because strategy.matrix below fans out
+          # one job per PR and GitHub Actions rejects a workflow run whose matrix exceeds 256
+          # jobs outright -- running none of them, for every PR, that cycle. 256 simultaneously
+          # open, labeled PRs is far beyond anything this repo sees.
+          prs=$(gh pr list --repo "$GITHUB_REPOSITORY" --label "ready-for-human-review" --state open --limit 256 --json number | jq -c '[.[].number]')
+          echo "prs=$prs" >> "$GITHUB_OUTPUT"
+
+  catch-up:
+    needs: list-prs
+    if: needs.list-prs.outputs.prs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJson(needs.list-prs.outputs.prs) }}
+    # Same group review_rotation.yml's rotate-on-label/rotate-on-reroll use for this PR -- see
+    # the comment above.
+    #
+    # Known residual risk: GitHub Actions allows at most one PENDING (not yet started) run per
+    # concurrency group. If a /reroll becomes pending behind an already-in-progress run on this
+    # PR, and this catch-up then also tries to join the group before that run finishes, the
+    # pending reroll is canceled outright and never runs -- there's no "queue depth > 1" setting
+    # in GitHub Actions concurrency (only `group` and `cancel-in-progress`) to prevent this.
+    # Accepted rather than worked around: the window needs an in-progress run AND a pending
+    # reroll AND this schedule's tick landing in that same narrow window, for one specific PR --
+    # and the only effect is the /reroll not running, recoverable by sending it again. That's a
+    # different, much narrower failure than the stale-overwrite race this restructuring fixes:
+    # no PR state or pick is left wrong, a command is just dropped and self-correcting.
+    concurrency:
+      group: review-rotation-${{ matrix.pr }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout config and script (base branch only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # schedule always runs the default branch, but workflow_dispatch lets a user pick any
+          # branch to run from -- without this, picking a feature branch would check out (and
+          # run, with the write token and both secrets) that branch's unmerged picker/config.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/review_rotation.json
+            .github/slack_user_map.json
+            .github/scripts/review_rotation
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@28f2168f4d98ee0445e3c6321f6e6616c83dd5ec # tag: v4.3.0
+        with:
+          python-version: '3.15'
+
+      - name: Install dependencies
+        run: pip install --require-hashes -r .github/scripts/review_rotation/requirements.txt
+
+      - name: Pick reviewer
+        env:
+          MODE: label
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ matrix.pr }}
+          ACTOR: scheduled-fallback
+          GITHUB_TOKEN: ${{ github.token }}
+          SLACK_WEBHOOK_URL: ${{ secrets.REVIEW_ROTATION_SLACK_WEBHOOK_URL }}
+          TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}
+        run: python .github/scripts/review_rotation/review_rotation.py
