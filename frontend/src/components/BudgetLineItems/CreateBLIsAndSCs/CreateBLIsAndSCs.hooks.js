@@ -144,6 +144,12 @@ const budgetLineCount = (count) =>
     count === 1 ? "There is now 1 budget line." : `There are now ${count} budget lines.`;
 
 /**
+ * @typedef {Object} PendingFocus
+ * @property {() => HTMLElement | null | undefined} target - Finds the element to focus after the next render
+ * @property {import("../../../hooks/use-alert.hooks").AlertData} [alert] - A toast to raise after focus moves
+ */
+
+/**
  * Custom hook to manage the creation and manipulation of Budget Line Items and Service Components.
  *
  * @param {Function} setIsEditMode - Function to set the edit mode.
@@ -179,11 +185,7 @@ const useCreateBLIsAndSCs = (
     currentStep
 ) => {
     const [showModal, setShowModal] = React.useState(false);
-    const [pendingFocus, setPendingFocus] = React.useState(
-        /** @type {{ target: () => HTMLElement | null | undefined, alert?: import("../../../hooks/use-alert.hooks").AlertData } | null} */ (
-            null
-        )
-    );
+    const [pendingFocus, setPendingFocus] = React.useState(/** @type {PendingFocus | null} */ (null));
     const addButtonRef = React.useRef(/** @type {HTMLButtonElement | null} */ (null));
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
