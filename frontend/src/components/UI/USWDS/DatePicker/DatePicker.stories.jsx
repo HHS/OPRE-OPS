@@ -26,7 +26,8 @@ export default {
         messages: { control: "object" },
         isRequired: { control: "boolean" },
         isDisabled: { control: "boolean" },
-        pending: { control: "boolean" }
+        pending: { control: "boolean" },
+        keepInputWidth: { control: "boolean" }
     }
 };
 
@@ -47,6 +48,17 @@ export const WithMinMaxDates = {
         hint: "Must be within the current fiscal year",
         minDate: "2025-10-01",
         maxDate: "2026-09-30",
+        onChange: fn()
+    }
+};
+
+export const KeepInputWidth = {
+    args: {
+        id: "target-completion-date",
+        name: "target-completion-date",
+        label: "Target Completion Date (optional)",
+        hint: "The date you expect this step to be completed (mm/dd/yyyy)",
+        keepInputWidth: true,
         onChange: fn()
     }
 };

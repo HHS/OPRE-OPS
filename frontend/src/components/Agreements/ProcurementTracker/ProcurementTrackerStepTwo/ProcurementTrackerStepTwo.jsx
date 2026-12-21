@@ -209,6 +209,7 @@ const ProcurementTrackerStepTwo = ({
                                         label="Target Completion Date"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
                                         hint={copy.targetDateHint}
+                                        keepInputWidth
                                         value={targetCompletionDate}
                                         onChange={(e) => {
                                             runValidate("targetCompletionDate", e.target.value);

@@ -261,6 +261,7 @@ const ProcurementTrackerStepFive = ({
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
                                         hint={copy.targetDateHint}
+                                        keepInputWidth
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {

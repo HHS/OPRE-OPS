@@ -1,0 +1,10 @@
+// keepInputWidth: from tablet width up, a hint wider than the input runs past it on one line
+// without widening the field, so the input and anything beside it (e.g. a Save link) keep
+// their places (OPS-6513). Narrower screens wrap the hint as usual, so the page still reflows.
+@media (min-width: 40em) {
+    .hintPastInput {
+        width: 0;
+        min-width: 100%;
+        white-space: nowrap;
+    }
+}
