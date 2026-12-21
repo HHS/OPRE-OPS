@@ -637,11 +637,12 @@ export const buildDuplicatedBudgetLineItem = (budgetLine, loggedInUserFullName, 
 /**
  * Prefix for the error message shown when the edit-bundle already committed before the
  * de-obligation bundle then failed (OPS-6552) -- otherwise the error reads like nothing was
- * saved, when the budget line / SC / grant number changes were. Shared by both save pipelines'
- * catch blocks so the wording can't drift between them.
+ * saved, when some of it was. Kept agreement-type-agnostic (not "budget line / SC / grant
+ * number") since services components and grant numbers don't exist on every agreement type.
+ * Shared by both save pipelines' catch blocks so the wording can't drift between them.
  */
 export const PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX =
-    "Your budget line, services component, and grant number changes were saved. However, the de-obligation request could not be processed: ";
+    "Some of your agreement edits were saved. However, the de-obligation request could not be processed: ";
 
 /**
  * Re-throw a de-obligation-bundle rejection tagged so the caller's catch block can disclose

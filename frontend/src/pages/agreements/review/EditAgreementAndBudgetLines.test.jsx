@@ -468,7 +468,7 @@ describe("EditAgreementAndBudgetLines", () => {
             await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
             await waitFor(() => expect(store.getState().alert.type).toBe("error"));
             expect(store.getState().alert.message).toBe(
-                "Your budget line, services component, and grant number changes were saved. " +
+                "Some of your agreement edits were saved. " +
                     "However, the de-obligation request could not be processed: Amount too large"
             );
         });

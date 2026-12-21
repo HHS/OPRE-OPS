@@ -384,8 +384,34 @@ describe("useCreateBLIsAndSCs", () => {
                 type: "error",
                 heading: "Error",
                 message:
-                    "Your budget line, services component, and grant number changes were saved. However, the de-obligation request could not be processed: Amount too large"
+                    "Some of your agreement edits were saved. However, the de-obligation request could not be processed: Amount too large"
             });
+        });
+
+        // Regression: the finally block used to unconditionally exit edit mode and clear
+        // hasUnsavedChanges on ANY error, including this one -- silently discarding the
+        // rejected de-obligation input the alert above just told the user they could fix and
+        // retry (AC2). It must stay in edit mode with that input intact instead.
+        it("stays in edit mode with the rejected de-obligation input intact when the edit-bundle already saved", async () => {
+            const rtkError = Object.freeze({
+                status: 400,
+                data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
+            });
+            submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine],
+                servicesComponents: [],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            stageDeObligation(result, 100000);
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            expect(setIsEditModeMock).not.toHaveBeenCalled();
+            expect(result.current.hasUnsavedChanges).toBe(true);
         });
 
         // OPS-6489: putting a line back at its original amount ($0 de-obligated) isn't a

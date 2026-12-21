@@ -916,6 +916,10 @@ const useCreateBLIsAndSCs = (
          * @param {boolean} [approvalConfirmed] - The user already confirmed sending to approval, so skip the Division-Director modal
          */
         async (savedViaModal, suppressErrorAlert = false, suppressSuccessAlert = false, approvalConfirmed = false) => {
+            // Set in the catch block when the edit-bundle already committed before the
+            // de-obligation bundle then failed (OPS-6552). Read in `finally`, which has no
+            // access to the caught `error` itself, to decide whether to stay in edit mode.
+            let editBundleAlreadySaved = false;
             try {
                 let isThereAnyBLIsFinancialSnapshotChanged = false;
                 if (!agreement.id) {
@@ -936,6 +940,7 @@ const useCreateBLIsAndSCs = (
                 }
             } catch (error) {
                 console.error("Error:", error);
+                editBundleAlreadySaved = Boolean(error?.editBundleAlreadySaved);
                 if (suppressErrorAlert) {
                     throw error;
                 }
@@ -945,7 +950,7 @@ const useCreateBLIsAndSCs = (
                 // A rejected save (e.g. a Services Component locked by a contract modification in
                 // review, OPS-3268) says why; show that here rather than the generic error page.
                 const backendMessage = extractBackendErrorMessage(error);
-                const partialSavePrefix = error?.editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
+                const partialSavePrefix = editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
                 setAlert(
                     backendMessage
                         ? { type: "error", heading: "Error", message: escapeHtml(partialSavePrefix + backendMessage) }
@@ -959,8 +964,15 @@ const useCreateBLIsAndSCs = (
                           }
                 );
             } finally {
-                setIsEditMode(false);
-                setHasUnsavedChanges(false);
+                // When the edit-bundle already committed but the de-obligation was rejected,
+                // stay in edit mode with the rejected de-obligation input intact so the user can
+                // fix and retry (AC2) -- exiting here would silently discard it. Mirrors
+                // EditAgreementAndBudgetLines.jsx's equivalent skip-reseed behavior for the
+                // same case.
+                if (!editBundleAlreadySaved) {
+                    setIsEditMode(false);
+                    setHasUnsavedChanges(false);
+                }
                 scrollToTop();
             }
         },
