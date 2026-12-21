@@ -2041,6 +2041,28 @@ describe("useCreateBLIsAndSCs", () => {
             );
             page.remove();
         });
+
+        it("falls back to Add Budget Line when the row's Edit button isn't on the page", () => {
+            const addButton = document.createElement("button");
+            document.body.append(addButton);
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            result.current.addButtonRef.current = addButton;
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+            let addFocusedWhenToastRaised = false;
+            setAlertMock.mockClear();
+            setAlertMock.mockImplementationOnce(() => {
+                addFocusedWhenToastRaised = addButton.matches(":focus");
+            });
+
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+
+            expect(addFocusedWhenToastRaised).toBe(true);
+            addButton.remove();
+        });
     });
 
     describe("delete routed to approval (issue #5819 / PR #5832)", () => {
