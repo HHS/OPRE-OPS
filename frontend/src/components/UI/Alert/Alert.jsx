@@ -141,7 +141,12 @@ const Alert = ({ children }) => {
                         bottom: "2rem",
                         left: "50%",
                         transform: "translateX(-50%)",
-                        padding: "0%"
+                        padding: "0%",
+                        // Fit the window at 320px / 400% zoom (WCAG 1.4.10) so the text and close button stay visible.
+                        width: "max-content",
+                        maxWidth: "min(64rem, calc(100vw - 2rem))",
+                        maxHeight: "calc(100vh - 4rem)",
+                        overflowY: "auto"
                     })
                 }}
             >
