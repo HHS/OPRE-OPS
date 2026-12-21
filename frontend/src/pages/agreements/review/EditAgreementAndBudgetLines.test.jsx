@@ -119,6 +119,10 @@ let blisSlice = {
 };
 // Tests set this to simulate a staged de-obligation on the Budget Lines child.
 let blisDeObligations = [];
+// OPS-6552 follow-up (S0): asserts the page confirms a budget-line create as persisted
+// right after the edit-bundle call that sent it succeeds, before firing the separate
+// de-obligation bundle call.
+const confirmBudgetLineItemsCreatedMock = vi.fn();
 
 // simulateProcurementShopChange is set by tests to trigger onProcurementShopChangeStateChange.
 let simulateProcurementShopChange = false;
@@ -183,7 +187,11 @@ vi.mock("../../../components/BudgetLineItems/CreateBLIsAndSCs", async () => {
     }) {
         useEffect(() => {
             if (bundleSliceRef) {
-                bundleSliceRef.current = { getSlice: () => blisSlice, getDeObligations: () => blisDeObligations };
+                bundleSliceRef.current = {
+                    getSlice: () => blisSlice,
+                    getDeObligations: () => blisDeObligations,
+                    confirmBudgetLineItemsCreated: confirmBudgetLineItemsCreatedMock
+                };
             }
         });
         // Report financial change state; dependency array mirrors the real component.
@@ -269,6 +277,7 @@ describe("EditAgreementAndBudgetLines", () => {
             budget_line_items: { create: [], update: [], delete: [] }
         };
         blisDeObligations = [];
+        confirmBudgetLineItemsCreatedMock.mockClear();
         mockAgreementResult = { data: mockAgreement, error: null, isLoading: false };
         mockServicesComponentsResult = { data: [], error: null, isLoading: false };
         mockGrantNumbersResult = { data: [], error: null, isLoading: false };
@@ -496,8 +505,7 @@ describe("EditAgreementAndBudgetLines", () => {
         it("still reseeds budget lines when the edit-bundle itself fails (nothing committed)", async () => {
             nextBundleResult = { rejectWith: { data: { error: "boom" } } };
             renderPage();
-            const budgetLinesReseedKeyBefore =
-                editAgreementProviderPropsMock.mock.calls.at(-1)[0].budgetLinesReseedKey;
+            const budgetLinesReseedKeyBefore = editAgreementProviderPropsMock.mock.calls.at(-1)[0].budgetLinesReseedKey;
             fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
             await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
             await waitFor(() => {
@@ -505,6 +513,26 @@ describe("EditAgreementAndBudgetLines", () => {
                     budgetLinesReseedKeyBefore + 1
                 );
             });
+        });
+
+        // OPS-6552 follow-up (S0): without this, a budget line the edit-bundle just created
+        // would be re-sent as a create on a retry (e.g. after fixing a rejected de-obligation
+        // and saving again), silently duplicating it -- budget_line_item has no unique
+        // constraint to catch that.
+        it("confirms budget lines as created right after the edit-bundle succeeds, before the de-obligation call", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            expect(confirmBudgetLineItemsCreatedMock).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not confirm budget lines as created when the edit-bundle itself fails", async () => {
+            nextBundleResult = { rejectWith: { data: { error: "boom" } } };
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            expect(confirmBudgetLineItemsCreatedMock).not.toHaveBeenCalled();
         });
     });
 

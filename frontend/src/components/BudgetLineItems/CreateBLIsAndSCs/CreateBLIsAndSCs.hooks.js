@@ -10,7 +10,11 @@ import {
     useSubmitDeObligationBundleMutation,
     useUpdateAgreementEditBundleMutation
 } from "../../../api/opsAPI";
-import { CONTINUE_EDITING_BUTTON_TEXT, isContractOrAaAgreement, isNotDevelopedYet } from "../../../helpers/agreement.helpers";
+import {
+    CONTINUE_EDITING_BUTTON_TEXT,
+    isContractOrAaAgreement,
+    isNotDevelopedYet
+} from "../../../helpers/agreement.helpers";
 import {
     BLI_STATUS,
     BLILabel,
@@ -108,6 +112,19 @@ const useCreateBLIsAndSCs = (
     // De-obligate confirmations above have no caller awaiting them, so simply not calling their
     // handleConfirm is already the correct "nothing happens" outcome; they never populate this ref.
     const pendingConfirmationAbandonRef = React.useRef(null);
+    // Budget lines whose create call already succeeded once in this edit session, keyed by their
+    // pre-creation client-side id (OPS-6552 follow-up, S0): handleSave's partial-failure branch
+    // deliberately keeps the user in edit mode with local state untouched (AC2) when the edit-bundle
+    // commits but the separate de-obligation bundle then rejects, so a new budget line in that
+    // edit-bundle has no way to pick up its server-assigned id locally. Without this, a retry would
+    // re-send the same "new" line and create a silent duplicate row -- budget_line_items has no
+    // unique constraint to catch that (mirrors the equivalent, now-removed per-resource guard this
+    // replaced; services components and grant numbers don't need this -- they have a unique
+    // constraint, so a stale retry fails loudly instead of duplicating).
+    const alreadyCreatedBudgetLineItemIdsRef = React.useRef(new Set());
+    // The ids `persistEditBundle` just sent in `create`, stashed so they can be committed to the
+    // ref above only once the call has actually succeeded.
+    const pendingNewBudgetLineItemIdsRef = React.useRef([]);
     // Separate from modalProps/setModalProps (used by Delete/Cancel/De-obligate/financial-
     // approval confirmations above): useBlocker's "blocked" state is independent of showModal,
     // so the save-before-leaving modal below could otherwise be clobbered by -- or clobber --
@@ -419,6 +436,13 @@ const useCreateBLIsAndSCs = (
      * @returns {Promise<Object>} - The edit-bundle response (e.g. `change_request_ids`).
      */
     const persistEditBundle = React.useCallback(() => {
+        const alreadyCreatedBudgetLineItemIds = alreadyCreatedBudgetLineItemIdsRef.current;
+        pendingNewBudgetLineItemIdsRef.current = tempBudgetLines
+            .filter(
+                (bli) =>
+                    !("created_on" in bli) && !bli.deObligationChanged && !alreadyCreatedBudgetLineItemIds.has(bli.id)
+            )
+            .map((bli) => bli.id);
         const bundle = buildEditBundleSlice({
             servicesComponents,
             grantNumbers,
@@ -427,9 +451,15 @@ const useCreateBLIsAndSCs = (
             deletedServicesComponentsIds,
             deletedGrantNumbersIds,
             deletedBudgetLines,
-            isGrant
+            isGrant,
+            alreadyCreatedBudgetLineItemIds
         });
-        return updateAgreementEditBundle({ id: selectedAgreement?.id, data: bundle }).unwrap();
+        return updateAgreementEditBundle({ id: selectedAgreement?.id, data: bundle })
+            .unwrap()
+            .then((result) => {
+                pendingNewBudgetLineItemIdsRef.current.forEach((id) => alreadyCreatedBudgetLineItemIds.add(id));
+                return result;
+            });
     }, [
         servicesComponents,
         grantNumbers,

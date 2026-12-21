@@ -250,6 +250,10 @@ const EditAgreementAndBudgetLines = () => {
         try {
             const bundle = buildBundle();
             const result = await updateEditBundle({ id: agreementId, data: bundle }).unwrap();
+            // The edit-bundle committed -- record any budget lines it just created so a retry
+            // after a later failure in this same attempt (the de-obligation bundle below) doesn't
+            // resend and duplicate them (OPS-6552 follow-up, S0).
+            blisSliceRef.current?.confirmBudgetLineItemsCreated?.();
 
             const deObligationItems = blisSliceRef.current?.getDeObligations?.() ?? [];
             if (deObligationItems.length > 0) {

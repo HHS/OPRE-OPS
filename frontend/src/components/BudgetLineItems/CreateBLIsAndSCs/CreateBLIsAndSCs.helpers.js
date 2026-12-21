@@ -680,6 +680,15 @@ export const throwDeObligationErrorAfterEditBundleSaved = (error) => {
  * @param {number[]} args.deletedGrantNumbersIds
  * @param {Array<number|{id: number}>} args.deletedBudgetLines - Ids of deleted budget lines, or the deleted line objects themselves.
  * @param {boolean} args.isGrant
+ * @param {Set<string|number>} [args.alreadyCreatedBudgetLineItemIds] - Client-side ids of budget
+ *   lines whose create call already succeeded in an earlier call this session (OPS-6552 follow-up,
+ *   S0): without this, a retry after a partial failure -- the edit-bundle commits, the separate
+ *   de-obligation bundle then rejects, and the caller deliberately keeps the user in edit mode with
+ *   local state untouched (AC2) -- would re-send the same "new" budget line and create a silent
+ *   duplicate row, since `budget_line_item` has no unique constraint to catch it. Excluded entirely
+ *   from `create` rather than moved to `update`: nothing further changed about it since the
+ *   successful call, and its real server id isn't known locally until a reseed. Callers populate
+ *   this from their own ref once the edit-bundle call that included it has actually succeeded.
  * @returns {Object} The edit-bundle payload.
  */
 export const buildEditBundleSlice = ({
@@ -690,7 +699,8 @@ export const buildEditBundleSlice = ({
     deletedServicesComponentsIds,
     deletedGrantNumbersIds,
     deletedBudgetLines,
-    isGrant
+    isGrant,
+    alreadyCreatedBudgetLineItemIds = new Set()
 }) => {
     // Capture each new SC's ref BEFORE stripping UI-only fields. The ref is used
     // by new BLIs to link to a not-yet-persisted SC via `services_component_ref`.
@@ -787,8 +797,12 @@ export const buildEditBundleSlice = ({
 
     // De-obligation-changed BLIs never appear in create — they're always existing,
     // persisted (Obligated) lines — but exclude them here too for symmetry with updatedBlis.
+    // Also exclude any budget line already created by an earlier call this session (see
+    // alreadyCreatedBudgetLineItemIds above) so a retry can't duplicate it.
     const newBlis = tempBudgetLines
-        .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
+        .filter(
+            (bli) => !("created_on" in bli) && !bli.deObligationChanged && !alreadyCreatedBudgetLineItemIds.has(bli.id)
+        )
         .map((bli) => {
             const { data: cleaned } = cleanBudgetLineItemForApi(bli);
             return applyBliLink(cleaned, bli);

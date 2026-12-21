@@ -464,6 +464,52 @@ describe("useCreateBLIsAndSCs", () => {
             expect(result.current.hasUnsavedChanges).toBe(true);
         });
 
+        // OPS-6552 follow-up (S0): the edit-bundle commits a new budget line, then the de-obligation
+        // bundle rejects and the component stays in edit mode with local state untouched (AC2) so
+        // the user can fix and retry. Without excluding the already-created line from the retry's
+        // own edit bundle, it would be re-sent as a create and duplicated server-side -- silently,
+        // since budget_line_item has no unique constraint to catch it.
+        it("excludes a budget line already created by an earlier call when retrying after a partial de-obligation failure", async () => {
+            const newBudgetLine = {
+                id: "client-temp-id",
+                amount: 1000,
+                can_id: 5,
+                date_needed: "2026-01-01",
+                line_description: "new line"
+            };
+            const rtkError = Object.freeze({
+                status: 400,
+                data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
+            });
+            submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine, newBudgetLine],
+                servicesComponents: [],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            stageDeObligation(result, 100000);
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            const firstCall = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+            expect(firstCall.data.budget_line_items.create).toEqual([
+                expect.objectContaining({ line_description: "new line" })
+            ]);
+
+            // Retry (e.g. the user fixed the de-obligation amount and clicked Save again): the
+            // edit-bundle commits again, but the new budget line must not be re-sent as a create.
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            const secondCall = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+            expect(secondCall.data.budget_line_items.create).toEqual([]);
+            expect(secondCall.data.budget_line_items.update).toEqual([]);
+        });
+
         // OPS-6489: putting a line back at its original amount ($0 de-obligated) isn't a
         // modification, so Save & Exit skips the "requires a contract modification" notice.
         describe("whether a staged de-obligation requires a contract modification", () => {

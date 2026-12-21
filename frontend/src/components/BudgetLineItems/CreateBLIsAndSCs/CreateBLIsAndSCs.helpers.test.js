@@ -625,6 +625,47 @@ describe("buildEditBundleSlice (OPS-6552)", () => {
         expect(bundle.budget_line_items.update).toEqual([]);
     });
 
+    it("excludes a new budget line already created by an earlier call this session (OPS-6552 follow-up, S0)", () => {
+        const newBli = {
+            id: "client-temp-id",
+            line_description: "new line",
+            amount: 1000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            services_component_number: 1
+        };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1],
+            tempBudgetLines: [newBli],
+            alreadyCreatedBudgetLineItemIds: new Set(["client-temp-id"])
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([]);
+        expect(bundle.budget_line_items.update).toEqual([]);
+    });
+
+    it("still includes a new budget line not in alreadyCreatedBudgetLineItemIds", () => {
+        const newBli = {
+            id: "client-temp-id",
+            line_description: "new line",
+            amount: 1000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            services_component_number: 1
+        };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1],
+            tempBudgetLines: [newBli],
+            alreadyCreatedBudgetLineItemIds: new Set(["some-other-id"])
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([expect.objectContaining({ line_description: "new line" })]);
+    });
+
     it("passes deleted SC, grant number, and budget line ids straight through", () => {
         const bundle = buildEditBundleSlice({
             ...baseArgs,
