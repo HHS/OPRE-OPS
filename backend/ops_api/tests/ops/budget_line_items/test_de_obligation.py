@@ -317,14 +317,16 @@ def test_save_and_clear_write_agreement_history(
             .where(AgreementHistory.agreement_id_record == agreement.id)
             .order_by(AgreementHistory.id)
         ).all()
-        saved, removed = [h for h in history if h.history_title in ("Change to Amount", "De-obligation Removed")]
-        assert saved.history_title == "Change to Amount"
+        saved, removed = [h for h in history if h.history_title == "Change to Amount"]
         assert saved.budget_line_id_record == bli.id
         assert f"de-obligated $100,000.00 from obligated BL {bli.id} making the new total $400,000.00" in (
             saved.history_message
         )
-        assert removed.history_title == "De-obligation Removed"
-        assert "restored its amount" in removed.history_message
+        # UX's wording for a cleared de-obligation.
+        assert removed.history_message.endswith(
+            f"de-obligated $0.00 from obligated BL {bli.id} making the new total $500,000.00. This returns the "
+            "total to the original obligated amount and it is no longer a modification of the awarded agreement."
+        )
     finally:
         loaded_db.rollback()
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
@@ -361,7 +363,7 @@ def test_each_save_writes_its_own_history_entry_and_keeps_one_edit(
             select(AgreementHistory)
             .where(
                 AgreementHistory.agreement_id_record == agreement.id,
-                AgreementHistory.history_title.in_(["Change to Amount", "De-obligation Removed"]),
+                AgreementHistory.history_title == "Change to Amount",
             )
             .order_by(AgreementHistory.id)
         ).all()
@@ -373,15 +375,14 @@ def test_each_save_writes_its_own_history_entry_and_keeps_one_edit(
                 f"{user_name} de-obligated {amount} from obligated BL {bli.id} making the new total {total}." + notice
             )
 
-        assert [(h.history_title, h.history_message) for h in entries] == [
-            ("Change to Amount", change("$10,000.00", "$490,000.00")),
-            ("Change to Amount", change("-$5,000.00", "$495,000.00")),
-            ("Change to Amount", change("$15,000.00", "$480,000.00")),
-            (
-                "De-obligation Removed",
-                f"{user_name} removed the de-obligation from BL {bli.id} and restored its amount.",
-            ),
-            ("Change to Amount", change("$10,000.00", "$490,000.00")),
+        assert [h.history_message for h in entries] == [
+            change("$10,000.00", "$490,000.00"),
+            change("-$5,000.00", "$495,000.00"),
+            change("$15,000.00", "$480,000.00"),
+            f"{user_name} de-obligated $0.00 from obligated BL {bli.id} making the new total $500,000.00. This "
+            "returns the total to the original obligated amount and it is no longer a modification of the "
+            "awarded agreement.",
+            change("$10,000.00", "$490,000.00"),
         ]
         assert len({h.ops_event_id for h in entries}) == 5
 
@@ -420,11 +421,11 @@ def test_a_save_that_changes_nothing_writes_no_history_entry(
             select(AgreementHistory.history_title)
             .where(
                 AgreementHistory.agreement_id_record == agreement.id,
-                AgreementHistory.history_title.in_(["Change to Amount", "De-obligation Removed"]),
+                AgreementHistory.history_title == "Change to Amount",
             )
             .order_by(AgreementHistory.id)
         ).all()
-        assert titles == ["Change to Amount", "De-obligation Removed"]
+        assert len(titles) == 2  # one save, one clear
     finally:
         loaded_db.rollback()
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})

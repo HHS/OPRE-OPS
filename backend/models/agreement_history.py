@@ -1287,24 +1287,32 @@ def _de_obligation_history_event(event: OpsEvent, event_user: User) -> Optional[
     Each save shows how much it changed the de-obligation and the line's new amount, per UX
     (OPS-6674): saving $10,000, then $5,000, then $20,000 reads "de-obligated $10,000.00",
     "-$5,000.00" and "$15,000.00". None for a save that changed nothing, such as a retry
-    re-sending the same amount, the same as a budget line update with no changes.
+    re-sending the same amount, the same as a budget line update with no changes. Clearing it
+    reads "de-obligated $0.00", per UX.
     """
     bli_id = event.event_details["budget_line_item_id"]
     requested = Decimal(str(event.event_details.get("requested_de_obligation_amount") or 0))
     change = requested - Decimal(str(event.event_details["previous_de_obligation_amount"]))
     if not change:
         return None
+    new_total = Decimal(str(event.event_details["new_amount"]))
+    history_title = "Change to Amount"
     if requested:
         sign = "-" if change < 0 else ""
-        history_title = "Change to Amount"
         history_message = (
             f"{event_user.full_name} de-obligated {sign}${abs(change):,.2f} from obligated BL {bli_id} "
-            f"making the new total ${Decimal(str(event.event_details['new_amount'])):,.2f}. This agreement "
-            "is awarded and will require a contract modification in order to make changes final."
+            f"making the new total ${new_total:,.2f}. This agreement is awarded and will require a "
+            "contract modification in order to make changes final."
         )
     else:
-        history_title = "De-obligation Removed"
-        history_message = f"{event_user.full_name} removed the de-obligation from BL {bli_id} and restored its amount."
+        # UX's wording for a cleared de-obligation. It assumes the line's first de-obligation:
+        # after an earlier, final mod the total goes back to that mod's amount, not the original
+        # (later modifications are out of scope for now).
+        history_message = (
+            f"{event_user.full_name} de-obligated $0.00 from obligated BL {bli_id} making the new total "
+            f"${new_total:,.2f}. This returns the total to the original obligated amount and it is no longer "
+            "a modification of the awarded agreement."
+        )
     return AgreementHistory(
         agreement_id=event.event_details["agreement_id"],
         agreement_id_record=event.event_details["agreement_id"],

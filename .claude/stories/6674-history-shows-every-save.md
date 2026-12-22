@@ -23,7 +23,7 @@ Investigation found that most of this already works. The work is mainly tests, p
 
 - **History is already one entry per save.** "Last edit wins" applies only to the pending `ContractModificationEdit` row (the mod card), via `record_direct_edit` / `_merge_into_pending` and `record_de_obligation_request`. History tab rows come separately from OpsEvents:
   - Every BLI PATCH/PUT and every edit-bundle save of a tracked awarded line emits `UPDATE_BLI`. `create_bli_update_history_events` then writes a "Change to Amount" entry from the line's real old→new values.
-  - Every de-obligation POST emits `SUBMIT_DE_OBLIGATION`, which `_de_obligation_history_event` turns into a "Change to Amount" entry (UX's format, below) or a "De-obligation Removed" entry.
+  - Every de-obligation POST emits `SUBMIT_DE_OBLIGATION`, which `_de_obligation_history_event` turns into a "Change to Amount" entry (UX's format, below).
   - Neither `AgreementHistoryService.get` nor `AgreementHistoryPanel.jsx` collapses entries.
 - **Fix 1, dedup drops real repeat saves (AC1/AC2). Done.** `add_history_events` (`backend/models/agreement_history.py`) skipped any entry whose `history_type` and `history_message` matched an entry from the last 60 seconds, even one from a different save. So A→B, B→A, A→B within a minute lost the third entry, and so did putting a de-obligation back to an earlier amount.
   - Decision (2026-12-21, developer): an entry is a duplicate only when it comes from the same `ops_event_id`, or when either entry has no event id. This reverses John DeAngelis's Dec 2025 cross-event rule (commit 9c1fc497f). His test `test_add_history_events_deduplicates_with_different_ops_event_ids` was replaced with a test that keeps both entries, plus a same-event test that still drops the repeat.
@@ -42,7 +42,8 @@ Investigation found that most of this already works. The work is mainly tests, p
   - "Tia Brown de-obligated $100,000.00 from obligated BL 16001 making the new total $400,000.00. This agreement is awarded and will require a contract modification in order to make changes final."
   - Title "Change to Amount". Entering $10,000, then $5,000, then $20,000 gives three entries: "$10,000.00", "-$5,000.00" and "$15,000.00".
   - The change is the requested amount minus `previous_de_obligation_amount`. The new total is the line's `amount` after the save, recorded on the event as `new_amount`.
-  - Setting it to $0 still writes the existing "De-obligation Removed" entry; UX's guidance didn't cover a clear.
+  - Setting it to $0 uses UX's wording (decided 2026-12-22): "Tia Brown de-obligated $0.00 from obligated BL 16001 making the new total $500,000.00. This returns the total to the original obligated amount and it is no longer a modification of the awarded agreement." Title "Change to Amount". The old "De-obligation Removed" entry is gone.
+  - Known limit, accepted by UX: after an earlier mod's de-obligation is final, clearing a later one returns the line to that mod's amount, not the original, so "returns the total to the original obligated amount" is wrong there. Multiple mods are out of scope for now.
   - The awarded notice uses UX's wording ("…to make changes final"), which differs from the shared `_awarded_mod_notice` ("…to make changes to the contract"). Only this message uses it.
 
 ### Key Files
@@ -71,7 +72,7 @@ Backend integration tests (pytest, `loaded_db` + `basic_user_auth_client`) carry
   - Include an A→B→A→B case within a minute to cover Fix 1.
 - **AC2:** in `backend/ops_api/tests/ops/budget_line_items/test_de_obligation.py`:
   - Model on `test_save_and_clear_write_agreement_history` and `test_repeat_edit_corrects_the_edit_in_place_and_applies_the_difference`.
-  - Save UX's example ($10,000, $5,000, $20,000), then clear and enter $10,000 again. Assert the exact messages (+$10,000/$490,000, -$5,000/$495,000, +$15,000/$480,000, Removed, +$10,000/$490,000) and one edit row. The last entry repeats the first word for word, which the old dedup dropped.
+  - Save UX's example ($10,000, $5,000, $20,000), then clear and enter $10,000 again. Assert the exact messages (+$10,000/$490,000, -$5,000/$495,000, +$15,000/$480,000, $0.00/$500,000, +$10,000/$490,000) and one edit row. The last entry repeats the first word for word, which the old dedup dropped.
   - Also test a save that changes nothing (the same amount twice, then two clears): it writes no extra entry.
   - Assert `previous_de_obligation_amount` on each `SUBMIT_DE_OBLIGATION` `OpsEvent`. In the second-mod test (`test_a_second_de_obligation_shows_the_true_original_and_running_total_not_the_remaining_amount`), assert that the first save in mod 2 records 0 and reads "de-obligated $50,000.00 … new total $350,000.00", not measured from mod 1's 100k.
 - **AC3, modification record:** existing tests in `test_agreement_award_history_service.py` and `test_de_obligation.py` already cover this. No frontend change.
