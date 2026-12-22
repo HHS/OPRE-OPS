@@ -4,6 +4,7 @@ import CreateBLIsAndSCs from "./CreateBLIsAndSCs";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
 
 vi.mock("./CreateBLIsAndSCs.hooks");
+vi.mock("../../UI/Alert/useClearToastOnUnmount", () => ({ default: vi.fn() }));
 
 vi.mock("../../../pages/agreements/EditModeTitle", () => ({ default: () => null }));
 vi.mock("../../Agreements/AgreementBudgetLinesHeader", () => ({ default: () => null }));
