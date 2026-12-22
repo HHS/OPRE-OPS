@@ -331,6 +331,64 @@ def test_save_and_clear_write_agreement_history(
         _cleanup(loaded_db, agreement.id, bli.id, sc)
 
 
+def _de_obligation_events(loaded_db, bli_id):
+    return loaded_db.scalars(
+        select(OpsEvent)
+        .where(
+            OpsEvent.event_type == OpsEventType.SUBMIT_DE_OBLIGATION,
+            OpsEvent.event_details["budget_line_item_id"].as_integer() == bli_id,
+        )
+        .order_by(OpsEvent.id)
+    ).all()
+
+
+def test_each_save_writes_its_own_history_entry_and_keeps_one_edit(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """OPS-6674: every saved de-obligation is its own history entry, even one that puts an
+    earlier amount back within a minute, while the mod card stays one edit."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="EACH")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        amounts = [100000.00, 150000.00, 100000.00]
+        for amount in amounts:
+            assert _submit_de_obligation(basic_user_auth_client, bli.id, amount).status_code == 200
+
+        saved = loaded_db.scalars(
+            select(AgreementHistory)
+            .where(
+                AgreementHistory.agreement_id_record == agreement.id,
+                AgreementHistory.history_title == "De-obligation Saved",
+            )
+            .order_by(AgreementHistory.id)
+        ).all()
+        user_name = loaded_db.get(User, BASIC_USER_ID).full_name
+        assert [h.history_message for h in saved] == [
+            f"{user_name} de-obligated ${amount:,.2f} from BL {bli.id} in this contract modification. "
+            "The original obligated amount is $500,000.00."
+            for amount in amounts
+        ]
+        assert len({h.ops_event_id for h in saved}) == 3
+
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).all()
+        assert len(edits) == 1
+        assert float(edits[0].new_value) == 100000.00
+
+        # What this modification had before each save, for history to describe a correction.
+        assert [e.event_details["previous_de_obligation_amount"] for e in _de_obligation_events(loaded_db, bli.id)] == [
+            0.0,
+            100000.0,
+            150000.0,
+        ]
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
 def test_editing_back_to_zero_restores_the_amount_and_removes_the_edit(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
@@ -1173,6 +1231,8 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         over_cap = _submit_de_obligation(basic_user_auth_client, bli.id, 400000.01)
         assert over_cap.status_code == 400, over_cap.json
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 50000.00).status_code == 200
+        # A new modification's first save starts from 0, not from the last mod's $100,000 (OPS-6674).
+        assert _de_obligation_events(loaded_db, bli.id)[-1].event_details["previous_de_obligation_amount"] == 0.0
         second_mod_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
 
         pending = division_director_auth_client.get(url_for("api.contract-modification-requests-pending-review")).json[

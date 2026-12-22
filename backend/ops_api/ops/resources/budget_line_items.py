@@ -164,12 +164,15 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
             service = BudgetLineItemService(current_app.db_session)
             # Pass line_description only when sent, so an omitted one keeps the current description.
             description = {"line_description": data["line_description"]} if "line_description" in data else {}
-            bli = service.submit_de_obligation(id, data["requested_amount"], **description)
+            bli, previous_amount = service.submit_de_obligation(id, data["requested_amount"], **description)
             meta.metadata.update(
                 {
                     "budget_line_item_id": id,
                     "agreement_id": bli.agreement_id,
                     "requested_de_obligation_amount": data["requested_amount"],
+                    # This modification's de-obligated amount before this save: 0 for a new
+                    # de-obligation, so history can describe a correction (OPS-6674).
+                    "previous_de_obligation_amount": float(previous_amount),
                     # An earlier approved de-obligation already reduced `amount`, so it's the
                     # original only when the line has never been de-obligated.
                     "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),

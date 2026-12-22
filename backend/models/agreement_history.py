@@ -1573,6 +1573,10 @@ def create_procurement_tracker_step_update_history_event(
 def add_history_events(events: List[AgreementHistory], session: Session) -> None:
     """Add a list of AgreementHistory events to the database session.
     First check that there are not any matching events already in the database to prevent duplicates.
+
+    Entries from two different events are never duplicates (OPS-6674): each save is its own
+    entry, even one that undoes and redoes a change within a minute. Only an entry from the
+    same event, or one with no event to tell them apart, counts.
     """
     for event in events:
         agreement_history_items = (
@@ -1588,8 +1592,14 @@ def add_history_events(events: List[AgreementHistory], session: Session) -> None
 
         duplicate_found = False
         for item in agreement_history_items:
+            from_different_events = (
+                event.ops_event_id is not None
+                and item.ops_event_id is not None
+                and event.ops_event_id != item.ops_event_id
+            )
             if (
-                is_timespan_within_one_minute(event.timestamp, item.timestamp)
+                not from_different_events
+                and is_timespan_within_one_minute(event.timestamp, item.timestamp)
                 and item.history_type == event.history_type
                 and item.history_message == event.history_message
             ):
