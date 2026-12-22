@@ -33,6 +33,12 @@ vi.mock("../../BudgetLineItems/BLIReviewTable", () => ({
                 <span
                     key={bl.id}
                     data-testid={`bli-row-${bl.id}`}
+                    data-clin-line-read-only={String(
+                        typeof clin?.readOnly === "function" ? clin.readOnly(bl) : (clin?.readOnly ?? false)
+                    )}
+                    data-clin-line-can-edit={String(
+                        typeof clin?.onAddClick === "function" && (clin?.canEdit ? clin.canEdit(bl) : true)
+                    )}
                 />
             ))}
         </div>
@@ -408,22 +414,44 @@ describe("AwardRequestForm", () => {
             expect(screen.getByLabelText("Notes (Optional)")).toBeInTheDocument();
         });
 
-        it.each(["request", "edit"])("locks the CLINs (%s): read-only, no Edit CLIN, no selector", (mode) => {
-            const group = buildGroup(1, [buildBLI(101)]);
-            renderForm({
-                isContractMod: true,
-                mode,
-                groupedBudgetLinesByServicesComponent: [group],
-                selectedBudgetLineId: 101,
-                hasMissingCLINs: true
+        describe("CLINs", () => {
+            // 101 is the mod's own line; 102 is an earlier, already-awarded line.
+            const renderModForm = (overrides) =>
+                renderForm({
+                    isContractMod: true,
+                    groupedBudgetLinesByServicesComponent: [buildGroup(1, [buildBLI(101), buildBLI(102, 5001)])],
+                    awardBudgetLineIds: new Set([101]),
+                    ...overrides
+                });
+
+            it.each(["request", "edit"])("lets anyone add a CLIN to the mod's own lines (%s)", (mode) => {
+                renderModForm({ mode, selectedBudgetLineId: 101, hasMissingCLINs: true });
+
+                expect(screen.getByTestId("bli-accordion-title")).toHaveTextContent("Review Budget Lines");
+                const modLine = screen.getByTestId("bli-row-101");
+                expect(modLine).toHaveAttribute("data-clin-line-can-edit", "true");
+                expect(modLine).toHaveAttribute("data-clin-line-read-only", "false");
+                expect(screen.getByTestId("clin-selector")).toBeInTheDocument();
             });
 
-            expect(screen.getByTestId("bli-accordion-title")).toHaveTextContent("Review Budget Lines");
-            const table = screen.getByTestId("bli-review-table");
-            expect(table).toHaveAttribute("data-clin-show-column", "true");
-            expect(table).toHaveAttribute("data-clin-read-only", "true");
-            expect(table).toHaveAttribute("data-clin-has-add-click", "false");
-            expect(screen.queryByTestId("clin-selector")).not.toBeInTheDocument();
+            it("locks the earlier lines' CLINs when canEditPriorClin allows none", () => {
+                renderModForm();
+
+                const earlierLine = screen.getByTestId("bli-row-102");
+                expect(earlierLine).toHaveAttribute("data-clin-line-can-edit", "false");
+                expect(earlierLine).toHaveAttribute("data-clin-line-read-only", "true");
+            });
+
+            it("unlocks the earlier lines canEditPriorClin allows, still not required", () => {
+                const canEditPriorClin = vi.fn((line) => line.id === 102);
+                renderModForm({ mode: "edit", canEditPriorClin });
+
+                const earlierLine = screen.getByTestId("bli-row-102");
+                expect(earlierLine).toHaveAttribute("data-clin-line-can-edit", "true");
+                // Not required, so a missing CLIN isn't flagged.
+                expect(earlierLine).toHaveAttribute("data-clin-line-read-only", "true");
+                expect(canEditPriorClin).toHaveBeenCalledWith(expect.objectContaining({ id: 102 }));
+            });
         });
 
         it("uses Edit copy for the Budget Team", () => {

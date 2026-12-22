@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import AgreementBLIAccordion from "../AgreementBLIAccordion";
 import AgreementBLIReviewTable from "../../BudgetLineItems/BLIReviewTable";
 import ServicesComponentAccordion from "../../ServicesComponents/ServicesComponentAccordion";
@@ -8,6 +9,10 @@ import CLINSelector from "../../BudgetLineItems/CLINSelector";
 import SummaryBox from "../SummaryBox";
 import FileUploadButton from "../../UI/Button/FileUploadButton";
 import { formatVendorType, MODIFICATION_NUMBER_OPTIONS } from "./awardForm.helpers";
+
+/** Defaults shared across renders, so the CLIN rules stay stable. */
+const NO_LINE_IDS = new Set();
+const NO_LINES = () => false;
 
 /**
  * @component - Shared presentational form for award request / award edit fields.
@@ -49,6 +54,9 @@ import { formatVendorType, MODIFICATION_NUMBER_OPTIONS } from "./awardForm.helpe
  * @param {Object}   props.clinAssignments                     - { [bliId]: clinNumber }
  * @param {Function} props.handleAddCLIN                       - (clinNumber) => void
  * @param {boolean}  props.hasMissingCLINs                     - true when required CLINs absent
+ * @param {Set<number>} [props.awardBudgetLineIds]             - Ids of the lines this award covers (a contract mod's own lines)
+ * @param {(budgetLine: Object) => boolean} [props.canEditPriorClin] - Whether the user can edit the CLIN on
+ *   one of the agreement's earlier lines, outside a contract mod (OPS-6513). Defaults to none.
  * @param {Object}   props.clinSelectorRef                     - ref to scroll CLIN selector into view
  * @param {string}   props.notes                               - Notes field value
  * @param {Function} props.setNotes                            - (value: string) => void
@@ -58,7 +66,8 @@ import { formatVendorType, MODIFICATION_NUMBER_OPTIONS } from "./awardForm.helpe
  *   Award Information section (Modification #, Modification Amount, Modification Date) replaces Update
  *   Agreement Title, Vendor Information and Current Award Information, as in the Figma "Request
  *   Modification Award Approval" frame. The mod keeps the contract's title, vendor and numbers.
- *   Its CLINs are assigned before its award, so they're shown read-only, with no Edit CLIN.
+ *   CLINs can be added or edited on the mod's own lines; the agreement's earlier lines are read-only
+ *   unless `canEditPriorClin` allows them.
  * @param {"request"|"edit"} [props.mode="request"]           - Controls instruction copy and Notes visibility.
  *   "request" = submitter creating a new award approval request (Add … copy, Notes shown).
  *   "edit"    = Budget Team editing a pending request (Edit … copy, Notes hidden).
@@ -94,6 +103,8 @@ const AwardRequestForm = ({
     handleAddCLIN,
     hasMissingCLINs,
     clinSelectorRef,
+    awardBudgetLineIds = NO_LINE_IDS,
+    canEditPriorClin = NO_LINES,
     notes,
     setNotes,
     validationResult,
@@ -102,6 +113,16 @@ const AwardRequestForm = ({
     mode = "request"
 }) => {
     const isEditMode = mode === "edit";
+    // Stable so the memoized review rows don't re-render on every keystroke.
+    const isPriorClinLine = useCallback(
+        (/** @type {{ id: number }} */ line) => !awardBudgetLineIds.has(line.id),
+        [awardBudgetLineIds]
+    );
+    const canEditClinLine = useCallback(
+        (/** @type {{ id: number, status: string }} */ line) =>
+            awardBudgetLineIds.has(line.id) || canEditPriorClin(line),
+        [awardBudgetLineIds, canEditPriorClin]
+    );
     // Shared by the initial award's Current Award Information and a mod's Modification Award Information.
     const modificationNumberField = (
         <div className="grid-col-4">
@@ -151,8 +172,9 @@ const AwardRequestForm = ({
     );
     return (
         <>
-            {/* Add / Edit CLINs to Budget Lines. A contract mod's CLINs are assigned before its award,
-                so they're shown locked: no Edit CLIN, no CLIN selector, nothing required (OPS-6513). */}
+            {/* Add / Edit CLINs to Budget Lines. On a contract mod's award, only the mod's own lines need
+                CLINs; the agreement's earlier lines are read-only, except Planned/Executing ones to the
+                Budget Team and any to a super user (OPS-6513). */}
             <AgreementBLIAccordion
                 title={
                     isContractMod
@@ -186,7 +208,7 @@ const AwardRequestForm = ({
                         </span>
                     </div>
                 )}
-                {selectedBudgetLineId && !isContractMod && (
+                {selectedBudgetLineId && (
                     <div ref={clinSelectorRef}>
                         <CLINSelector
                             key={selectedBudgetLineId}
@@ -224,15 +246,15 @@ const AwardRequestForm = ({
                                             isReviewMode={true}
                                             servicesComponentNumber={group.servicesComponentNumber}
                                             action=""
-                                            clin={
-                                                isContractMod
-                                                    ? { showColumn: true, readOnly: true }
-                                                    : {
-                                                          showColumn: true,
-                                                          onAddClick: setSelectedBudgetLineId,
-                                                          assignments: clinAssignments
-                                                      }
-                                            }
+                                            clin={{
+                                                showColumn: true,
+                                                onAddClick: setSelectedBudgetLineId,
+                                                assignments: clinAssignments,
+                                                ...(isContractMod && {
+                                                    readOnly: isPriorClinLine,
+                                                    canEdit: canEditClinLine
+                                                })
+                                            }}
                                         />
                                     ) : (
                                         <p className="text-center margin-y-7">

@@ -91,6 +91,8 @@ export const RequestAwardApproval = () => {
         clinAssignments,
         setClinAssignments,
         hasMissingCLINs,
+        awardBudgetLineIds,
+        canEditPriorClin,
         showModal,
         setShowModal,
         modalProps,
@@ -229,6 +231,8 @@ export const RequestAwardApproval = () => {
                 clinAssignments={clinAssignments}
                 handleAddCLIN={handleAddCLIN}
                 hasMissingCLINs={hasMissingCLINs}
+                awardBudgetLineIds={awardBudgetLineIds}
+                canEditPriorClin={canEditPriorClin}
                 clinSelectorRef={clinSelectorRef}
                 notes={notes}
                 setNotes={setNotes}

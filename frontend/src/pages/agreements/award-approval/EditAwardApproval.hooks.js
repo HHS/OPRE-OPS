@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import {
     getCurrentProcurementTracker,
     getNextModificationNumber,
@@ -17,7 +17,7 @@ import {
     useGetVendorsQuery,
     useUpdateBudgetLineItemMutation
 } from "../../../api/opsAPI";
-import useGetUserFullNameFromId from "../../../hooks/user.hooks";
+import useGetUserFullNameFromId, { useIsUserBudgetTeam, useIsUserSuperUser } from "../../../hooks/user.hooks";
 import useAlert from "../../../hooks/use-alert.hooks";
 import { formatDateForApi } from "../../../helpers/utils";
 import { groupByServicesComponent } from "../../../helpers/budgetLines.helpers";
@@ -27,7 +27,8 @@ import {
     getModificationNumberOptions,
     getSeededAwardFields,
     hasAwardFieldChanges,
-    hasMissingClins
+    hasMissingClins,
+    canEditEarlierLineClin
 } from "../../../components/Agreements/AwardRequestForm/awardForm.helpers";
 import suite from "./RequestAwardApproval.suite";
 
@@ -147,13 +148,24 @@ export default function useEditAwardApproval(agreementId) {
     // Get all budget lines
     const allBudgetLines = useMemo(() => agreement?.budget_line_items ?? [], [agreement?.budget_line_items]);
 
-    // Every line is shown, but only the initial award needs its CLINs entered here. A contract
-    // mod's CLINs are assigned before its award and are locked on this page (OPS-6513).
+    // Every line is shown, but only the lines this award covers need a CLIN: a contract mod's own
+    // lines (OPS-6513), or every line for the initial award.
+    const awardBudgetLines = useMemo(
+        () => getTrackerBudgetLines(activeTracker, allBudgetLines),
+        [activeTracker, allBudgetLines]
+    );
     const hasMissingCLINs = useMemo(
-        () =>
-            !isContractModTracker(activeTracker) &&
-            hasMissingClins(getTrackerBudgetLines(activeTracker, allBudgetLines), clinAssignments),
-        [activeTracker, allBudgetLines, clinAssignments]
+        () => hasMissingClins(awardBudgetLines, clinAssignments),
+        [awardBudgetLines, clinAssignments]
+    );
+    // On a contract mod's award, anyone can add or edit CLINs on the mod's own lines. The
+    // agreement's earlier lines are limited: see canEditEarlierLineClin (OPS-6513).
+    const awardBudgetLineIds = useMemo(() => new Set(awardBudgetLines.map((line) => line.id)), [awardBudgetLines]);
+    const isBudgetTeam = useIsUserBudgetTeam();
+    const isSuperUser = useIsUserSuperUser();
+    const canEditPriorClin = useCallback(
+        (/** @type {{ status: string }} */ line) => canEditEarlierLineClin(line, { isBudgetTeam, isSuperUser }),
+        [isBudgetTeam, isSuperUser]
     );
 
     // Group budget lines by services component
@@ -470,6 +482,8 @@ export default function useEditAwardApproval(agreementId) {
         clinAssignments,
         setClinAssignments,
         hasMissingCLINs,
+        awardBudgetLineIds,
+        canEditPriorClin,
         showModal,
         setShowModal,
         modalProps

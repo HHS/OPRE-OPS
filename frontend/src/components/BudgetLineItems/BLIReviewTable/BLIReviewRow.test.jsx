@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -466,6 +466,61 @@ describe("BLIReviewRow", () => {
 
                 expect(screen.getByText("N/A")).toBeInTheDocument();
             });
+        });
+    });
+
+    describe("per-line CLIN rules (contract mod's award, OPS-6513)", () => {
+        const plannedBLI = { ...defaultBudgetLine, status: "PLANNED", clin_id: null, clin: null };
+        // The CLIN button shows while the row is hovered.
+        const hoverRow = async () => {
+            fireEvent.mouseEnter(screen.getAllByRole("row")[0]);
+        };
+
+        it("shows the CLIN button on hover for a line canEdit allows", async () => {
+            const onAddClick = vi.fn();
+            renderComponent({
+                clin: { showColumn: true, onAddClick, canEdit: () => true },
+                budgetLine: plannedBLI
+            });
+
+            await hoverRow();
+            fireEvent.click(screen.getByRole("button", { name: "CLIN" }));
+
+            expect(onAddClick).toHaveBeenCalledWith(plannedBLI.id);
+        });
+
+        it("hides the CLIN button on hover for a line canEdit rejects", async () => {
+            const canEdit = vi.fn(() => false);
+            renderComponent({
+                clin: { showColumn: true, onAddClick: vi.fn(), canEdit },
+                budgetLine: plannedBLI
+            });
+
+            await hoverRow();
+
+            expect(screen.queryByRole("button", { name: "CLIN" })).not.toBeInTheDocument();
+            expect(canEdit).toHaveBeenCalledWith(plannedBLI);
+        });
+
+        it("applies a readOnly rule to the line: an em-dash with no error styling", () => {
+            renderComponent({
+                clin: { showColumn: true, readOnly: (line) => line.id === plannedBLI.id },
+                isReviewMode: true,
+                budgetLine: { ...plannedBLI, selected: true }
+            });
+
+            const emDash = screen.getByText("—");
+            expect(emDash).not.toHaveClass("table-item-error");
+        });
+
+        it("keeps the TBD error for a line the readOnly rule leaves editable", () => {
+            renderComponent({
+                clin: { showColumn: true, readOnly: () => false },
+                isReviewMode: true,
+                budgetLine: { ...plannedBLI, selected: true }
+            });
+
+            expect(screen.getAllByText("TBD").some((cell) => cell.classList.contains("table-item-error"))).toBe(true);
         });
     });
 

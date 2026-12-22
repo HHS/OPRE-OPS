@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupStore } from "../../../store";
 import useEditAwardApproval from "./EditAwardApproval.hooks";
+import { useIsUserBudgetTeam } from "../../../hooks/user.hooks";
 
 vi.mock("../../../api/opsAPI", () => ({
     useGetAgreementByIdQuery: vi.fn(),
@@ -15,7 +16,9 @@ vi.mock("../../../api/opsAPI", () => ({
 }));
 
 vi.mock("../../../hooks/user.hooks", () => ({
-    default: vi.fn(() => "Test User")
+    default: vi.fn(() => "Test User"),
+    useIsUserBudgetTeam: vi.fn(() => false),
+    useIsUserSuperUser: vi.fn(() => false)
 }));
 
 vi.mock("../../../helpers/utils", () => ({
@@ -422,10 +425,24 @@ describe("useEditAwardApproval — CLINs required only on the lines this award c
         expect(result.current.hasMissingCLINs).toBe(false);
     });
 
-    it("a mod's award doesn't ask for a CLIN on its own line: its CLINs are locked here", async () => {
+    it("a mod's award needs a CLIN on its own lines", async () => {
         const { result } = render([modTracker], [obligatedLine, plannedLine, modLine]);
         await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(3));
-        expect(result.current.hasMissingCLINs).toBe(false);
+        expect(result.current.hasMissingCLINs).toBe(true);
+        expect([...result.current.awardBudgetLineIds]).toEqual([modLine.id]);
+    });
+
+    it("lets the Budget Team edit an earlier Planned line's CLIN, but not an Obligated one", async () => {
+        const { result } = render([modTracker], [obligatedLine, plannedLine, modLine]);
+        await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(3));
+        expect(result.current.canEditPriorClin(plannedLine)).toBe(false);
+
+        useIsUserBudgetTeam.mockReturnValue(true);
+        const { result: budgetTeamResult } = render([modTracker], [obligatedLine, plannedLine, modLine]);
+        await waitFor(() => expect(budgetTeamResult.current.allBudgetLines).toHaveLength(3));
+        expect(budgetTeamResult.current.canEditPriorClin(plannedLine)).toBe(true);
+        expect(budgetTeamResult.current.canEditPriorClin(obligatedLine)).toBe(false);
+        useIsUserBudgetTeam.mockReturnValue(false);
     });
 
     it("the initial award still needs a CLIN on every non-Draft line", async () => {
