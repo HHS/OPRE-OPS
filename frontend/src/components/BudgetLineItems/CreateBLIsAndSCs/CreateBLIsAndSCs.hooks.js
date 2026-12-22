@@ -930,9 +930,9 @@ const useCreateBLIsAndSCs = (
     // in favour of announcing the newly focused element.
     React.useEffect(() => {
         if (!pendingFocus) return;
+        setPendingFocus(null);
         pendingFocus.target()?.focus();
         if (pendingFocus.alert) setAlert(pendingFocus.alert);
-        setPendingFocus(null);
     }, [pendingFocus, setAlert]);
 
     /**
