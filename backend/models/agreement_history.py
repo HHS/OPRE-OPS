@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from enum import Enum, auto
 from typing import List, Optional
 
@@ -443,7 +444,9 @@ def agreement_history_trigger_func(event: OpsEvent, session: Session, system_use
             if history_event:
                 history_events.append(history_event)
         case OpsEventType.SUBMIT_DE_OBLIGATION:
-            history_events.append(_de_obligation_history_event(event, event_user))
+            history_event = _de_obligation_history_event(event, event_user)
+            if history_event:
+                history_events.append(history_event)
         case OpsEventType.START_CONTRACT_MODIFICATION:
             edit_count = len(event.event_details.get("contract_modification_edit_ids", []))
             bli_count = len(event.event_details.get("budget_line_item_ids", []))
@@ -1278,16 +1281,26 @@ def create_bli_update_history_events(
     return history_events
 
 
-def _de_obligation_history_event(event: OpsEvent, event_user: User) -> AgreementHistory:
-    """History entry for a saved, corrected or removed de-obligation (OPS-6488, OPS-6672)."""
+def _de_obligation_history_event(event: OpsEvent, event_user: User) -> Optional[AgreementHistory]:
+    """History entry for a saved, corrected or removed de-obligation (OPS-6488, OPS-6672).
+
+    Each save shows how much it changed the de-obligation and the line's new amount, per UX
+    (OPS-6674): saving $10,000, then $5,000, then $20,000 reads "de-obligated $10,000.00",
+    "-$5,000.00" and "$15,000.00". None for a save that changed nothing, such as a retry
+    re-sending the same amount, the same as a budget line update with no changes.
+    """
     bli_id = event.event_details["budget_line_item_id"]
-    requested = event.event_details.get("requested_de_obligation_amount")
+    requested = Decimal(str(event.event_details.get("requested_de_obligation_amount") or 0))
+    change = requested - Decimal(str(event.event_details["previous_de_obligation_amount"]))
+    if not change:
+        return None
     if requested:
-        original = "{:,.2f}".format(float(event.event_details["original_obligated_amount"]))
-        history_title = "De-obligation Saved"
+        sign = "-" if change < 0 else ""
+        history_title = "Change to Amount"
         history_message = (
-            f"{event_user.full_name} de-obligated ${'{:,.2f}'.format(float(requested))} "
-            f"from BL {bli_id} in this contract modification. The original obligated amount is ${original}."
+            f"{event_user.full_name} de-obligated {sign}${abs(change):,.2f} from obligated BL {bli_id} "
+            f"making the new total ${Decimal(str(event.event_details['new_amount'])):,.2f}. This agreement "
+            "is awarded and will require a contract modification in order to make changes final."
         )
     else:
         history_title = "De-obligation Removed"

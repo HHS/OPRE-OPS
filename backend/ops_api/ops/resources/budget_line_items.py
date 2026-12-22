@@ -173,6 +173,8 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
                     # This modification's de-obligated amount before this save: 0 for a new
                     # de-obligation, so history can describe a correction (OPS-6674).
                     "previous_de_obligation_amount": float(previous_amount),
+                    # The line's amount after this save, for the history entry's new total.
+                    "new_amount": float(bli.amount or 0),
                     # An earlier approved de-obligation already reduced `amount`, so it's the
                     # original only when the line has never been de-obligated.
                     "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),
