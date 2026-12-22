@@ -9459,6 +9459,7 @@ components:
         - budget_line_items_created
         - budget_line_items_updated
         - budget_line_items_deleted
+        - created_budget_line_items
         - change_request_ids
         - failed_notification_change_request_ids
       properties:
@@ -9483,6 +9484,26 @@ components:
           type: integer
         budget_line_items_deleted:
           type: integer
+        created_budget_line_items:
+          type: array
+          description: |
+            One entry per budget line item created by this bundle, in the same order as
+            `budget_line_items.create` in the request. Lets the client correlate each created
+            line back to its local (not-yet-persisted) copy and patch in the real id/created_on,
+            so a later retry on the same page (e.g. after the separate de-obligation bundle
+            rejects) routes a further edit to that line through `update` instead of silently
+            dropping it or re-sending it as a duplicate create.
+          items:
+            type: object
+            required:
+              - id
+              - created_on
+            properties:
+              id:
+                type: integer
+              created_on:
+                type: string
+                format: date-time
         change_request_ids:
           type: array
           description: |

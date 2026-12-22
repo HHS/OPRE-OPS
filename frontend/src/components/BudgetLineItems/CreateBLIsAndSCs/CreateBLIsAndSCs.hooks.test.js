@@ -466,23 +466,30 @@ describe("useCreateBLIsAndSCs", () => {
 
         // OPS-6552 follow-up (S0): the edit-bundle commits a new budget line, then the de-obligation
         // bundle rejects and the component stays in edit mode with local state untouched (AC2) so
-        // the user can fix and retry. Without excluding the already-created line from the retry's
-        // own edit bundle, it would be re-sent as a create and duplicated server-side -- silently,
-        // since budget_line_item has no unique constraint to catch it.
+        // the user can fix and retry. Without patching the already-created line's real id/created_on
+        // into local state, a retry would re-send it as a create and duplicate it server-side --
+        // silently, since budget_line_item has no unique constraint to catch it.
         it("excludes a budget line already created by an earlier call when retrying after a partial de-obligation failure", async () => {
             const newBudgetLine = {
                 id: "client-temp-id",
                 amount: 1000,
                 can_id: 5,
                 date_needed: "2026-01-01",
-                line_description: "new line"
+                line_description: "new line",
+                status: "DRAFT"
             };
             const rtkError = Object.freeze({
                 status: 400,
                 data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
             });
             submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
-            const { result } = renderSubject({
+            updateAgreementEditBundleMock.mockReturnValue({
+                unwrap: () =>
+                    Promise.resolve({
+                        created_budget_line_items: [{ id: 9001, created_on: "2026-01-02T00:00:00Z" }]
+                    })
+            });
+            const { result, rerender } = renderSubject({
                 budgetLines: [obligatedLine, newBudgetLine],
                 servicesComponents: [],
                 selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
@@ -498,6 +505,13 @@ describe("useCreateBLIsAndSCs", () => {
             expect(firstCall.data.budget_line_items.create).toEqual([
                 expect.objectContaining({ line_description: "new line" })
             ]);
+            // The response's created_budget_line_items gets patched into local state so a retry
+            // can tell this line apart from a still-unsaved one (OPS-6552 follow-up, S1).
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                payload: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-01-02T00:00:00Z" }]
+            });
+            rerender();
 
             // Retry (e.g. the user fixed the de-obligation amount and clicked Save again): the
             // edit-bundle commits again, but the new budget line must not be re-sent as a create.
@@ -507,7 +521,69 @@ describe("useCreateBLIsAndSCs", () => {
 
             const secondCall = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
             expect(secondCall.data.budget_line_items.create).toEqual([]);
-            expect(secondCall.data.budget_line_items.update).toEqual([]);
+        });
+
+        // OPS-6552 follow-up (S1): the id-exclusion alone (without patching local state) would
+        // leave a just-created line permanently unable to be sent via create OR update, so any
+        // further edit made to it before the next successful save is silently dropped -- the "Your
+        // changes have been saved" alert would then be shown even though the edit never reached the
+        // server. Patching the real id/created_on in makes the line flow through the normal
+        // already-persisted `update` path instead.
+        it("does not silently drop a further edit to a just-created line made before the retry succeeds", async () => {
+            const newBudgetLine = {
+                id: "client-temp-id",
+                amount: 1000,
+                can_id: 5,
+                date_needed: "2026-01-01",
+                line_description: "new line",
+                status: "DRAFT"
+            };
+            const rtkError = Object.freeze({
+                status: 400,
+                data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
+            });
+            submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+            updateAgreementEditBundleMock.mockReturnValue({
+                unwrap: () =>
+                    Promise.resolve({
+                        created_budget_line_items: [{ id: 9001, created_on: "2026-01-02T00:00:00Z" }]
+                    })
+            });
+            const { result, rerender } = renderSubject({
+                budgetLines: [obligatedLine, newBudgetLine],
+                servicesComponents: [],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            stageDeObligation(result, 100000);
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+            rerender();
+
+            // The user edits the amount on the line that was just created by the failed attempt
+            // above, then fixes the de-obligation and saves again.
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(9001);
+            });
+            act(() => {
+                result.current.setEnteredAmount(2000);
+            });
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+            rerender();
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            const retryCall = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
+            expect(retryCall.data.budget_line_items.create).toEqual([]);
+            expect(retryCall.data.budget_line_items.update).toEqual([
+                expect.objectContaining({ id: 9001, amount: 2000 })
+            ]);
         });
 
         // OPS-6489: putting a line back at its original amount ($0 de-obligated) isn't a

@@ -26,7 +26,10 @@ import {
     getAmountBeforeDeObligation
 } from "../../../helpers/budgetLines.helpers";
 import { CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
-import { useEditAgreement } from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
+import {
+    useEditAgreement,
+    useEditAgreementDispatch
+} from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
 
 // OPS-1081: a stable reference for the setIsEditMode default. An inline `() => {}` default
 // parameter is re-created on every render whenever the prop isn't passed (e.g. the create
@@ -61,7 +64,7 @@ const NOOP = () => {};
  * @param {number} [props.saveTrigger] - Increment from a parent to request a batch save. The component runs `handleSave(false, true)` and reports back via `onSaved`. - optional
  * @param {function} [props.onSaved] - Called with `{ ok, error? }` after a `saveTrigger`-driven save attempt completes. - optional
  * @param {function} [props.onValidityChange] - Called with `true` when the budget-lines form is valid (no vest errors and the user is allowed to edit), `false` otherwise. Only meaningful in review mode. - optional
- * @param {React.MutableRefObject<{getSlice: () => object, getDeObligations: () => object[], confirmBudgetLineItemsCreated: () => void}|null>} [props.bundleSliceRef] - When provided, the component populates `ref.current = { getSlice, getDeObligations, resetUnsavedChanges, confirmBudgetLineItemsCreated }`. `getSlice()` returns `{ services_components: { create, update, delete }, budget_line_items: { create, update, delete } }` reflecting the user's current edits, suitable for the agreement edit-bundle endpoint. `getDeObligations()` returns the pending `{ id, requestedAmount, lineDescription }` items for the separate de-obligation bundle endpoint (OPS-6488 lines are never part of `getSlice()`'s output, so the caller must send these too or a staged de-obligation is silently dropped). `confirmBudgetLineItemsCreated()` must be called once the edit-bundle call that sent the last `getSlice()` result has actually succeeded, so a retried save (e.g. after the separate de-obligation bundle rejects) doesn't resend -- and duplicate -- a budget line already created (OPS-6552 follow-up, S0). Used by the review-flow edit page so it can fire one atomic mutation instead of fanning out per-resource calls. - optional
+ * @param {React.MutableRefObject<{getSlice: () => object, getDeObligations: () => object[], confirmBudgetLineItemsCreated: (result: object) => void}|null>} [props.bundleSliceRef] - When provided, the component populates `ref.current = { getSlice, getDeObligations, resetUnsavedChanges, confirmBudgetLineItemsCreated }`. `getSlice()` returns `{ services_components: { create, update, delete }, budget_line_items: { create, update, delete } }` reflecting the user's current edits, suitable for the agreement edit-bundle endpoint. `getDeObligations()` returns the pending `{ id, requestedAmount, lineDescription }` items for the separate de-obligation bundle endpoint (OPS-6488 lines are never part of `getSlice()`'s output, so the caller must send these too or a staged de-obligation is silently dropped). `confirmBudgetLineItemsCreated(result)` must be called with the edit-bundle response once the call that sent the last `getSlice()` result has actually succeeded, so the lines it just created are patched locally with their real id/`created_on` -- otherwise a retried save (e.g. after the separate de-obligation bundle rejects) either resends and duplicates them, or silently drops any further edit made to them (OPS-6552 follow-up, S0/S1). Used by the review-flow edit page so it can fire one atomic mutation instead of fanning out per-resource calls. - optional
  * @param {function(boolean): void} [props.onFinancialChangeStateChange] - Called with `true` when the current edits contain financial-snapshot changes to PLANNED/IN_EXECUTION BLIs that require Division Director approval, `false` otherwise. Non-superusers only — super users always receive `false`. Used by the review-flow edit page to gate the save behind a confirmation modal. - optional
  * @param {function(boolean): void} [props.onContractModificationStateChange] - Called with `true` when the agreement is Awarded and the current edits will require a contract modification once approved (OPS-3072), `false` otherwise: an amount/CAN/date edit or a delete of a non-Draft BL, or adding a services component that has non-Draft BLs (OPS-6440). Used by the hosting page to swap the pre-save confirmation modal's copy. - optional
  * @param {function(boolean): void} [props.onHasUnsavedChangesChange] - Called whenever the internal `hasUnsavedChanges` flag changes. Used by the review-flow edit page to track page-level dirty state for the nav-away modal. - optional
@@ -232,29 +235,23 @@ export const CreateBLIsAndSCs = ({
     // when the user clicks Save Changes and folds it into a single edit-bundle PATCH so that
     // a partial-success failure mode is impossible (one transaction, all or nothing).
     const editorState = useEditAgreement();
+    const dispatch = useEditAgreementDispatch();
     const deletedServicesComponentsIds = editorState?.deleted_services_components_ids ?? [];
     const grantNumbers = editorState?.grant_numbers ?? [];
     const deletedGrantNumbersIds = editorState?.deleted_grant_numbers_ids ?? [];
-    // Mirrors useCreateBLIsAndSCs.hooks.js's own guard (OPS-6552 follow-up, S0): the review page
-    // keeps the user on this page with local state untouched when the edit-bundle commits but the
-    // separate de-obligation bundle then rejects (AC2), so without this a retry would re-send -- and
-    // duplicate -- any budget line already created by the prior call. Lives here (not in the hook)
-    // because this page's own fireBundleSave, not this component, owns the PATCH call.
-    const alreadyCreatedBudgetLineItemIdsRef = useRef(new Set());
+    // The ids `getSlice` just sent in `create`, stashed so `confirmBudgetLineItemsCreated` can
+    // correlate them against the edit-bundle response's `created_budget_line_items` (same order)
+    // once the page's own fireBundleSave call has actually succeeded (OPS-6552 follow-up, S0/S1).
+    // Lives here (not in the hook) because this page's own fireBundleSave, not this component,
+    // owns the PATCH call.
     const pendingNewBudgetLineItemIdsRef = useRef([]);
     useEffect(() => {
         if (!bundleSliceRef) return;
         bundleSliceRef.current = {
             resetUnsavedChanges: () => setHasUnsavedChanges(false),
             getSlice: () => {
-                const alreadyCreatedBudgetLineItemIds = alreadyCreatedBudgetLineItemIdsRef.current;
                 pendingNewBudgetLineItemIdsRef.current = tempBudgetLines
-                    .filter(
-                        (bli) =>
-                            !("created_on" in bli) &&
-                            !bli.deObligationChanged &&
-                            !alreadyCreatedBudgetLineItemIds.has(bli.id)
-                    )
+                    .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
                     .map((bli) => bli.id);
                 return buildEditBundleSlice({
                     servicesComponents,
@@ -264,16 +261,25 @@ export const CreateBLIsAndSCs = ({
                     deletedServicesComponentsIds,
                     deletedGrantNumbersIds,
                     deletedBudgetLines,
-                    isGrant,
-                    alreadyCreatedBudgetLineItemIds
+                    isGrant
                 });
             },
-            // Call once the edit-bundle call that read the slice above has actually succeeded, so
-            // the ids it just created aren't sent again in `create` on a later retry.
-            confirmBudgetLineItemsCreated: () => {
-                pendingNewBudgetLineItemIdsRef.current.forEach((id) =>
-                    alreadyCreatedBudgetLineItemIdsRef.current.add(id)
-                );
+            // Call once the edit-bundle call that read the slice above has actually succeeded,
+            // passing its response, so the lines it just created are patched with their real
+            // id/`created_on` locally instead of being re-sent -- and duplicated -- as a create
+            // on a later retry, or silently dropping any further edit to them (OPS-6552
+            // follow-up, S0/S1).
+            confirmBudgetLineItemsCreated: (result) => {
+                const createdBudgetLineItems = result?.created_budget_line_items ?? [];
+                const pendingIds = pendingNewBudgetLineItemIdsRef.current;
+                if (pendingIds.length === 0 || createdBudgetLineItems.length === 0) return;
+                dispatch({
+                    type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                    payload: pendingIds.map((tempId, index) => ({
+                        tempId,
+                        ...createdBudgetLineItems[index]
+                    }))
+                });
             },
             // getSlice() above excludes de-obligation-changed lines entirely (they're never
             // editable through the generic edit-bundle) -- the caller must send these

@@ -63,6 +63,14 @@ class BundleResult:
     budget_line_items_created: int = 0
     budget_line_items_updated: int = 0
     budget_line_items_deleted: int = 0
+    # One entry per budget line created by this bundle, in the same order as the request's
+    # `budget_line_items.create`, so the client can correlate each one back to its local
+    # (not-yet-persisted) copy and patch in the real id/created_on. Without this, a client-side
+    # retry after a later partial failure (e.g. the separate de-obligation bundle rejecting) has
+    # no way to tell this line apart from a still-unsaved one, and either re-sends it as a
+    # duplicate create or (if it tracks "already sent" itself) can never route a further edit to
+    # it through `update` either (OPS-6552 follow-up, S0/S1).
+    created_budget_line_items: list[dict[str, Any]] = field(default_factory=list)
     change_request_ids: list[int] = field(default_factory=list)
     # IDs of change requests that committed successfully but whose post-commit reviewer
     # notification failed. Surfacing these lets the client tell the user "saved, but the
@@ -135,10 +143,11 @@ class AgreementEditBundleService:
             result.grant_numbers_updated = self._update_grant_numbers(agreement_id, gn_payload.get("update", []) or [])
 
             # 4. BLI creates (resolves services_component_ref / grant_number_ref)
-            created_count, create_change_request_ids = self._create_budget_line_items(
+            created_count, create_change_request_ids, created_blis = self._create_budget_line_items(
                 agreement, bli_payload.get("create", []) or [], sc_ref_map, gn_ref_map
             )
             result.budget_line_items_created = created_count
+            result.created_budget_line_items = created_blis
             result.change_request_ids.extend(create_change_request_ids)
             deferred_notifications.extend(create_change_request_ids)
 
@@ -349,11 +358,12 @@ class AgreementEditBundleService:
         items: list[dict[str, Any]],
         sc_ref_map: dict[str, int],
         gn_ref_map: dict[str, int] | None = None,
-    ) -> tuple[int, list[int]]:
+    ) -> tuple[int, list[int], list[dict[str, Any]]]:
         # NestedBudgetLineItemRequestSchema converts string enums (status) to enum
         # values and supports services_component_ref / grant_number_ref. agreement_id is set by us.
         gn_ref_map = gn_ref_map or {}
         change_request_ids: list[int] = []
+        created_blis: list[dict[str, Any]] = []
         bli_create_schema = NestedBudgetLineItemRequestSchema()
         for bli_data in items:
             loaded = bli_create_schema.load(bli_data, unknown=EXCLUDE)
@@ -384,9 +394,10 @@ class AgreementEditBundleService:
                     )
                 loaded["grant_number_id"] = gn_ref_map[grant_number_ref]
             loaded["agreement_id"] = agreement.id
-            _, ids = self._blis.create_with_change_request_ids(loaded, commit=False)
+            new_bli, ids = self._blis.create_with_change_request_ids(loaded, commit=False)
+            created_blis.append({"id": new_bli.id, "created_on": new_bli.created_on.isoformat()})
             change_request_ids.extend(ids)
-        return len(items), change_request_ids
+        return len(items), change_request_ids, created_blis
 
     def _update_budget_line_items(
         self, items: list[dict[str, Any]], sc_ref_map: dict[str, int], gn_ref_map: dict[str, int] | None = None

@@ -625,45 +625,31 @@ describe("buildEditBundleSlice (OPS-6552)", () => {
         expect(bundle.budget_line_items.update).toEqual([]);
     });
 
-    it("excludes a new budget line already created by an earlier call this session (OPS-6552 follow-up, S0)", () => {
-        const newBli = {
-            id: "client-temp-id",
+    it("routes a budget line already patched with a real id/created_on to update, not create, after a confirmed partial save (OPS-6552 follow-up, S1)", () => {
+        // Simulates what CONFIRM_BUDGET_LINE_ITEMS_CREATED patches onto local state once the
+        // edit-bundle response confirms the create: the line now carries a real id and
+        // created_on, so a further edit to it (the amount, here) is correctly sent as an update
+        // instead of being re-sent as a duplicate create or silently dropped.
+        const confirmedBli = {
+            id: 4001,
+            created_on: "2026-01-01T00:00:00Z",
             line_description: "new line",
-            amount: 1000,
+            amount: 2000,
             can_id: 5,
             date_needed: "2026-01-01",
             services_component_number: 1
         };
+        const baselineBli = { ...confirmedBli, amount: 1000 };
 
         const bundle = buildEditBundleSlice({
             ...baseArgs,
             servicesComponents: [sc1],
-            tempBudgetLines: [newBli],
-            alreadyCreatedBudgetLineItemIds: new Set(["client-temp-id"])
+            tempBudgetLines: [confirmedBli],
+            budgetLines: [baselineBli]
         });
 
         expect(bundle.budget_line_items.create).toEqual([]);
-        expect(bundle.budget_line_items.update).toEqual([]);
-    });
-
-    it("still includes a new budget line not in alreadyCreatedBudgetLineItemIds", () => {
-        const newBli = {
-            id: "client-temp-id",
-            line_description: "new line",
-            amount: 1000,
-            can_id: 5,
-            date_needed: "2026-01-01",
-            services_component_number: 1
-        };
-
-        const bundle = buildEditBundleSlice({
-            ...baseArgs,
-            servicesComponents: [sc1],
-            tempBudgetLines: [newBli],
-            alreadyCreatedBudgetLineItemIds: new Set(["some-other-id"])
-        });
-
-        expect(bundle.budget_line_items.create).toEqual([expect.objectContaining({ line_description: "new line" })]);
+        expect(bundle.budget_line_items.update).toEqual([expect.objectContaining({ id: 4001, amount: 2000 })]);
     });
 
     it("passes deleted SC, grant number, and budget line ids straight through", () => {
