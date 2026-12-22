@@ -55,7 +55,9 @@ from ops_api.ops.utils.agreements_helpers import (
 )
 from ops_api.ops.utils.api_helpers import validate_and_prepare_change_data
 from ops_api.ops.utils.budget_line_items_helpers import (
+    EXECUTING_DELETE_LOCKED_MESSAGE,
     PreAwardLock,
+    _executing_delete_locked,
     bli_associated_with_agreement,
     compute_bli_editable,
     compute_bli_is_deletable,
@@ -253,8 +255,13 @@ class BudgetLineItemService:
         # Executing line on an Awarded, tracked agreement is blocked outright here rather than
         # routed to a change request -- that delete must go through a Contract Modification.
         if not compute_bli_is_deletable(bli, bli.in_review, is_super):
+            # Only the OPS-6652 delete lock gets its own message here -- get_bli_locked_message's
+            # other reasons are worded for the edit (pen) lock ("can't be edited...") and would be
+            # misleading for a delete failure, so every other case keeps the generic message.
             message = (
-                get_bli_locked_message(bli, bli.in_review, is_super) or "Budget Line Item is not in a deletable state."
+                EXECUTING_DELETE_LOCKED_MESSAGE
+                if _executing_delete_locked(bli, is_super)
+                else "Budget Line Item is not in a deletable state."
             )
             raise ValidationError(
                 {"status": message},

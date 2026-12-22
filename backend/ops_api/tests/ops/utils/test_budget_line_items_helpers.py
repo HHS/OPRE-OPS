@@ -610,6 +610,35 @@ def test_get_bli_locked_message_executing_on_awarded_tracked_for_super_is_none(m
     assert get_bli_locked_message(bli, in_review=False, is_super=True) is None
 
 
+def test_get_bli_locked_message_pre_award_in_review_takes_priority_over_executing_delete_lock(
+    modified_loe_enabled_ctx,
+):
+    """An Executing line on an Awarded, tracked agreement is both edit-locked (Pre-Award in
+    review, OPS-2280) and delete-locked (OPS-6652). The pen and trash icons share this same
+    message (`_meta.lockedMessage`), so it must be the real edit-blocking reason, not the
+    delete-only OPS-6652 message -- otherwise the disabled pen would show the wrong tooltip."""
+    agreement = _pre_award_in_review_agreement(active_step_number=1)
+    agreement.is_awarded = True
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=agreement)
+    assert (
+        get_bli_locked_message(bli, in_review=False, is_super=False)
+        == "This budget line can't be edited while Pre-Award Approval is in review."
+    )
+
+
+def test_get_bli_locked_message_post_pre_award_locked_takes_priority_over_executing_delete_lock(
+    modified_loe_enabled_ctx,
+):
+    """Same overlap as above, for the permanent post-pre-award-approval lock."""
+    agreement = _post_pre_award_locked_agreement()
+    agreement.is_awarded = True
+    bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=agreement)
+    assert (
+        get_bli_locked_message(bli, in_review=False, is_super=False)
+        == "This budget line can't be edited after Pre-Award Approval has been completed."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Two ACTIVE trackers (OPS-6513): a contract mod's tracker can start while the initial award's is
 # still ACTIVE (award approved, step 6 not yet completed). The locks must not depend on which one

@@ -457,9 +457,11 @@ class AgreementEditBundleService:
     def _delete_budget_line_items(self, ids: list[int]) -> tuple[int, list[int]]:
         """Delete BLIs as part of the bundle.
 
-        DRAFT lines (and super-user deletes) are hard-deleted in-transaction. An Awarded, tracked
-        agreement's PLANNED/IN_EXECUTION line is also hard-deleted in-transaction and recorded for
-        history (see ``budget_line_history``). Any other PLANNED/IN_EXECUTION line routes to a
+        DRAFT lines (and super-user deletes, any status) are hard-deleted in-transaction. A
+        non-super user's PLANNED line on an Awarded, tracked agreement is also hard-deleted
+        in-transaction and recorded for history (see ``budget_line_history``); their IN_EXECUTION
+        line on such an agreement is blocked outright instead (OPS-6652) -- it must go through a
+        Contract Modification, not this bundle. Any other PLANNED/IN_EXECUTION line routes to a
         deletion change request created WITHOUT committing/notifying; the returned CR ids are
         notified post-commit alongside edit-driven change requests. Returns
         ``(count, change_request_ids)``.

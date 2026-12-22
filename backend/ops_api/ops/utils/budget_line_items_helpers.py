@@ -206,21 +206,27 @@ def _executing_delete_locked(budget_line_item, is_super: bool) -> bool:
 def get_bli_locked_message(budget_line_item, in_review: bool, is_super: bool) -> str | None:
     """Human-readable reason a BLI is locked that the frontend cannot derive on its own.
 
-    Covers the Executing-on-Awarded delete lock (OPS-6652) and the pre-award / post-pre-award
-    locks (OPS-2280), since the BLI payload carries no tracker-step data. Returns None when none
+    Covers the pre-award / post-pre-award locks (OPS-2280) and the Executing-on-Awarded delete
+    lock (OPS-6652), since the BLI payload carries no tracker-step data. Returns None when none
     of those blocks apply. Super users are NOT exempt from the pre-award/post-pre-award locks, so
     they receive that message too. The in-review reason is suppressed when the BLI already has a
     change request in review (``in_review``), since that tooltip is derived frontend-side from the
     change requests themselves.
+
+    The pre-award/post-pre-award checks run before the OPS-6652 delete lock so that a line which
+    is both Executing and locked by an active Pre-Award review gets its real (edit-blocking) reason
+    instead of the delete-only message -- the Edit pen reads this same message via `_meta.lockedMessage`
+    (see `ChangeIcons`/`getTooltipLabel`), and an Executing line can still be editable while its
+    delete is blocked.
     """
     if budget_line_item is None:
         return None
-    if _executing_delete_locked(budget_line_item, is_super):
-        return EXECUTING_DELETE_LOCKED_MESSAGE
     if not in_review and is_pre_award_in_review(budget_line_item.agreement):
         return "This budget line can't be edited while Pre-Award Approval is in review."
     if is_post_pre_award_locked(budget_line_item.agreement):
         return "This budget line can't be edited after Pre-Award Approval has been completed."
+    if _executing_delete_locked(budget_line_item, is_super):
+        return EXECUTING_DELETE_LOCKED_MESSAGE
     return None
 
 
