@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import PropTypes from "prop-types";
 import { setAlert as SetAlertAction } from "../components/UI/Alert/alertSlice";
@@ -24,13 +25,16 @@ const useAlert = () => {
     const dispatch = useDispatch();
     const isAlertActive = useSelector((state) => state.alert.isActive);
 
-    /**
-     * Sets the alert data in the Redux store.
-     * @param {AlertData} alertData - The data for the alert to be displayed.
-     */
-    const setAlert = (alertData) => {
-        dispatch(SetAlertAction(alertData));
-    };
+    const setAlert = useCallback(
+        /**
+         * Sets the alert data in the Redux store.
+         * @param {AlertData} alertData - The data for the alert to be displayed.
+         */
+        (alertData) => {
+            dispatch(SetAlertAction(alertData));
+        },
+        [dispatch]
+    );
 
     return { setAlert, isAlertActive };
 };
