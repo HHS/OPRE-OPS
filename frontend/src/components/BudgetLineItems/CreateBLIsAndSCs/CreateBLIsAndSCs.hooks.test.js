@@ -2092,23 +2092,42 @@ describe("useCreateBLIsAndSCs", () => {
             page.remove();
         });
 
-        it("words each further update of the same line differently, since VoiceOver skips a repeated announcement", () => {
-            const { result } = renderSubject({ budgetLines: [savedLine] });
+        /** @param {{ current: any }} result @param {Array<number | string>} ids */
+        const updateLines = (result, ids) => {
             setAlertMock.mockClear();
-
-            for (let i = 0; i < 3; i++) {
+            for (const id of ids) {
                 act(() => {
-                    result.current.handleSetBudgetLineForEditingById(100);
+                    result.current.handleSetBudgetLineForEditingById(id);
                 });
                 act(() => {
                     result.current.handleEditBLI({ preventDefault: vi.fn() });
                 });
             }
+            return setAlertMock.mock.calls.map(([alert]) => alert.screenReaderMessage);
+        };
 
-            expect(setAlertMock.mock.calls.map(([alert]) => alert.screenReaderMessage)).toEqual([
+        it("numbers each further update of the same line, since VoiceOver skips a repeated announcement", () => {
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+
+            expect(updateLines(result, [100, 100, 100])).toEqual([
                 "Budget line 100 updated. When you're done editing, select Save & Exit.",
-                "Budget line 100 updated again (2nd change). When you're done editing, select Save & Exit.",
-                "Budget line 100 updated again (3rd change). When you're done editing, select Save & Exit."
+                "Budget line 100 updated (change 2 this session). When you're done editing, select Save & Exit.",
+                "Budget line 100 updated (change 3 this session). When you're done editing, select Save & Exit."
+            ]);
+        });
+
+        it("numbers updates to two different unsaved lines too, which have no id to tell them apart", () => {
+            const unsaved = { status: "DRAFT", amount: 500, can_id: 22, date_needed: "2026-01-01" };
+            const { result } = renderSubject({
+                budgetLines: [
+                    { ...unsaved, id: "a" },
+                    { ...unsaved, id: "b" }
+                ]
+            });
+
+            expect(updateLines(result, ["a", "b"])).toEqual([
+                "Budget line updated. When you're done editing, select Save & Exit.",
+                "Budget line updated (change 2 this session). When you're done editing, select Save & Exit."
             ]);
         });
 
