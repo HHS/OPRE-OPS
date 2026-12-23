@@ -196,7 +196,12 @@ describe("formatDateToMonthDayYear", () => {
             process.env.TZ = "America/New_York";
         });
         afterAll(() => {
-            process.env.TZ = originalTZ;
+            // Assigning undefined would store the string "undefined", which Node treats as UTC.
+            if (originalTZ === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = originalTZ;
+            }
         });
 
         test("reads a timestamp with no timezone as UTC and shows the local day", () => {

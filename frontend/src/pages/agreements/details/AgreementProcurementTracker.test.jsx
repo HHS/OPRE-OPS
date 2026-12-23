@@ -84,10 +84,11 @@ vi.mock("../../../components/UI/Accordion", () => ({
 
 // Mock UsersComboBox component
 vi.mock("../../../components/Agreements/UsersComboBox", () => ({
-    default: ({ label, setSelectedUser, isDisabled, users }) => (
+    default: ({ label, selectedUser, setSelectedUser, isDisabled, users }) => (
         <div
             data-testid="users-combobox"
             data-users-count={users?.length || 0}
+            data-selected-user-id={selectedUser?.id ?? ""}
         >
             <label>{label}</label>
             <button
@@ -1991,6 +1992,11 @@ describe("AgreementProcurementTracker", () => {
                     </Provider>
                 );
             };
+            // Step 1 is the first step on the page, so its fields are the first matches.
+            const stepOneTaskCompletedBy = () =>
+                screen
+                    .getAllByTestId("users-combobox")
+                    .find((combobox) => within(combobox).queryByText("Task Completed By"));
             const stepOneDateCompleted = () => {
                 const picker = screen
                     .getAllByTestId("datepicker")
@@ -2003,13 +2009,14 @@ describe("AgreementProcurementTracker", () => {
                 useIsUserSuperUser.mockReturnValue(false);
             });
 
-            it("fills in today's date on an editable mod tracker's active step", () => {
+            it("fills in the signed-in user and today's date on an editable mod tracker's active step", () => {
                 renderTracker([modTracker(1), initialAwardTracker]);
 
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", String(signedInUser.id));
                 expect(stepOneDateCompleted()).toHaveValue(TODAY_ON_SCREEN);
             });
 
-            it("leaves the date empty on an initial award's tracker", () => {
+            it("leaves both empty on an initial award's tracker", () => {
                 const activeInitialAward = {
                     ...modTracker(1),
                     award_type: "NEW_AWARD",
@@ -2018,19 +2025,22 @@ describe("AgreementProcurementTracker", () => {
                 };
                 renderTracker([activeInitialAward]);
 
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
                 expect(stepOneDateCompleted()).toHaveValue("");
             });
 
-            it("leaves the date empty for a user who can't edit the tracker", () => {
+            it("leaves both empty for a user who can't edit the tracker", () => {
                 useCanEditByRole.mockReturnValue(false);
                 renderTracker([modTracker(1), initialAwardTracker]);
 
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
                 expect(stepOneDateCompleted()).toHaveValue("");
             });
 
-            it("leaves the date empty until the signed-in user is known", () => {
+            it("leaves both empty until the signed-in user is known", () => {
                 renderTracker([modTracker(1), initialAwardTracker], { activeUser: null });
 
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
                 expect(stepOneDateCompleted()).toHaveValue("");
             });
         });
