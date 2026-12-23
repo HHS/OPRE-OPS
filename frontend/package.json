@@ -35,7 +35,7 @@
         "react-spinners": "0.17.1",
         "rehype-raw": "7.0.0",
         "remark-gfm": "4.0.1",
-        "sass": "1.109.0",
+        "sass": "2.3.0",
         "styled-components": "6.7.0",
         "vest": "6.3.5"
     },
