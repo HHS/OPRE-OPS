@@ -219,8 +219,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                     headingLevel={2}
                 />
             )}
-            <div className="display-flex flex-justify flex-align-center">
-                <h2 className="font-sans-lg">Procurement Tracker</h2>
+            <div className="display-flex flex-wrap flex-justify flex-align-center">
+                <h2 className="font-sans-lg margin-right-2">Procurement Tracker</h2>
                 {viewableTrackers.length > 1 && (
                     <div className="display-flex flex-align-center">
                         <label

@@ -328,17 +328,18 @@ const AgreementMetaAccordion = ({
     }
 
     /**
-     * Renders a row of terms, each a sixth of the width.
+     * Renders a row of terms, each a sixth of the width from tablet up. Narrower screens show
+     * two terms per line so labels and values don't overlap at 320 CSS px (WCAG 1.4.10).
      * @param {[string, string, string|number][]} terms - [name, label, value] for each term.
      * @returns {React.ReactElement}
      * @private
      */
     const renderRow = (terms) => (
-        <div className="display-flex">
+        <div className="grid-row">
             {terms.map(([name, label, value]) => (
                 <dl
                     key={name}
-                    className="grid-col-2 margin-0"
+                    className="grid-col-6 tablet:grid-col-2 margin-0"
                 >
                     {renderTerm(name, label, value)}
                 </dl>
