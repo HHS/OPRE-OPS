@@ -146,6 +146,19 @@ const budgetLineCount = (count) =>
     count === 1 ? "There is now 1 budget line." : `There are now ${count} budget lines.`;
 
 /**
+ * Spoken word for an update, so updating the same line again doesn't repeat the last toast word for word.
+ * VoiceOver skips an announcement identical to the one before it.
+ * @param {number} count - How many times this line has been updated while the editor is open
+ * @returns {string}
+ */
+const updatedPhrase = (count) => {
+    if (count === 1) return "updated.";
+    const lastTwo = count % 100;
+    const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[count % 10] ?? "th");
+    return `updated again (${count}${suffix} change).`;
+};
+
+/**
  * @typedef {Object} PendingFocus
  * @property {() => HTMLElement | null | undefined} target - Finds the element to focus after the next render
  * @property {import("../../../hooks/use-alert.hooks").AlertData} [alert] - A toast to raise after focus moves
@@ -189,6 +202,7 @@ const useCreateBLIsAndSCs = (
     const [showModal, setShowModal] = React.useState(false);
     const [pendingFocus, setPendingFocus] = React.useState(/** @type {PendingFocus | null} */ (null));
     const addButtonRef = React.useRef(/** @type {HTMLButtonElement | null} */ (null));
+    const updateCountsRef = React.useRef(/** @type {Map<number | string, number>} */ (new Map()));
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
     // Holds the "abandon" callback for whichever awaited ConfirmationModal is currently pending
@@ -806,12 +820,14 @@ const useCreateBLIsAndSCs = (
      * @returns {void}
      */
     const focusRowAfterUpdate = (budgetLine) => {
+        const updateCount = (updateCountsRef.current.get(budgetLine.id) ?? 0) + 1;
+        updateCountsRef.current.set(budgetLine.id, updateCount);
         setPendingFocus({
             target: () => document.getElementById(`edit-${budgetLine.id}`) ?? addButtonRef.current,
             alert: {
                 type: "success",
                 message: `Budget line ${BLILabel(budgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
-                screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} updated. When you're done editing, select ${continueBtnText}.`,
+                screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} ${updatedPhrase(updateCount)} When you're done editing, select ${continueBtnText}.`,
                 isCloseable: false,
                 isToastMessage: true
             }

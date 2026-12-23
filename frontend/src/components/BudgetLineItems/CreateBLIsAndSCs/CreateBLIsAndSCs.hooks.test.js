@@ -2092,6 +2092,26 @@ describe("useCreateBLIsAndSCs", () => {
             page.remove();
         });
 
+        it("words each further update of the same line differently, since VoiceOver skips a repeated announcement", () => {
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            setAlertMock.mockClear();
+
+            for (let i = 0; i < 3; i++) {
+                act(() => {
+                    result.current.handleSetBudgetLineForEditingById(100);
+                });
+                act(() => {
+                    result.current.handleEditBLI({ preventDefault: vi.fn() });
+                });
+            }
+
+            expect(setAlertMock.mock.calls.map(([alert]) => alert.screenReaderMessage)).toEqual([
+                "Budget line 100 updated. When you're done editing, select Save & Exit.",
+                "Budget line 100 updated again (2nd change). When you're done editing, select Save & Exit.",
+                "Budget line 100 updated again (3rd change). When you're done editing, select Save & Exit."
+            ]);
+        });
+
         it("falls back to Add Budget Line when the row's Edit button isn't on the page", () => {
             const addButton = document.createElement("button");
             document.body.append(addButton);
