@@ -600,7 +600,7 @@ def test_get_bli_locked_message_executing_on_awarded_tracked_for_non_super(modif
     bli = _FakeBLI(BudgetLineItemStatus.IN_EXECUTION, agreement=_FakeAgreement(is_awarded=True))
     assert (
         get_bli_locked_message(bli, in_review=False, is_super=False)
-        == "This budget line has an Executing status and can't be deleted."
+        == "This budget line has an Executing status and can't be deleted"
     )
 
 

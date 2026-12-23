@@ -188,7 +188,7 @@ def compute_bli_editable(budget_line_item, in_review: bool, is_super: bool) -> b
     return True
 
 
-EXECUTING_DELETE_LOCKED_MESSAGE = "This budget line has an Executing status and can't be deleted."
+EXECUTING_DELETE_LOCKED_MESSAGE = "This budget line has an Executing status and can't be deleted"
 
 
 def _executing_delete_locked(budget_line_item, is_super: bool) -> bool:

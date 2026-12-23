@@ -530,7 +530,7 @@ def test_non_super_cannot_delete_executing_bli_on_awarded_tracked_agreement(
     response = basic_user_auth_client.delete(url_for("api.budget-line-items-item", id=bli_id))
 
     assert response.status_code == 400, response.json
-    assert response.json["errors"]["status"] == "This budget line has an Executing status and can't be deleted."
+    assert response.json["errors"]["status"] == "This budget line has an Executing status and can't be deleted"
     # Nothing happened: the BLI still exists, and no change request or contract-modification edit
     # was recorded for it.
     assert loaded_db.get(ContractBudgetLineItem, bli_id) is not None
