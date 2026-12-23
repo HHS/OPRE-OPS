@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -1969,6 +1969,69 @@ describe("AgreementProcurementTracker", () => {
                 renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
 
                 expect(screen.queryByLabelText("Modification #")).not.toBeInTheDocument();
+            });
+        });
+
+        describe("Prefilled Task Completed By / Date Completed", () => {
+            const signedInUser = { id: 1, full_name: "Test User", roles: [] };
+            // getLocalISODate is mocked to "2024-01-30", which the page shows as 01/30/2024.
+            const TODAY_ON_SCREEN = "01/30/2024";
+
+            const renderTracker = (trackers, { activeUser = signedInUser } = {}) => {
+                useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                    data: { data: trackers },
+                    isLoading: false,
+                    isError: false
+                });
+                render(
+                    <Provider store={setupStore({ auth: { isLoggedIn: true, activeUser } })}>
+                        <MemoryRouter>
+                            <AgreementProcurementTracker agreement={agreementWithMod} />
+                        </MemoryRouter>
+                    </Provider>
+                );
+            };
+            const stepOneDateCompleted = () => {
+                const picker = screen
+                    .getAllByTestId("datepicker")
+                    .find((datepicker) => within(datepicker).queryByText("Date Completed"));
+                return within(picker).getByRole("textbox");
+            };
+
+            beforeEach(() => {
+                useCanEditByRole.mockReturnValue(true);
+                useIsUserSuperUser.mockReturnValue(false);
+            });
+
+            it("fills in today's date on an editable mod tracker's active step", () => {
+                renderTracker([modTracker(1), initialAwardTracker]);
+
+                expect(stepOneDateCompleted()).toHaveValue(TODAY_ON_SCREEN);
+            });
+
+            it("leaves the date empty on an initial award's tracker", () => {
+                const activeInitialAward = {
+                    ...modTracker(1),
+                    award_type: "NEW_AWARD",
+                    agreement_mod_id: null,
+                    mod_type: null
+                };
+                renderTracker([activeInitialAward]);
+
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
+
+            it("leaves the date empty for a user who can't edit the tracker", () => {
+                useCanEditByRole.mockReturnValue(false);
+                renderTracker([modTracker(1), initialAwardTracker]);
+
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
+
+            it("leaves the date empty until the signed-in user is known", () => {
+                renderTracker([modTracker(1), initialAwardTracker], { activeUser: null });
+
+                expect(stepOneDateCompleted()).toHaveValue("");
             });
         });
     });

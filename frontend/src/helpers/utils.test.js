@@ -189,21 +189,27 @@ describe("formatDateToMonthDayYear", () => {
     });
 
     describe("timestamps", () => {
-        // The expected day depends on the machine's timezone, so it's worked out the same way the
-        // user's browser would: the UTC moment, shown on the local calendar.
-        const localDay = (isoUtc) =>
-            new Date(isoUtc).toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric" });
-
-        test("reads a timestamp with no timezone as UTC and shows the local day", () => {
-            // 4:05 PM Eastern on Dec 18 is Dec 19 in UTC; it used to show "December 19" everywhere.
-            expect(formatDateToMonthDayYear("2026-12-18T21:05:52.994588")).toBe(localDay("2026-12-18T21:05:52.994Z"));
+        // Pin a timezone west of UTC: under TZ=UTC (as in CI) the local day and the UTC day are the
+        // same, so these tests would pass against the old UTC-only implementation too.
+        const originalTZ = process.env.TZ;
+        beforeAll(() => {
+            process.env.TZ = "America/New_York";
+        });
+        afterAll(() => {
+            process.env.TZ = originalTZ;
         });
 
-        test("shows the same day for a timestamp with or without its UTC marker", () => {
-            expect(formatDateToMonthDayYear("2026-12-19T02:30:00")).toBe(
-                formatDateToMonthDayYear("2026-12-19T02:30:00Z")
-            );
-            expect(formatDateToMonthDayYear("2026-12-19T02:30:00+00:00")).toBe(localDay("2026-12-19T02:30:00Z"));
+        test("reads a timestamp with no timezone as UTC and shows the local day", () => {
+            // 21:05 UTC on Dec 18 is 4:05 PM Eastern on Dec 18. The old code read the timestamp as
+            // Eastern time and showed it in UTC, which pushed it to "December 19".
+            expect(formatDateToMonthDayYear("2026-12-18T21:05:52.994588")).toBe("December 18, 2026");
+        });
+
+        test("shows the local day for a timestamp with or without its UTC marker", () => {
+            // 02:30 UTC on Dec 19 is 9:30 PM Eastern on Dec 18.
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00")).toBe("December 18, 2026");
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00Z")).toBe("December 18, 2026");
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00+00:00")).toBe("December 18, 2026");
         });
 
         test("keeps a plain date on the day written", () => {
