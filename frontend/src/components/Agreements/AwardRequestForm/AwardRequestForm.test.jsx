@@ -27,11 +27,18 @@ vi.mock("../../BudgetLineItems/BLIReviewTable", () => ({
             data-clin-show-column={String(clin?.showColumn ?? false)}
             data-clin-has-add-click={String(typeof clin?.onAddClick === "function")}
             data-clin-has-assignments={String(clin?.assignments != null)}
+            data-clin-read-only={String(clin?.readOnly ?? false)}
         >
             {budgetLines?.map((bl) => (
                 <span
                     key={bl.id}
                     data-testid={`bli-row-${bl.id}`}
+                    data-clin-line-read-only={String(
+                        typeof clin?.readOnly === "function" ? clin.readOnly(bl) : (clin?.readOnly ?? false)
+                    )}
+                    data-clin-line-can-edit={String(
+                        typeof clin?.onAddClick === "function" && (clin?.canEdit ? clin.canEdit(bl) : true)
+                    )}
                 />
             ))}
         </div>
@@ -377,6 +384,97 @@ describe("AwardRequestForm", () => {
         it("does not show SummaryBox when no vendor is selected", () => {
             renderForm({ selectedVendor: null });
             expect(screen.queryByTestId("summary-box")).not.toBeInTheDocument();
+        });
+    });
+
+    describe("contract mod (OPS-6513)", () => {
+        it("replaces the title, vendor and award sections with Modification Award Information", () => {
+            renderForm({ isContractMod: true, modificationNumber: "P00001", modificationNumberOptions: ["P00001"] });
+
+            expect(screen.getByTestId("accordion-modification-award-information")).toBeInTheDocument();
+            expect(screen.getByText("Add the modification information for this contract.")).toBeInTheDocument();
+            expect(screen.getByTestId("bli-accordion-instructions")).toHaveTextContent(
+                "Please review the Services Components and Budget Lines below to ensure everything is up to date."
+            );
+            expect(screen.getByLabelText("Modification #")).toHaveValue("P00001");
+            expect(screen.getByLabelText("Modification Amount")).toBeInTheDocument();
+            expect(screen.getByLabelText("Modification Date")).toBeInTheDocument();
+            for (const testId of [
+                "accordion-update-agreement-title",
+                "accordion-vendor-information",
+                "accordion-current-award-information"
+            ]) {
+                expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+            }
+            for (const label of ["Agreement Title", "Vendor", "Contract #", "Purchase Order #", "Task Order #"]) {
+                expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
+            }
+            // The rest of the form stays.
+            expect(screen.getByTestId("accordion-upload-signed-award")).toBeInTheDocument();
+            expect(screen.getByLabelText("Notes (Optional)")).toBeInTheDocument();
+        });
+
+        describe("CLINs", () => {
+            // 101 is the mod's own line; 102 is an earlier, already-awarded line.
+            const renderModForm = (overrides) =>
+                renderForm({
+                    isContractMod: true,
+                    groupedBudgetLinesByServicesComponent: [buildGroup(1, [buildBLI(101), buildBLI(102, 5001)])],
+                    awardBudgetLineIds: new Set([101]),
+                    ...overrides
+                });
+
+            it.each(["request", "edit"])("lets anyone add a CLIN to the mod's own lines (%s)", (mode) => {
+                renderModForm({ mode, selectedBudgetLineId: 101, hasMissingCLINs: true });
+
+                expect(screen.getByTestId("bli-accordion-title")).toHaveTextContent("Review Budget Lines");
+                const modLine = screen.getByTestId("bli-row-101");
+                expect(modLine).toHaveAttribute("data-clin-line-can-edit", "true");
+                expect(modLine).toHaveAttribute("data-clin-line-read-only", "false");
+                expect(screen.getByTestId("clin-selector")).toBeInTheDocument();
+            });
+
+            it("locks the earlier lines' CLINs when canEditPriorClin allows none", () => {
+                renderModForm();
+
+                const earlierLine = screen.getByTestId("bli-row-102");
+                expect(earlierLine).toHaveAttribute("data-clin-line-can-edit", "false");
+                expect(earlierLine).toHaveAttribute("data-clin-line-read-only", "true");
+            });
+
+            it("unlocks the earlier lines canEditPriorClin allows, still not required", () => {
+                const canEditPriorClin = vi.fn((line) => line.id === 102);
+                renderModForm({ mode: "edit", canEditPriorClin });
+
+                const earlierLine = screen.getByTestId("bli-row-102");
+                expect(earlierLine).toHaveAttribute("data-clin-line-can-edit", "true");
+                // Not required, so a missing CLIN isn't flagged.
+                expect(earlierLine).toHaveAttribute("data-clin-line-read-only", "true");
+                expect(canEditPriorClin).toHaveBeenCalledWith(expect.objectContaining({ id: 102 }));
+            });
+        });
+
+        it("uses Edit copy for the Budget Team", () => {
+            renderForm({ isContractMod: true, mode: "edit" });
+
+            expect(screen.getByText("Edit the modification information for this contract.")).toBeInTheDocument();
+        });
+
+        it("validates the Modification # as it changes", () => {
+            const onModificationNumberChange = vi.fn();
+            const runValidate = vi.fn();
+            renderForm({
+                isContractMod: true,
+                modificationNumber: "P00001",
+                modificationNumberOptions: ["P00001", "P00002"],
+                onModificationNumberChange,
+                runValidate
+            });
+
+            fireEvent.change(screen.getByLabelText("Modification #"), { target: { value: "P00002" } });
+
+            expect(onModificationNumberChange).toHaveBeenCalledWith("P00002");
+            expect(runValidate).toHaveBeenCalledWith("modificationNumber", "P00002");
         });
     });
 });

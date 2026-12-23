@@ -46,7 +46,8 @@ const AgreementBLIReviewTable = ({
         showColumn: showCLINColumn = false,
         assignments: clinAssignments,
         onAddClick: onAddCLINClick,
-        readOnly: clinReadOnly = false
+        readOnly: clinReadOnly = false,
+        canEdit: canEditCLIN
     } = clin;
     // Stabilize the config object identity so the memoized BLIReviewRow can bail out of
     // re-renders (callers pass an inline `clin={{...}}` literal on every parent render).
@@ -55,9 +56,10 @@ const AgreementBLIReviewTable = ({
             showColumn: showCLINColumn,
             assignments: clinAssignments,
             onAddClick: onAddCLINClick,
-            readOnly: clinReadOnly
+            readOnly: clinReadOnly,
+            canEdit: canEditCLIN
         }),
-        [showCLINColumn, clinAssignments, onAddCLINClick, clinReadOnly]
+        [showCLINColumn, clinAssignments, onAddCLINClick, clinReadOnly, canEditCLIN]
     );
     const { sortDescending, sortCondition, setSortConditions } = useSetSortConditions();
 

@@ -93,9 +93,12 @@ export const EditAwardApproval = () => {
         clinAssignments,
         setClinAssignments,
         hasMissingCLINs,
+        awardBudgetLineIds,
+        canEditPriorClin,
         showModal,
         setShowModal,
-        modalProps
+        modalProps,
+        isContractModAward
     } = useEditAwardApproval(agreementId);
 
     if (isLoading) {
@@ -168,6 +171,7 @@ export const EditAwardApproval = () => {
 
             <AwardRequestForm
                 mode="edit"
+                isContractMod={isContractModAward}
                 agreement={agreement}
                 vendors={vendors}
                 selectedVendor={selectedVendor}
@@ -196,6 +200,8 @@ export const EditAwardApproval = () => {
                 clinAssignments={clinAssignments}
                 handleAddCLIN={handleAddCLIN}
                 hasMissingCLINs={hasMissingCLINs}
+                awardBudgetLineIds={awardBudgetLineIds}
+                canEditPriorClin={canEditPriorClin}
                 clinSelectorRef={clinSelectorRef}
                 validationResult={validationResult}
                 runValidate={runValidate}
@@ -217,14 +223,16 @@ export const EditAwardApproval = () => {
                     disabled={
                         isSubmitting ||
                         validationResult.hasErrors() ||
-                        !selectedVendor ||
-                        !contractNumber ||
                         !awardAmount ||
                         !awardDate ||
-                        !agreementTitle.trim() ||
                         !modificationNumber ||
-                        !purchaseOrderNumber.trim() ||
-                        !taskOrderNumber.trim() ||
+                        // A contract mod's form has no vendor, contract, title, PO or TO fields (OPS-6513).
+                        (!isContractModAward &&
+                            (!selectedVendor ||
+                                !contractNumber ||
+                                !agreementTitle.trim() ||
+                                !purchaseOrderNumber.trim() ||
+                                !taskOrderNumber.trim())) ||
                         hasMissingCLINs
                     }
                     data-cy="save-edit-award-btn"

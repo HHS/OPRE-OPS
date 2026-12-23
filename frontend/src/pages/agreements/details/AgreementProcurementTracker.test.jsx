@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -84,10 +84,11 @@ vi.mock("../../../components/UI/Accordion", () => ({
 
 // Mock UsersComboBox component
 vi.mock("../../../components/Agreements/UsersComboBox", () => ({
-    default: ({ label, setSelectedUser, isDisabled, users }) => (
+    default: ({ label, selectedUser, setSelectedUser, isDisabled, users }) => (
         <div
             data-testid="users-combobox"
             data-users-count={users?.length || 0}
+            data-selected-user-id={selectedUser?.id ?? ""}
         >
             <label>{label}</label>
             <button
@@ -1887,6 +1888,14 @@ describe("AgreementProcurementTracker", () => {
             renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
         };
 
+        it("describes the tracker as the modification's procurement process (OPS-6513, per Figma)", () => {
+            renderModTracker(1);
+
+            expect(
+                screen.getByText("Follow the steps below to complete the procurement process for modifications.")
+            ).toBeInTheDocument();
+        });
+
         it("shows only the three required steps in the step indicator, by name", () => {
             renderModTracker(1);
 
@@ -1918,6 +1927,122 @@ describe("AgreementProcurementTracker", () => {
 
             expect(screen.getByTestId("step-indicator")).toHaveTextContent("Step 3 of 3");
             expect(screen.getByTestId("procurement-step-six")).toHaveAttribute("data-budget-line-ids", "2");
+        });
+
+        describe("Modification # select", () => {
+            it("lists each tracker by Modification #, newest first, with the latest selected", () => {
+                renderModTracker(6);
+
+                const select = screen.getByLabelText("Modification #");
+                expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["TBD", "Base"]);
+                expect(select).toHaveValue("2");
+            });
+
+            it("shows a past completed tracker read-only when picked", () => {
+                renderModTracker(6);
+
+                fireEvent.change(screen.getByLabelText("Modification #"), { target: { value: "1" } });
+
+                expect(screen.getByLabelText("Modification #")).toHaveValue("1");
+                expect(
+                    screen.getByText(
+                        "Follow the steps below to complete the procurement process for Budget Lines in Executing Status."
+                    )
+                ).toBeInTheDocument();
+                const indicator = screen.getByTestId("step-indicator");
+                expect(indicator).toHaveAttribute(
+                    "data-steps",
+                    "Acquisition Planning|Pre-Solicitation|Solicitation|Evaluation|Pre-Award|Award"
+                );
+                expect(indicator).toHaveTextContent("Step 6 of 6");
+                const stepSix = screen.getByTestId("procurement-step-six");
+                expect(stepSix).toHaveAttribute("data-step-status", "COMPLETED");
+                expect(stepSix).toHaveAttribute("data-is-disabled", "true");
+                expect(stepSix).toHaveAttribute("data-budget-line-ids", "1,2");
+            });
+
+            it("is hidden when the agreement has only one tracker", () => {
+                useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                    data: { data: [initialAwardTracker] },
+                    isLoading: false,
+                    isError: false
+                });
+                renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
+
+                expect(screen.queryByLabelText("Modification #")).not.toBeInTheDocument();
+            });
+        });
+
+        describe("Prefilled Task Completed By / Date Completed", () => {
+            const signedInUser = { id: 1, full_name: "Test User", roles: [] };
+            // getLocalISODate is mocked to "2024-01-30", which the page shows as 01/30/2024.
+            const TODAY_ON_SCREEN = "01/30/2024";
+
+            const renderTracker = (trackers, { activeUser = signedInUser } = {}) => {
+                useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                    data: { data: trackers },
+                    isLoading: false,
+                    isError: false
+                });
+                render(
+                    <Provider store={setupStore({ auth: { isLoggedIn: true, activeUser } })}>
+                        <MemoryRouter>
+                            <AgreementProcurementTracker agreement={agreementWithMod} />
+                        </MemoryRouter>
+                    </Provider>
+                );
+            };
+            // Step 1 is the first step on the page, so its fields are the first matches.
+            const stepOneTaskCompletedBy = () =>
+                screen
+                    .getAllByTestId("users-combobox")
+                    .find((combobox) => within(combobox).queryByText("Task Completed By"));
+            const stepOneDateCompleted = () => {
+                const picker = screen
+                    .getAllByTestId("datepicker")
+                    .find((datepicker) => within(datepicker).queryByText("Date Completed"));
+                return within(picker).getByRole("textbox");
+            };
+
+            beforeEach(() => {
+                useCanEditByRole.mockReturnValue(true);
+                useIsUserSuperUser.mockReturnValue(false);
+            });
+
+            it("fills in the signed-in user and today's date on an editable mod tracker's active step", () => {
+                renderTracker([modTracker(1), initialAwardTracker]);
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", String(signedInUser.id));
+                expect(stepOneDateCompleted()).toHaveValue(TODAY_ON_SCREEN);
+            });
+
+            it("leaves both empty on an initial award's tracker", () => {
+                const activeInitialAward = {
+                    ...modTracker(1),
+                    award_type: "NEW_AWARD",
+                    agreement_mod_id: null,
+                    mod_type: null
+                };
+                renderTracker([activeInitialAward]);
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
+
+            it("leaves both empty for a user who can't edit the tracker", () => {
+                useCanEditByRole.mockReturnValue(false);
+                renderTracker([modTracker(1), initialAwardTracker]);
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
+
+            it("leaves both empty until the signed-in user is known", () => {
+                renderTracker([modTracker(1), initialAwardTracker], { activeUser: null });
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
         });
     });
 });

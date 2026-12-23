@@ -65,8 +65,13 @@ export const RequestPreAwardApproval = () => {
         hasBLIError,
         pageErrors,
         isAlertActive,
-        setIsAlertActive
+        setIsAlertActive,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     } = useRequestPreAwardApproval(agreementId);
+    // A contract mod's Pre-Award request is the page's modification version (OPS-6513).
+    const pageTitle = isContractMod ? "Request Modification Pre-Award Approval" : "Request Pre-Award Approval";
 
     const pendingChangeRequests = useChangeRequestsForAgreement(agreementId);
     const [isChangesAlertVisible, setIsChangesAlertVisible] = React.useState(true);
@@ -122,7 +127,7 @@ export const RequestPreAwardApproval = () => {
 
     return (
         <App
-            breadCrumbName="Request Pre-Award Approval"
+            breadCrumbName={pageTitle}
             breadCrumbParent={agreementCrumb(agreement)}
         >
             {showModal && (
@@ -136,7 +141,7 @@ export const RequestPreAwardApproval = () => {
             )}
 
             <PageHeader
-                title="Request Pre-Award Approval"
+                title={pageTitle}
                 subTitle={getAgreementDisplayName(agreement)}
             />
 
@@ -161,19 +166,33 @@ export const RequestPreAwardApproval = () => {
                 </SimpleAlert>
             )}
 
-            <p className="margin-y-3">
-                Review the agreement details to make sure everything looks up to date and upload the Final Consensus
-                Memo. If you need to make changes, Cancel the Pre-Award Request and edit from the Agreement Details
-                Page. Once you receive Pre-Award approval from the Division Director(s), the Budget Team will add the
-                Requisition # and Requisition Date. Then you can send the Final Consensus Memo to the Procurement Shop.
-                The agreement will be locked from editing until the contract is Awarded.
-            </p>
+            {isContractMod ? (
+                <p className="margin-y-3">
+                    Review the agreement details to make sure everything looks up to date. Once you receive Pre-Award
+                    approval from the Division Director(s), the Budget Team will add the Requisition # and Requisition
+                    Date. The agreement will be locked from editing until the contract is Awarded.
+                </p>
+            ) : (
+                <p className="margin-y-3">
+                    Review the agreement details to make sure everything looks up to date and upload the Final Consensus
+                    Memo. If you need to make changes, Cancel the Pre-Award Request and edit from the Agreement Details
+                    Page. Once you receive Pre-Award approval from the Division Director(s), the Budget Team will add
+                    the Requisition # and Requisition Date. Then you can send the Final Consensus Memo to the
+                    Procurement Shop. The agreement will be locked from editing until the contract is Awarded.
+                </p>
+            )}
 
             {isApprovalPending && (
                 <SimpleAlert
                     type="warning"
-                    heading="Pre-Award Approval In Review"
-                    message="This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    heading={
+                        isContractMod ? "Modification Pre-Award Approval In Review" : "Pre-Award Approval In Review"
+                    }
+                    message={
+                        isContractMod
+                            ? "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                            : "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    }
                     isClosable={false}
                     headingLevel={2}
                 />
@@ -206,13 +225,22 @@ export const RequestPreAwardApproval = () => {
                 agreementValidationResults={agreementValidationResults}
                 cn={cn}
                 convertCodeForDisplay={convertCodeForDisplay}
-                instructions="Please review the agreement details below to ensure everything is up to date."
+                instructions={
+                    isContractMod
+                        ? "Please review the agreement details below."
+                        : "Please review the agreement details below to ensure everything is up to date."
+                }
                 changeRequestType={agreement?.change_request_type}
+                isAgreementAwarded={isContractMod}
+                awardRecord={isContractMod ? awardRecord : null}
+                modificationRecord={modificationRecord}
             />
 
             {/* Budget Lines and Executing Total */}
             <BudgetLinesReviewAccordion
                 budgetLineItems={allBudgetLines}
+                showCLINColumn={isContractMod}
+                clinReadOnly={isContractMod}
                 agreement={agreement}
                 servicesComponents={servicesComponents}
                 groupedBudgetLines={groupedBudgetLinesByServicesComponent}
@@ -221,88 +249,90 @@ export const RequestPreAwardApproval = () => {
                 showBudgetLineErrors={!hasBLIInReview}
             />
 
-            {/* Upload Final Consensus Memo */}
-            <Accordion
-                heading="Upload Final Consensus Memo (optional)"
-                level={2}
-            >
-                <p>Please upload the Final Consensus Memo so the Division Director can review it.</p>
+            {/* Upload Final Consensus Memo -- not on a contract mod's page (OPS-6513, per Figma) */}
+            {!isContractMod && (
+                <Accordion
+                    heading="Upload Final Consensus Memo (optional)"
+                    level={2}
+                >
+                    <p>Please upload the Final Consensus Memo so the Division Director can review it.</p>
 
-                <div className="usa-form-group margin-top-3">
-                    <FileUploadButton
-                        id="consensus-memo-upload"
-                        acceptedFileTypes=".pdf,.doc,.docx,.xls,.xlsx"
-                        onFileChange={handleFileChange}
-                        selectedFile={selectedFile}
-                        label="Final Consensus Memo"
-                        disabled={isUploadDisabled}
-                        disabledTooltip={uploadDisabledReason}
-                        buttonText="Upload File"
-                    />
-                </div>
-
-                {uploadError && (
-                    <div className="usa-alert usa-alert--error usa-alert--slim margin-top-2">
-                        <div className="usa-alert__body">
-                            <p className="usa-alert__text">{uploadError}</p>
-                        </div>
+                    <div className="usa-form-group margin-top-3">
+                        <FileUploadButton
+                            id="consensus-memo-upload"
+                            acceptedFileTypes=".pdf,.doc,.docx,.xls,.xlsx"
+                            onFileChange={handleFileChange}
+                            selectedFile={selectedFile}
+                            label="Final Consensus Memo"
+                            disabled={isUploadDisabled}
+                            disabledTooltip={uploadDisabledReason}
+                            buttonText="Upload File"
+                        />
                     </div>
-                )}
 
-                {selectedFile && !isUploading && (
-                    <div className="margin-top-2">
-                        <button
-                            type="button"
-                            className="usa-button"
-                            onClick={handleFileUpload}
-                            disabled={
-                                !ENABLE_UPLOAD_CONSENSUS_MEMO ||
-                                !isStep4Completed ||
-                                isUploading ||
-                                isSubmitting ||
-                                hasApprovalBeenRequested ||
-                                hasBLIInReview
-                            }
-                            title={
-                                !ENABLE_UPLOAD_CONSENSUS_MEMO
-                                    ? "Document upload functionality is currently unavailable"
-                                    : !isStep4Completed
-                                      ? "Step 4 (Evaluation) must be completed before uploading documents"
-                                      : hasApprovalBeenRequested
-                                        ? "Pre-Award approval has already been requested"
-                                        : hasBLIInReview
-                                          ? "Cannot upload documents while budget lines have pending change requests"
-                                          : ""
-                            }
-                        >
-                            Confirm Upload
-                        </button>
-                    </div>
-                )}
-
-                {isUploading && (
-                    <div className="margin-top-2">
-                        <p className="text-bold">Uploading...</p>
-                    </div>
-                )}
-
-                {preAwardMemoDocuments && preAwardMemoDocuments.length > 0 && (
-                    <div className="margin-top-3">
-                        <p className="text-bold">Uploaded Documents:</p>
-                        {preAwardMemoDocuments.map((doc) => (
-                            <div
-                                key={doc.id}
-                                className="padding-2 bg-base-lightest margin-top-1"
-                            >
-                                <p className="margin-0">
-                                    <span className="text-bold">{doc.document_name}</span>
-                                    {doc.document_size && <span> ({doc.document_size} MB)</span>}
-                                </p>
+                    {uploadError && (
+                        <div className="usa-alert usa-alert--error usa-alert--slim margin-top-2">
+                            <div className="usa-alert__body">
+                                <p className="usa-alert__text">{uploadError}</p>
                             </div>
-                        ))}
-                    </div>
-                )}
-            </Accordion>
+                        </div>
+                    )}
+
+                    {selectedFile && !isUploading && (
+                        <div className="margin-top-2">
+                            <button
+                                type="button"
+                                className="usa-button"
+                                onClick={handleFileUpload}
+                                disabled={
+                                    !ENABLE_UPLOAD_CONSENSUS_MEMO ||
+                                    !isStep4Completed ||
+                                    isUploading ||
+                                    isSubmitting ||
+                                    hasApprovalBeenRequested ||
+                                    hasBLIInReview
+                                }
+                                title={
+                                    !ENABLE_UPLOAD_CONSENSUS_MEMO
+                                        ? "Document upload functionality is currently unavailable"
+                                        : !isStep4Completed
+                                          ? "Step 4 (Evaluation) must be completed before uploading documents"
+                                          : hasApprovalBeenRequested
+                                            ? "Pre-Award approval has already been requested"
+                                            : hasBLIInReview
+                                              ? "Cannot upload documents while budget lines have pending change requests"
+                                              : ""
+                                }
+                            >
+                                Confirm Upload
+                            </button>
+                        </div>
+                    )}
+
+                    {isUploading && (
+                        <div className="margin-top-2">
+                            <p className="text-bold">Uploading...</p>
+                        </div>
+                    )}
+
+                    {preAwardMemoDocuments && preAwardMemoDocuments.length > 0 && (
+                        <div className="margin-top-3">
+                            <p className="text-bold">Uploaded Documents:</p>
+                            {preAwardMemoDocuments.map((doc) => (
+                                <div
+                                    key={doc.id}
+                                    className="padding-2 bg-base-lightest margin-top-1"
+                                >
+                                    <p className="margin-0">
+                                        <span className="text-bold">{doc.document_name}</span>
+                                        {doc.document_size && <span> ({doc.document_size} MB)</span>}
+                                    </p>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </Accordion>
+            )}
 
             {/* Submit Error Alert */}
             {submitError && (

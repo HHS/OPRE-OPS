@@ -18,6 +18,7 @@ const DATE_FORMAT_REGEX = /^(0[1-9]|1[0-2])\/(0[1-9]|[12][0-9]|3[01])\/\d{4}$/;
  * @param {number} agreementId - The agreement ID.
  * @returns {{
  *   agreement: any,
+ *   isContractMod: boolean,
  *   isLoading: boolean,
  *   allBudgetLines: any[],
  *   executingBudgetLines: any[],
@@ -93,7 +94,8 @@ export default function useReviewBudgetTeamRequisition(agreementId) {
         preAwardMemoDocuments,
         step5,
         preAwardRequestorName,
-        preAwardApprovalRequestedDate
+        preAwardApprovalRequestedDate,
+        isContractMod
     } = usePreAwardApprovalData(agreementId);
 
     const isLoading = isLoadingAgreement || isLoadingTrackers;
@@ -215,8 +217,10 @@ export default function useReviewBudgetTeamRequisition(agreementId) {
 
         setShowModal(true);
         setModalProps({
-            heading:
-                "Are you sure you want to approve this Pre-Award Requisition? The COR will send the Final Consensus Memo to the Procurement Shop and the agreement will be locked from editing until after it's awarded.",
+            // A contract mod has no Final Consensus Memo at Pre-Award (OPS-6513).
+            heading: isContractMod
+                ? "Are you sure you want to approve this Pre-Award Requisition? The agreement will be locked from editing until after it's awarded."
+                : "Are you sure you want to approve this Pre-Award Requisition? The COR will send the Final Consensus Memo to the Procurement Shop and the agreement will be locked from editing until after it's awarded.",
             actionButtonText: "Approve",
             secondaryButtonText: "Cancel",
             handleConfirm: async () => {
@@ -238,7 +242,11 @@ export default function useReviewBudgetTeamRequisition(agreementId) {
                     setAlert({
                         type: "success",
                         heading: "Pre-Award Requisition approved",
-                        message: `"${escapeHtml(getAgreementDisplayName(agreement))}" agreement has been successfully approved for Pre-Award Requisition. The COR will be notified to upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS). The agreement will be locked from editing until after it's awarded.`
+                        message: `"${escapeHtml(getAgreementDisplayName(agreement))}" agreement has been successfully approved for Pre-Award Requisition.${
+                            isContractMod
+                                ? ""
+                                : " The COR will be notified to upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS)."
+                        } The agreement will be locked from editing until after it's awarded.`
                     });
                     scrollToTop();
                     // Use flushSync to ensure state update completes before navigation
@@ -347,6 +355,7 @@ export default function useReviewBudgetTeamRequisition(agreementId) {
     return {
         // Data
         agreement,
+        isContractMod,
         isLoading: isLoading || isLoadingTrackers,
         allBudgetLines,
         executingBudgetLines,

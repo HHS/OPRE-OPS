@@ -7852,6 +7852,12 @@ components:
             True for a contract modification's entry, false for the initial award. A modification's
             award_date and award_amount are its modification date and amount.
           example: true
+        agreement_mod_id:
+          type: integer
+          nullable: true
+          description: >-
+            The contract modification (AgreementMod) this entry is for; null for the initial award.
+          example: 1
         award_date:
           type: string
           format: date

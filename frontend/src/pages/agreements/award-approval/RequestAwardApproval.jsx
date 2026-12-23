@@ -91,10 +91,17 @@ export const RequestAwardApproval = () => {
         clinAssignments,
         setClinAssignments,
         hasMissingCLINs,
+        awardBudgetLineIds,
+        canEditPriorClin,
         showModal,
         setShowModal,
-        modalProps
+        modalProps,
+        isContractModAward,
+        awardRecord,
+        modificationRecord
     } = useRequestAwardApproval(agreementId);
+    // A contract mod's award request is the page's modification version (OPS-6513).
+    const pageTitle = isContractModAward ? "Request Modification Award Approval" : "Request Award Approval";
 
     if (isLoading) {
         return <p>Loading...</p>;
@@ -102,7 +109,7 @@ export const RequestAwardApproval = () => {
 
     return (
         <App
-            breadCrumbName="Request Award Approval"
+            breadCrumbName={pageTitle}
             breadCrumbParent={agreementCrumb(agreement)}
         >
             {showModal && (
@@ -116,16 +123,26 @@ export const RequestAwardApproval = () => {
             )}
 
             <PageHeader
-                title="Request Award Approval"
+                title={pageTitle}
                 subTitle={getAgreementDisplayName(agreement)}
             />
 
-            <p className="margin-y-3">
-                Review the agreement details below to ensure the signed award has been uploaded, CLINs have been
-                entered, and Vendor information is complete. The Budget Team will review everything before changing the
-                agreement to Awarded status in OPS. Once approved, you can complete Step 6 (Award) in the Procurement
-                Tracker.
-            </p>
+            {isContractModAward ? (
+                <p className="margin-y-3">
+                    Review the agreement details to make sure everything matches the modification award exactly. If not,
+                    make a note to the budget team on any differences. Add the CLINs for each budget line, the vendor
+                    and award information, and then send to the Budget Team for review. The Budget Team will confirm
+                    everything has been entered correctly before changing the agreement modification to Awarded which
+                    will also update any budget lines in Executing Status to Obligated Status.
+                </p>
+            ) : (
+                <p className="margin-y-3">
+                    Review the agreement details below to ensure the signed award has been uploaded, CLINs have been
+                    entered, and Vendor information is complete. The Budget Team will review everything before changing
+                    the agreement to Awarded status in OPS. Once approved, you can complete Step 6 (Award) in the
+                    Procurement Tracker.
+                </p>
+            )}
 
             {!isStep5Completed && (
                 <SimpleAlert
@@ -173,12 +190,19 @@ export const RequestAwardApproval = () => {
                 projectOfficerName={projectOfficerName}
                 alternateProjectOfficerName={alternateProjectOfficerName}
                 convertCodeForDisplay={convertCodeForDisplay}
-                instructions="Review the agreement details below to ensure the signed award has been uploaded, CLINs have been entered, and Vendor information is complete."
+                instructions={
+                    isContractModAward
+                        ? "Please review the agreement details below."
+                        : "Review the agreement details below to ensure the signed award has been uploaded, CLINs have been entered, and Vendor information is complete."
+                }
                 changeRequestType={agreement?.change_request_type}
                 isAgreementAwarded={true}
+                awardRecord={isContractModAward ? awardRecord : null}
+                modificationRecord={modificationRecord}
             />
 
             <AwardRequestForm
+                isContractMod={isContractModAward}
                 agreement={agreement}
                 vendors={vendors}
                 selectedVendor={selectedVendor}
@@ -207,6 +231,8 @@ export const RequestAwardApproval = () => {
                 clinAssignments={clinAssignments}
                 handleAddCLIN={handleAddCLIN}
                 hasMissingCLINs={hasMissingCLINs}
+                awardBudgetLineIds={awardBudgetLineIds}
+                canEditPriorClin={canEditPriorClin}
                 clinSelectorRef={clinSelectorRef}
                 notes={notes}
                 setNotes={setNotes}
@@ -233,14 +259,16 @@ export const RequestAwardApproval = () => {
                         hasBLIInReview ||
                         !isStep5Completed ||
                         validationResult.hasErrors() ||
-                        !selectedVendor ||
-                        !contractNumber ||
                         !awardAmount ||
                         !awardDate ||
-                        !agreementTitle.trim() ||
                         !modificationNumber ||
-                        !purchaseOrderNumber.trim() ||
-                        !taskOrderNumber.trim() ||
+                        // A contract mod's form has no vendor, contract, title, PO or TO fields (OPS-6513).
+                        (!isContractModAward &&
+                            (!selectedVendor ||
+                                !contractNumber ||
+                                !agreementTitle.trim() ||
+                                !purchaseOrderNumber.trim() ||
+                                !taskOrderNumber.trim())) ||
                         hasMissingCLINs
                     }
                     data-cy="request-award-approval-submit"

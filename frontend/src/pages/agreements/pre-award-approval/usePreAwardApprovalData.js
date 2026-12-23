@@ -1,6 +1,12 @@
 import { useMemo } from "react";
-import { getCurrentProcurementTracker, getTrackerBudgetLines } from "../../../helpers/procurementTracker.helpers";
 import {
+    getCurrentProcurementTracker,
+    getTrackerAwardRecords,
+    getTrackerBudgetLines,
+    isContractModTracker
+} from "../../../helpers/procurementTracker.helpers";
+import {
+    useGetAgreementAwardHistoryByIdQuery,
     useGetAgreementByIdQuery,
     useGetGrantNumbersListQuery,
     useGetServicesComponentsListQuery,
@@ -51,6 +57,14 @@ export default function usePreAwardApprovalData(agreementId) {
     // remains visible after step 6 is completed.
     const trackers = procurementTrackersData?.data || [];
     const activeTracker = getCurrentProcurementTracker(trackers);
+    const isContractMod = isContractModTracker(activeTracker);
+
+    // A contract mod's pages show its own Modification Date, # and Total in the agreement details,
+    // from its Award & Modification History entry (OPS-6513). The initial award's pages don't.
+    const { data: awardHistory } = useGetAgreementAwardHistoryByIdQuery(agreementId, {
+        skip: !agreementId || !isContractMod
+    });
+    const { awardRecord, modificationRecord } = getTrackerAwardRecords(awardHistory, activeTracker);
 
     // Get executing budget lines for total calculation: a contract mod's requisition covers only
     // the lines that mod executed.
@@ -112,6 +126,9 @@ export default function usePreAwardApprovalData(agreementId) {
         groupedExecutingBudgetLinesByServicesComponent,
         preAwardMemoDocuments,
         activeTracker,
+        isContractMod,
+        awardRecord,
+        modificationRecord,
         step4,
         step5,
         preAwardRequestorName,

@@ -4,9 +4,11 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setupStore } from "../../../store";
 import useRequestAwardApproval from "./RequestAwardApproval.hooks";
+import { useIsUserBudgetTeam } from "../../../hooks/user.hooks";
 
 vi.mock("../../../api/opsAPI", () => ({
     useGetAgreementByIdQuery: vi.fn(),
+    useGetAgreementAwardHistoryByIdQuery: () => ({ data: undefined }),
     useGetProcurementTrackersByAgreementIdQuery: vi.fn(),
     useUpdateProcurementTrackerStepMutation: vi.fn(),
     useGetServicesComponentsListQuery: vi.fn(),
@@ -15,7 +17,9 @@ vi.mock("../../../api/opsAPI", () => ({
 }));
 
 vi.mock("../../../hooks/user.hooks", () => ({
-    default: vi.fn(() => "Test User")
+    default: vi.fn(() => "Test User"),
+    useIsUserBudgetTeam: vi.fn(() => false),
+    useIsUserSuperUser: vi.fn(() => false)
 }));
 
 vi.mock("../../../helpers/utils", () => ({
@@ -275,6 +279,77 @@ describe("useRequestAwardApproval — additional award fields (OPS-5892)", () =>
     });
 });
 
+describe("useRequestAwardApproval — contract mod award request (OPS-6513)", () => {
+    it("submits only the Modification #, Amount and Date, without the fields a mod's form doesn't ask for", async () => {
+        const store = setupStore();
+        const wrapper = ({ children }) => (
+            <Provider store={store}>
+                <MemoryRouter>{children}</MemoryRouter>
+            </Provider>
+        );
+
+        const updateStep = vi.fn(() => ({ unwrap: () => Promise.resolve({}) }));
+        useGetAgreementByIdQuery.mockReturnValue({ data: buildAgreement(), isLoading: false });
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: {
+                data: [
+                    {
+                        id: 3,
+                        status: "ACTIVE",
+                        award_type: "MODIFICATION",
+                        agreement_mod_id: 6,
+                        steps: [{ step_number: 6, id: 30 }]
+                    }
+                ]
+            },
+            isLoading: false
+        });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([updateStep, {}]);
+        useGetServicesComponentsListQuery.mockReturnValue({ data: [], isLoading: false });
+        useGetVendorsQuery.mockReturnValue({ data: [], isLoading: false });
+        useUpdateBudgetLineItemMutation.mockReturnValue([vi.fn(), {}]);
+
+        const { result } = renderHook(() => useRequestAwardApproval(1), { wrapper });
+        await waitFor(() => expect(result.current.modificationNumber).toBe("P00001"));
+        expect(result.current.isContractModAward).toBe(true);
+
+        // No vendor, contract #, PO # or Task Order #: the mod's form doesn't show them.
+        act(() => {
+            result.current.setAwardAmount("250000");
+            result.current.setAwardDate("05/01/2026");
+        });
+
+        await act(async () => {
+            await result.current.handleSubmit();
+        });
+
+        expect(updateStep).toHaveBeenCalledTimes(1);
+        const { data } = updateStep.mock.calls[0][0];
+        expect(data).toEqual(
+            expect.objectContaining({
+                approval_requested: true,
+                award_amount: 250000,
+                award_date: "05/01/2026", // formatDateForApi is mocked to pass dates through
+                modification_number: "P00001"
+            })
+        );
+        for (const key of [
+            "vendor_id",
+            "contract_number",
+            "agreement_title",
+            "purchase_order_number",
+            "task_order_number"
+        ]) {
+            expect(data).not.toHaveProperty(key);
+        }
+        // The success alert uses the modification wording.
+        expect(store.getState().alert.heading).toBe("Agreement Modification Sent to Award Approval");
+        expect(store.getState().alert.message).toBe(
+            "This agreement modification has been successfully sent to the Budget Team to review. Once approved, the Executing Budget Lines will change to Obligated status and the Agreement Modification will be Awarded."
+        );
+    });
+});
+
 describe("useRequestAwardApproval — reseeding after a declined request (OPS-5892)", () => {
     /**
      * Render the hook with a step 6 that already holds a previous submission's values,
@@ -469,13 +544,24 @@ describe("useRequestAwardApproval — CLINs required only on the lines this awar
         expect(result.current.hasMissingCLINs).toBe(false);
     });
 
-    it("a mod's award still needs a CLIN on its own line, and picking one clears it", async () => {
+    it("a mod's award needs a CLIN on its own lines", async () => {
         const { result } = render([modTracker], [obligatedLine, plannedLine, modLine]);
         await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(3));
         expect(result.current.hasMissingCLINs).toBe(true);
+        expect([...result.current.awardBudgetLineIds]).toEqual([modLine.id]);
+    });
 
-        act(() => result.current.setClinAssignments({ [modLine.id]: 7 }));
-        expect(result.current.hasMissingCLINs).toBe(false);
+    it("lets the Budget Team edit an earlier Planned line's CLIN, but not an Obligated one", async () => {
+        const { result } = render([modTracker], [obligatedLine, plannedLine, modLine]);
+        await waitFor(() => expect(result.current.allBudgetLines).toHaveLength(3));
+        expect(result.current.canEditPriorClin(plannedLine)).toBe(false);
+
+        useIsUserBudgetTeam.mockReturnValue(true);
+        const { result: budgetTeamResult } = render([modTracker], [obligatedLine, plannedLine, modLine]);
+        await waitFor(() => expect(budgetTeamResult.current.allBudgetLines).toHaveLength(3));
+        expect(budgetTeamResult.current.canEditPriorClin(plannedLine)).toBe(true);
+        expect(budgetTeamResult.current.canEditPriorClin(obligatedLine)).toBe(false);
+        useIsUserBudgetTeam.mockReturnValue(false);
     });
 
     it("the initial award still needs a CLIN on every non-Draft line", async () => {

@@ -22,7 +22,27 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {Function} handleSetCompletedStepNumber - Callback to update completed step state
  * @property {boolean} isActiveStep - Whether this is the currently active step
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
+
+const MOD_INSTRUCTIONS =
+    "Once the Procurement Shop has posted the solicitation, the COR will enter the Solicitation Start and End Dates. After vendor questions have been answered, the solicitation has closed, and all proposals have been received, the COR will check this step as complete.";
+
+const STEP_COPY = {
+    award: {
+        instructions:
+            "Once the Procurement Shop has posted the Solicitation and it’s “on the street”, enter the Solicitation Start and End Dates. After all proposals are received, vendor questions have been answered, and evaluations are starting, check this step as complete.",
+        completedInstructions:
+            "The Procurement Shop posts the solicitation on the street for vendors to respond. Track the solicitation period dates and update when the posting is complete. Solicitation documents should be uploaded to the Documents Tab."
+    },
+    mod: {
+        instructions: MOD_INSTRUCTIONS,
+        // Not in the designs: the completed view repeats the active step's instructions.
+        completedInstructions: MOD_INSTRUCTIONS
+    }
+};
 
 /**
  * @component
@@ -37,8 +57,12 @@ const ProcurementTrackerStepThree = ({
     handleSetCompletedStepNumber,
     isActiveStep,
     onDirtyChange = undefined,
-    isReadOnly = false
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
+    isReadOnly = false,
+    isContractMod = false
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const {
         selectedUser,
         setSelectedUser,
@@ -71,7 +95,13 @@ const ProcurementTrackerStepThree = ({
         handleSolicitationDatesSubmit,
         handleStep3Complete
         // @ts-expect-error - stepThreeData may be undefined but hook handles it
-    } = useProcurementTrackerStepThree(stepThreeData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepThree(
+        stepThreeData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Check if solicitation dates exist (either saved or entered)
     const hasSavedSolicitationDates =
@@ -112,11 +142,7 @@ const ProcurementTrackerStepThree = ({
             )}
             {isReadOnly && (
                 <div>
-                    <p>
-                        Once the Procurement Shop has posted the Solicitation and it&apos;s &quot;on the street&quot;,
-                        enter the Solicitation Start and End Dates. After all proposals are received, vendor questions
-                        have been answered, and evaluations are starting, check this step as complete.
-                    </p>
+                    <p>{copy.instructions}</p>
                     {stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                         <div className="display-flex flex-align-center margin-top-5">
                             <FontAwesomeIcon
@@ -164,11 +190,7 @@ const ProcurementTrackerStepThree = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
-                        <p>
-                            Once the Procurement Shop has posted the Solicitation and it’s “on the street”, enter the
-                            Solicitation Start and End Dates. After all proposals are received, vendor questions have
-                            been answered, and evaluations are starting, check this step as complete.
-                        </p>
+                        <p>{copy.instructions}</p>
                         <div className="display-flex flex-align-end margin-bottom-2">
                             {stepThreeData?.solicitation_period_start_date &&
                             stepThreeData?.solicitation_period_end_date ? (
@@ -259,7 +281,7 @@ const ProcurementTrackerStepThree = ({
                                 evaluations can start
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}
@@ -335,11 +357,7 @@ const ProcurementTrackerStepThree = ({
 
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        The Procurement Shop posts the solicitation on the street for vendors to respond. Track the
-                        solicitation period dates and update when the posting is complete. Solicitation documents should
-                        be uploaded to the Documents Tab.
-                    </p>
+                    <p>{copy.completedInstructions}</p>
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}

@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import func, select
 
 from models import Notification, ProcurementTracker, ProcurementTrackerStepStatus, User
-from models.notifications import PreAwardApprovalNotification
+from models.notifications import AwardApprovalNotification, PreAwardApprovalNotification
 from models.procurement_tracker import DefaultProcurementTrackerStep, ProcurementTrackerStepType
 from models.users import Role
 
@@ -838,3 +838,207 @@ class TestDraftSaveFeature:
         # Verify is_draft is NOT an attribute on the model
         assert not hasattr(test_pre_award_step, "is_draft")
         assert not hasattr(test_pre_award_step, "pre_award_is_draft")
+
+
+@pytest.fixture
+def mod_pre_award_step(app_ctx, loaded_db):
+    """A requested PRE_AWARD step on a contract mod's tracker (the seeded As-Is mod on contract 523)."""
+    from models import ProcurementAction
+
+    tracker = loaded_db.execute(
+        select(ProcurementTracker)
+        .join(ProcurementAction, ProcurementAction.id == ProcurementTracker.procurement_action)
+        .where(ProcurementAction.agreement_mod_id.isnot(None))
+        .order_by(ProcurementTracker.id)
+        .limit(1)
+    ).scalar_one()
+    step = DefaultProcurementTrackerStep(
+        procurement_tracker=tracker,
+        step_number=999,
+        step_type=ProcurementTrackerStepType.PRE_AWARD,
+        status=ProcurementTrackerStepStatus.ACTIVE,
+        pre_award_approval_requested=True,
+        pre_award_approval_requested_by=500,
+        pre_award_approval_requested_date=date.today(),
+        pre_award_approval_status=None,
+    )
+    loaded_db.add(step)
+    loaded_db.commit()
+    loaded_db.refresh(step)
+
+    yield step
+
+    loaded_db.rollback()
+    loaded_db.delete(step)
+    loaded_db.commit()
+
+
+def _latest_notification_for(loaded_db, recipient_id):
+    return loaded_db.execute(
+        select(Notification)
+        .where(Notification.recipient_id == recipient_id)
+        .order_by(Notification.created_on.desc(), Notification.id.desc())
+        .limit(1)
+    ).scalar_one()
+
+
+class TestContractModPreAwardNotifications:
+    """OPS-6513: a contract mod's Pre-Award outcome alerts use the modification copy from Figma."""
+
+    def test_budget_team_approval_tells_the_requester_the_modification_was_approved(
+        self, budget_team_auth_client, mod_pre_award_step, loaded_db
+    ):
+        mod_pre_award_step.pre_award_approval_status = "APPROVED"
+        mod_pre_award_step.pre_award_approval_responded_by = 503
+        mod_pre_award_step.pre_award_approval_responded_date = date.today()
+        mod_pre_award_step.pre_award_approval_reviewer_notes = "Looks good!"
+        loaded_db.commit()
+
+        response = budget_team_auth_client.patch(
+            f"/api/v1/procurement-tracker-steps/{mod_pre_award_step.id}",
+            json={"status": "ACTIVE", "requisition_number": "REQ-MOD-1", "requisition_date": "2026-04-30"},
+        )
+        assert response.status_code == 200
+
+        notification = _latest_notification_for(loaded_db, 500)
+        assert notification.procurement_tracker_step_id == mod_pre_award_step.id
+        assert notification.title == "Modification Pre-Award Approved"
+        assert notification.message == (
+            "This agreement modification has been approved for Pre-Award. The Division Director has approved and "
+            "the Budget Team has submitted the requisition. Please continue your progress in the Procurement "
+            "Tracker.\n\n**Notes:** Looks good\\!"
+        )
+
+    def test_division_director_decline_tells_the_requester_the_modification_was_declined(
+        self, auth_client, mod_pre_award_step, loaded_db
+    ):
+        response = auth_client.patch(
+            f"/api/v1/procurement-tracker-steps/{mod_pre_award_step.id}",
+            json={"approval_status": "DECLINED", "reviewer_notes": "Need to decrease the amount"},
+        )
+        assert response.status_code == 200
+
+        notification = _latest_notification_for(loaded_db, 500)
+        assert notification.procurement_tracker_step_id == mod_pre_award_step.id
+        assert notification.title == "Modification Pre-Award Declined"
+        assert notification.message == (
+            "This agreement modification has been declined for Pre-Award. Please make any necessary changes and "
+            "resubmit for approval.\n\n**Notes:** Need to decrease the amount"
+        )
+        assert "HCAS" not in notification.message
+
+
+@pytest.fixture
+def requested_award_step(app_ctx, loaded_db):
+    """Build an AWARD step whose approval the COR (user 500) has requested, on a fresh agreement.
+
+    Call it with ``is_mod=True`` for a contract mod's tracker or ``False`` for the initial award's.
+    The agreement has no budget lines and its own procurement action, so approving it can't change
+    any seeded data. Everything it creates is deleted afterwards.
+    """
+    from models import AgreementMod, AgreementType, AwardType, ContractAgreement, ModType, ProcurementAction
+    from models.procurement_action import ProcurementActionStatus
+    from models.procurement_tracker import ProcurementTrackerStatus
+    from ops_api.tests.utils import cleanup_award_history, make_awarded_tracker
+
+    agreements = []
+
+    def build(is_mod):
+        agreement = ContractAgreement(name=f"OPS-6513 award approval notification (mod={is_mod})")
+        agreement.agreement_type = AgreementType.CONTRACT
+        loaded_db.add(agreement)
+        loaded_db.flush()
+        agreements.append(agreement)
+
+        mod = None
+        if is_mod:
+            mod = AgreementMod(agreement_id=agreement.id, mod_type=ModType.AS_IS)
+            loaded_db.add(mod)
+            loaded_db.flush()
+        action = ProcurementAction(
+            agreement_id=agreement.id,
+            agreement_mod_id=mod.id if mod else None,
+            award_type=AwardType.MODIFICATION if is_mod else AwardType.NEW_AWARD,
+            status=ProcurementActionStatus.PLANNED,
+        )
+        loaded_db.add(action)
+        loaded_db.flush()
+
+        tracker = make_awarded_tracker(
+            loaded_db,
+            agreement.id,
+            action.id,
+            tracker_status=ProcurementTrackerStatus.ACTIVE,
+            award_step_status=ProcurementTrackerStepStatus.ACTIVE,
+            award_approval_status=None,
+        )
+        step = next(s for s in tracker.steps if s.step_type == ProcurementTrackerStepType.AWARD)
+        step.award_approval_requested = True
+        step.award_approval_requested_by = 500
+        step.award_approval_requested_date = date.today()
+        loaded_db.commit()
+        return step, agreement
+
+    yield build
+
+    loaded_db.rollback()
+    for agreement in agreements:
+        step_ids = (
+            select(DefaultProcurementTrackerStep.id)
+            .join(ProcurementTracker)
+            .where(ProcurementTracker.agreement_id == agreement.id)
+        )
+        for notification in loaded_db.scalars(
+            select(AwardApprovalNotification).where(AwardApprovalNotification.procurement_tracker_step_id.in_(step_ids))
+        ).all():
+            loaded_db.delete(notification)
+        loaded_db.flush()
+        cleanup_award_history(loaded_db, agreement)
+
+
+# The user BudgetTeamAuthClient signs in as (tests/auth_client.py).
+BUDGET_TEAM_USER_ID = 523
+
+
+class TestContractModAwardApprovedNotification:
+    """OPS-6513: a contract mod's Award approved alert uses the modification wording."""
+
+    @staticmethod
+    def _approve(budget_team_auth_client, step):
+        return budget_team_auth_client.patch(
+            f"/api/v1/procurement-tracker-steps/{step.id}",
+            json={"approval_status": "APPROVED", "obligated_date": "2026-12-01"},
+        )
+
+    def test_a_contract_mods_award_approval_uses_the_modification_wording(
+        self, budget_team_auth_client, requested_award_step, loaded_db
+    ):
+        step, agreement = requested_award_step(is_mod=True)
+
+        response = self._approve(budget_team_auth_client, step)
+        assert response.status_code == 200
+
+        notification = _latest_notification_for(loaded_db, 500)
+        approver = loaded_db.get(User, BUDGET_TEAM_USER_ID)
+        assert notification.procurement_tracker_step_id == step.id
+        assert notification.title == "Modification Award Approved"
+        assert notification.message == (
+            f"The modification award for Agreement {agreement.display_name} has been approved by "
+            f"{approver.full_name}."
+        )
+
+    def test_the_initial_awards_approval_keeps_its_wording(
+        self, budget_team_auth_client, requested_award_step, loaded_db
+    ):
+        step, agreement = requested_award_step(is_mod=False)
+
+        response = self._approve(budget_team_auth_client, step)
+        assert response.status_code == 200
+
+        notification = _latest_notification_for(loaded_db, 500)
+        approver = loaded_db.get(User, BUDGET_TEAM_USER_ID)
+        assert notification.procurement_tracker_step_id == step.id
+        assert notification.title == "Award Approved"
+        assert notification.message == (
+            f"The award for Agreement {agreement.display_name} has been approved by {approver.full_name}."
+        )

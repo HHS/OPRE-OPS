@@ -19,6 +19,38 @@ describe("DatePicker", () => {
         vi.clearAllMocks();
     });
 
+    describe("keepInputWidth", () => {
+        const hint = "The date you expect this step to be completed (mm/dd/yyyy)";
+
+        it("keeps the input at its own width and lets the hint run past it", () => {
+            render(
+                <DatePicker
+                    {...defaultProps}
+                    hint={hint}
+                    keepInputWidth
+                />
+            );
+
+            expect(screen.getByText(hint)).toHaveClass("usa-hint");
+            expect(screen.getByText(hint).className).toMatch(/hintPastInput/);
+            // eslint-disable-next-line testing-library/no-node-access
+            expect(getExternalInput().closest(".usa-date-picker")).toHaveClass("display-inline-block");
+        });
+
+        it("leaves the hint and input as they are by default", () => {
+            render(
+                <DatePicker
+                    {...defaultProps}
+                    hint={hint}
+                />
+            );
+
+            expect(screen.getByText(hint).className).not.toMatch(/hintPastInput/);
+            // eslint-disable-next-line testing-library/no-node-access
+            expect(getExternalInput().closest(".usa-date-picker")).not.toHaveClass("display-inline-block");
+        });
+    });
+
     it("renders correctly with minimum props", () => {
         render(<DatePicker {...defaultProps} />);
         expect(screen.getByText("Test Date")).toBeInTheDocument();

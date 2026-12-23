@@ -22,7 +22,33 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {SafeUser[]} authorizedUsers - List of users authorized for this agreement
  * @property {((stepNumber: number) => void) | undefined} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's text uses the modification wording
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
+
+const MOD_INSTRUCTIONS =
+    "The COR and Technical Evaluation Panel (TEP) will complete the technical and cost evaluations. Once negotiations are conducted (if applicable), and the Final Consensus Memo is sent to the Procurement Shop, the COR will check this step as complete.";
+
+const STEP_COPY = {
+    award: {
+        targetDateHint: "mm/dd/yyyy",
+        instructions:
+            "Complete the technical evaluations and any potential negotiations. If you have a target completion date for when evaluations will be complete, enter it below. Once you internally select a vendor check this task as complete (Internally means internal to OPRE, before you send the Final Consensus Memo to the Procurement Shop).",
+        completedInstructions:
+            "OPRE completes the technical evaluations and any potential negotiations. Once OPRE internally selects a vendor (before sending the Final Consensus Memo to the Procurement Shop), this step is marked complete.",
+        checkbox:
+            "Evaluations are complete and OPRE has internally selected a vendor (Final Consensus Memo has not been sent)"
+    },
+    mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
+        instructions: MOD_INSTRUCTIONS,
+        // Not in the designs: the completed view repeats the active step's instructions.
+        completedInstructions: MOD_INSTRUCTIONS,
+        checkbox:
+            "The technical and cost evaluations are complete, and the Final Consensus Memo has been sent to the Procurement Shop."
+    }
+};
 
 /**
  * @component
@@ -37,8 +63,12 @@ const ProcurementTrackerStepFour = ({
     authorizedUsers,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
-    isReadOnly = false
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
+    isReadOnly = false,
+    isContractMod = false
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const {
         isEvaluationComplete,
         setIsEvaluationComplete,
@@ -67,7 +97,13 @@ const ProcurementTrackerStepFour = ({
         handleSaveNotes,
         isStepPatchInFlight,
         handleStepFourComplete
-    } = useProcurementTrackerStepFour(stepFourData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepFour(
+        stepFourData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Disabled flags for form controls
     const isTargetCompletionDateSaveDisabled =
@@ -97,12 +133,7 @@ const ProcurementTrackerStepFour = ({
             )}
             {isReadOnly && (
                 <div>
-                    <p>
-                        Complete the technical evaluations and any potential negotiations. If you have a target
-                        completion date for when evaluations will be complete, enter it below. Once you internally
-                        select a vendor check this task as complete (Internally means internal to OPRE, before you send
-                        the Final Consensus Memo to the Procurement Shop).
-                    </p>
+                    <p>{copy.instructions}</p>
                     {stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                         <div className="display-flex flex-align-center margin-top-5">
                             <FontAwesomeIcon
@@ -111,10 +142,7 @@ const ProcurementTrackerStepFour = ({
                                 className="margin-right-1 flex-shrink-0 text-primary-darker"
                                 aria-hidden="true"
                             />
-                            <p className="margin-y-0">
-                                Evaluations are complete and OPRE has internally selected a vendor (Final Consensus Memo
-                                has not been sent)
-                            </p>
+                            <p className="margin-y-0">{copy.checkbox}</p>
                         </div>
                     )}
                     <dl className="display-flex flex-wrap">
@@ -143,12 +171,7 @@ const ProcurementTrackerStepFour = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
-                        <p>
-                            Complete the technical evaluations and any potential negotiations. If you have a target
-                            completion date for when evaluations will be complete, enter it below. Once you internally
-                            select a vendor check this task as complete (Internally means internal to OPRE, before you
-                            send the Final Consensus Memo to the Procurement Shop).
-                        </p>
+                        <p>{copy.instructions}</p>
                         <div className="display-flex flex-align-end margin-bottom-2">
                             {stepFourData?.target_completion_date ? (
                                 <TermTag
@@ -162,7 +185,8 @@ const ProcurementTrackerStepFour = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
+                                        keepInputWidth
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {
@@ -202,11 +226,10 @@ const ProcurementTrackerStepFour = ({
                                 className="usa-checkbox__label"
                                 htmlFor="step-4-checkbox"
                             >
-                                Evaluations are complete and OPRE has internally selected a vendor (Final Consensus Memo
-                                has not been sent)
+                                {copy.checkbox}
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}
@@ -279,11 +302,7 @@ const ProcurementTrackerStepFour = ({
 
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        OPRE completes the technical evaluations and any potential negotiations. Once OPRE internally
-                        selects a vendor (before sending the Final Consensus Memo to the Procurement Shop), this step is
-                        marked complete.
-                    </p>
+                    <p>{copy.completedInstructions}</p>
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}
@@ -291,10 +310,7 @@ const ProcurementTrackerStepFour = ({
                             className="margin-right-1 flex-shrink-0 text-primary-darker"
                             aria-hidden="true"
                         />
-                        <p className="margin-y-0">
-                            Evaluations are complete and OPRE has internally selected a vendor (Final Consensus Memo has
-                            not been sent)
-                        </p>
+                        <p className="margin-y-0">{copy.checkbox}</p>
                     </div>
                     <dl className="display-flex flex-wrap">
                         <div className="width-full">

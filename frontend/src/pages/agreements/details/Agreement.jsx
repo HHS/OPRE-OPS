@@ -28,6 +28,7 @@ import {
 } from "../../../helpers/agreement.helpers";
 import { hasBlIsInReview } from "../../../helpers/budgetLines.helpers";
 import { getAwardingEntityIds } from "../../../helpers/procurementShop.helpers";
+import { isContractModTracker } from "../../../helpers/procurementTracker.helpers";
 import { convertToCurrency } from "../../../helpers/utils";
 import { getServicesComponentChangeMessages } from "../../../components/ServicesComponents/ServicesComponents.helpers";
 import { useChangeRequestsForAgreement } from "../../../hooks/useChangeRequests.hooks";
@@ -248,6 +249,7 @@ const Agreement = () => {
     const trackers = procurementTrackers?.data || [];
     const activeTracker = trackers.find((tracker) => tracker.status === "ACTIVE");
     const preAwardStep = activeTracker?.steps?.find((step) => step.step_type === "PRE_AWARD");
+    const isActiveContractMod = isContractModTracker(activeTracker);
     const preAwardApprovalStatus = preAwardStep?.approval_status;
     const isPreAwardInReview =
         preAwardStep?.approval_requested &&
@@ -285,18 +287,30 @@ const Agreement = () => {
             {isPreAwardInReview && isPreAwardInReviewAlertVisible && (
                 <SimpleAlert
                     type="warning"
-                    heading="Pre-Award Approval In Review"
+                    heading={
+                        isActiveContractMod
+                            ? "Modification Pre-Award Approval In Review"
+                            : "Pre-Award Approval In Review"
+                    }
                     isClosable={true}
-                    message="This agreement is In Review for Pre-Award Approval. This includes an approval from the Division Director, as well as a requisition from the Budget Team. Edits or changes cannot be made at this time."
+                    message={
+                        isActiveContractMod
+                            ? "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                            : "This agreement is In Review for Pre-Award Approval. This includes an approval from the Division Director, as well as a requisition from the Budget Team. Edits or changes cannot be made at this time."
+                    }
                     setIsAlertVisible={setIsPreAwardInReviewAlertVisible}
                 />
             )}
             {isAwardInReview && isAwardInReviewAlertVisible && (
                 <SimpleAlert
                     type="warning"
-                    heading="Award Approval In Review"
+                    heading={isActiveContractMod ? "Modification Award Approval In Review" : "Award Approval In Review"}
                     isClosable={true}
-                    message="This agreement is In Review for Award Approval. Edits or changes cannot be made at this time."
+                    message={
+                        isActiveContractMod
+                            ? "This agreement modification is In Review for Award Approval. Edits or changes cannot be made at this time."
+                            : "This agreement is In Review for Award Approval. Edits or changes cannot be made at this time."
+                    }
                     setIsAlertVisible={setIsAwardInReviewAlertVisible}
                 />
             )}
