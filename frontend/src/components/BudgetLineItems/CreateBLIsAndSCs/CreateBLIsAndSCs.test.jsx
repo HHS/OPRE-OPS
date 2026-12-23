@@ -1,10 +1,18 @@
-import { render, screen } from "@testing-library/react";
+import { configureStore } from "@reduxjs/toolkit";
+import { render as rtlRender, screen } from "@testing-library/react";
+import { Provider } from "react-redux";
 import { describe, expect, it, vi } from "vitest";
+import alertReducer, { setAlert } from "../../UI/Alert/alertSlice";
 import CreateBLIsAndSCs from "./CreateBLIsAndSCs";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
 
 vi.mock("./CreateBLIsAndSCs.hooks");
-vi.mock("../../UI/Alert/useClearToastOnUnmount", () => ({ default: vi.fn() }));
+
+const makeStore = () => configureStore({ reducer: { alert: alertReducer } });
+
+/** @param {import("react").ReactElement} ui */
+const render = (ui, store = makeStore()) =>
+    rtlRender(ui, { wrapper: ({ children }) => <Provider store={store}>{children}</Provider> });
 
 vi.mock("../../../pages/agreements/EditModeTitle", () => ({ default: () => null }));
 vi.mock("../../Agreements/AgreementBudgetLinesHeader", () => ({ default: () => null }));
@@ -98,7 +106,7 @@ const baseHookReturn = {
     allowPastObligateByDates: false
 };
 
-const renderComponent = (hookOverrides = {}) => {
+const renderComponent = (hookOverrides = {}, store = makeStore()) => {
     useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, ...hookOverrides });
     return render(
         <CreateBLIsAndSCs
@@ -112,7 +120,8 @@ const renderComponent = (hookOverrides = {}) => {
             workflow="none"
             includeDrafts={false}
             setIncludeDrafts={vi.fn()}
-        />
+        />,
+        store
     );
 };
 
@@ -200,5 +209,17 @@ describe("CreateBLIsAndSCs Add Budget Line button", () => {
         );
 
         expect(addButtonRef.current).toBe(screen.getByRole("button", { name: "Add Budget Line" }));
+    });
+});
+
+describe("CreateBLIsAndSCs closing", () => {
+    it("clears an open toast when the editor closes, as after Cancel", () => {
+        const store = makeStore();
+        const { unmount } = renderComponent({}, store);
+        store.dispatch(setAlert({ type: "success", message: "Budget line 1 updated.", isToastMessage: true }));
+
+        unmount();
+
+        expect(store.getState().alert.isActive).toBe(false);
     });
 });
