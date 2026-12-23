@@ -13,7 +13,7 @@ Make sure an awarded agreement's History tab shows one entry per saved budget li
 
 - [x] Each save of a budget line amount change produces its own history entry. Changing an amount three times produces three entries.
 - [x] The same is true for de-obligations: each saved de-obligation produces its own history entry.
-- [ ] After a de-obligation is saved, the original obligated amount and the amount de-obligated are viewable on the line's details, the modification record, and the agreement history.
+- [x] After a de-obligation is saved, the original obligated amount and the amount de-obligated are viewable on the line's details and the modification record~~, and the agreement history~~. _The agreement history shows each save's de-obligated amount and the line's new total instead, per UX (2026-12-22)._
 
 ## Technical Details
 
@@ -29,8 +29,8 @@ Investigation found that most of this already works. The work is mainly tests, p
   - Decision (2026-12-21, developer): an entry is a duplicate only when it comes from the same `ops_event_id`, or when either entry has no event id. This reverses John DeAngelis's Dec 2025 cross-event rule (commit 9c1fc497f). His test `test_add_history_events_deduplicates_with_different_ops_event_ids` was replaced with a test that keeps both entries, plus a same-event test that still drops the repeat.
   - The same commit fixed a MessageBus bug that handled events more than once. The same-event check still covers that.
   - Nothing else in ops_api or data_tools relied on cross-event dedup. Mention the reversal to John in the PR.
-- **AC3 is met on the line's details and the modification record, not in history (decided 2026-12-22).** The parent issue (HHS/OPRE-OPS#6489, assumption A1) names the line's details, the modification record (the Award & Modification History entry) and history as the places that show the original amount. The first two show both amounts and have tests: `BLIRow.jsx`, and `_de_obligation_totals_by_mod` → `awardModificationHistory.helpers.js`.
-  - History follows UX's message, which has no original obligated amount (see the next section). The developer chose to match UX exactly, so AC3's "and the agreement history" needs updating on the issue with the team. The AC3 box stays unchecked until it is.
+- **AC3 is met; the history part was struck from it (2026-12-22).** The parent issue (HHS/OPRE-OPS#6489, assumption A1) names the line's details, the modification record (the Award & Modification History entry) and history as the places that show the original amount. The first two show both amounts and have tests: `BLIRow.jsx`, and `_de_obligation_totals_by_mod` → `awardModificationHistory.helpers.js`.
+  - History follows UX's message, which has no original obligated amount (see the next section). AC3's "and the agreement history" was struck on both HHS/OPRE-OPS#6674 and the parent HHS/OPRE-OPS#6489, with a note saying what history shows instead.
   - The in-progress edit card follows the Figma design (From/To only) and isn't one of those places. Adding amounts to it would be an unrequested design change, so the "known gap" test in `ContractModificationEditCard.test.jsx` stays as it is.
 
 - **Record the previous amount on each de-obligation event (decided 2026-12-21).**
@@ -84,4 +84,4 @@ Backend integration tests (pytest, `loaded_db` + `basic_user_auth_client`) carry
 - The mod card must keep updating its single existing record and must not list each save (answered in the issue).
 - Don't add the `needs UX/UI review` label. Check the work with the parent issue's (HHS/OPRE-OPS#6489) dev owner instead.
 - UX answered the wording question on 2026-12-22: show the difference per save plus the line's new total (close to option D). History doesn't show the line's total de-obligated across mods; the new total is the line's current amount.
-- Open with the team: AC3 names the agreement history as showing the original obligated amount, but UX's message doesn't include it. Update the issue's AC3, or ask UX to add it.
+- AC3 no longer requires the original obligated amount in history; struck on 6674 and 6489 on 2026-12-22.
