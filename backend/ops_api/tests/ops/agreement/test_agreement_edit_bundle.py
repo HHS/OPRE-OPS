@@ -397,6 +397,52 @@ def test_bundle_deletes_planned_bli_and_its_sc_when_the_delete_routes_to_approva
     assert cr.has_delete_change is True
 
 
+def test_bundle_locks_deleted_scs_before_any_budget_line_lock(budget_team_auth_client, bundle_contract, loaded_db):
+    """A bundle deleting an SC locks it before its line deletion change request (whose foreign key
+    check locks the line) and before the SC delete locks the lines. Otherwise a concurrent delete of
+    the same SC, which locks the SC then its lines, could deadlock with it."""
+    from sqlalchemy import event
+
+    sc = bundle_contract.services_components[0]
+    planned_bli = ContractBudgetLineItem(
+        agreement_id=bundle_contract.id,
+        services_component_id=sc.id,
+        line_description="Planned BLI deleted with its SC",
+        amount=250000.00,
+        can_id=500,
+        status=BudgetLineItemStatus.PLANNED,
+        created_by=bundle_contract.project_officer_id,
+    )
+    loaded_db.add(planned_bli)
+    loaded_db.commit()
+
+    statements = []
+
+    def _capture(conn, cursor, statement, *args):
+        statements.append(" ".join(statement.split()))
+
+    engine = loaded_db.get_bind()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        response = budget_team_auth_client.patch(
+            _bundle_url(bundle_contract.id),
+            json={"budget_line_items": {"delete": [planned_bli.id]}, "services_components": {"delete": [sc.id]}},
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert response.status_code == 202, response.json
+    sc_lock = next(
+        i for i, sql in enumerate(statements) if "FROM services_component WHERE" in sql and sql.endswith("FOR UPDATE")
+    )
+    change_request_insert = next(i for i, sql in enumerate(statements) if sql.startswith("INSERT INTO change_request"))
+    bli_locks = [
+        i for i, sql in enumerate(statements) if "FROM budget_line_item WHERE" in sql and sql.endswith("FOR UPDATE")
+    ]
+    assert sc_lock < change_request_insert
+    assert bli_locks and sc_lock < min(bli_locks)
+
+
 # ---------------------------------------------------------------------------
 # Rollback semantics — the whole point of this endpoint
 # ---------------------------------------------------------------------------
