@@ -3,6 +3,7 @@ import {
     calculateAgreementTotal,
     calculateFeeTotal,
     cleanAgreementForApi,
+    cleanBudgetLineItemForApi,
     getProcurementShopSubTotal,
     getProcurementShopFees,
     getAgreementType,
@@ -463,6 +464,13 @@ describe("getProcurementShopFees", () => {
         expect(result).toBe(0);
     });
 
+    // OPS-6672: a de-obligation doesn't change the fee, which stays on the original obligated amount.
+    it("charges the fee on a de-obligated line's original amount", () => {
+        const deObligated = [{ amount: 400, total_de_obligated_to_date: 100, status: BLI_STATUS.OBLIGATED }];
+        expect(getProcurementShopFees(agreement, deObligated)).toBe(50);
+        expect(calculateAgreementTotal(deObligated, 10)).toBe(450);
+    });
+
     it("returns only fees (not total) for non-DRAFT budget lines", () => {
         const result = getProcurementShopFees(agreement, budgetLines, false);
         // Only the PLANNED budget line fees: 150 * 10 / 100 = 15
@@ -832,5 +840,19 @@ describe("getEditDisabledTooltip", () => {
     // this test just pins the current behavior so a future change to the fallback is deliberate.
     it("uses the defensive fallback message when canUserEdit is true but no reason flag is set", () => {
         expect(getEditDisabledTooltip({ canUserEdit: true })).toBe(EDIT_DISABLED_TOOLTIPS.notTeamMember);
+    });
+});
+
+describe("cleanBudgetLineItemForApi", () => {
+    it("drops the editor's saved de-obligation amount from the payload", () => {
+        const { data: cleaned } = cleanBudgetLineItemForApi({
+            id: 1,
+            amount: 400000,
+            requested_de_obligation_amount: 150000,
+            _savedDeObligationAmount: 100000
+        });
+        expect(cleaned).not.toHaveProperty("_savedDeObligationAmount");
+        expect(cleaned).not.toHaveProperty("requested_de_obligation_amount");
+        expect(cleaned.amount).toBe(400000);
     });
 });

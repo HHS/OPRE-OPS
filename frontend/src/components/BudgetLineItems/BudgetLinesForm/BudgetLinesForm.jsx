@@ -44,7 +44,7 @@ import deObligationSuite from "./deObligationSuite";
  * @param {string | null} [props.scEndDate] - The latest SC end date (YYYY-MM-DD) from the agreement.
  * @param {boolean} [props.allowPastObligateByDates] - ALLOW_PAST_OBLIGATE_BY_DATES from /version/; skips the future-date rule.
  * @param {boolean} [props.isDeObligating] - Editing an Obligated line: Services Component, Obligate By Date and CAN are locked, and the amount holds the amount to de-obligate (OPS-6488).
- * @param {number} [props.deObligationMaxAmount] - The line's obligated amount: the most that can be de-obligated.
+ * @param {number} [props.deObligationMaxAmount] - The line's amount before this modification's de-obligation: the most that can be de-obligated.
  * @returns {React.ReactElement} - The rendered component.
  */
 export const BudgetLinesForm = ({

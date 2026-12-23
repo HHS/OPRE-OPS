@@ -20,7 +20,12 @@ import BudgetLinesTable from "../BudgetLinesTable";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
 import { clearDeletedServicesComponentLink } from "./CreateBLIsAndSCs.helpers";
 import { findDescription, findIfOptional } from "../../../helpers/servicesComponent.helpers";
-import { findGrantDescription, findGrantPeriodEnd, findGrantPeriodStart } from "../../../helpers/budgetLines.helpers";
+import {
+    findGrantDescription,
+    findGrantPeriodEnd,
+    findGrantPeriodStart,
+    getAmountBeforeDeObligation
+} from "../../../helpers/budgetLines.helpers";
 import { cleanBudgetLineItemForApi, CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
 import { useEditAgreement } from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
 
@@ -150,6 +155,7 @@ export const CreateBLIsAndSCs = ({
         requiresFinancialApproval,
         requiresContractModification,
         tracksContractModifications,
+        canDeObligateBudgetLines,
         isSuperUser,
         locksServicesComponentNumbers,
         grantNumberNumber,
@@ -587,7 +593,9 @@ export const CreateBLIsAndSCs = ({
                     scEndDate={effectiveScEndDate}
                     allowPastObligateByDates={allowPastObligateByDates}
                     isDeObligating={isDeObligating}
-                    deObligationMaxAmount={tempBudgetLines.find((bl) => bl.id === budgetLineBeingEdited)?.amount ?? 0}
+                    deObligationMaxAmount={getAmountBeforeDeObligation(
+                        tempBudgetLines.find((bl) => bl.id === budgetLineBeingEdited)
+                    )}
                 />
             )}
 
@@ -693,7 +701,7 @@ export const CreateBLIsAndSCs = ({
                                     isEditable={isAgreementWorkflowOrCanEditBudgetLines}
                                     isReviewMode={isReviewMode}
                                     showClinColumn={showClinColumn}
-                                    tracksContractModifications={tracksContractModifications}
+                                    tracksContractModifications={canDeObligateBudgetLines}
                                     handleDeObligateBudgetLine={handleDeObligateBudgetLine}
                                 />
                             </ServicesComponentAccordion>

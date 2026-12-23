@@ -1,3 +1,4 @@
+import { getNetAmount, getOriginalObligatedAmount } from "../../../../helpers/budgetLines.helpers";
 import { fiscalYearFromDate } from "../../../../helpers/utils";
 import constants from "../../../../constants";
 
@@ -16,11 +17,10 @@ const getProcShopFeePercentage = (budgetLine, currentProcShopFeePercentage = 0) 
 const calculateBLITotal = (budgetLineItem, currentProcShopFeePercentage) => {
     if (!budgetLineItem.fiscalYear || budgetLineItem.amount == null) return 0;
     const procShopFeePercentage = getProcShopFeePercentage(budgetLineItem, currentProcShopFeePercentage);
-    let fee = (budgetLineItem.amount * procShopFeePercentage) / 100;
-    // Net of any pending de-obligation, with fees on the obligated amount, like the Agreement
-    // Total card and the budget line rows beside this card (OPS-6488).
-    let total = budgetLineItem.amount + fee - (budgetLineItem.requested_de_obligation_amount ?? 0);
-    return total;
+    // Fees stay on the original obligated amount; the amount is net of de-obligations, like the
+    // Agreement Total card and the budget line rows beside this card (OPS-6672).
+    const fee = (getOriginalObligatedAmount(budgetLineItem) * procShopFeePercentage) / 100;
+    return getNetAmount(budgetLineItem) + fee;
 };
 
 const calculateFYTotalsMap = (budgetLineItems, currentProcShopFeePercentage) => {

@@ -305,6 +305,45 @@ describe("ContractModificationEdits", () => {
         expect(within(corCard).getByText("Change To")).toBeInTheDocument();
     });
 
+    it("keeps a COR change listed and offers Start modification again after a decline (OPS-6673)", () => {
+        mockQuery({
+            data: [
+                {
+                    ...AMOUNT_EDIT,
+                    id: 6,
+                    modification_type: "ADMIN_CHANGE",
+                    budget_line_item_id: null,
+                    change_request_id: null,
+                    field: "project_officer_id",
+                    old_value: 503,
+                    new_value: 512,
+                    old_display_name: "Sheila Celentano",
+                    new_display_name: "Chris Fortunato",
+                    in_review: false
+                }
+            ]
+        });
+        mockRequests([{ id: 9, status: "DECLINED", can_review: false, budget_line_items: [], edits: [{ id: 6 }] }]);
+
+        render(
+            <ContractModificationEdits
+                agreementId={42}
+                isAgreementEditable={true}
+            />
+        );
+
+        const [corCard] = getCards();
+        expect(cardValues(corCard)).toEqual([
+            "First Last Name",
+            "Admin Change",
+            "COR",
+            "Sheila Celentano",
+            "Chris Fortunato"
+        ]);
+        expect(screen.queryByText("In Review")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Start modification" })).toBeEnabled();
+    });
+
     it("renders a direct-apply status edit with the colored BLI status tag, not plain text", () => {
         mockQuery({
             data: [{ ...AMOUNT_EDIT, id: 7, field: "status", old_value: "DRAFT", new_value: "PLANNED" }]

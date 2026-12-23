@@ -2,7 +2,7 @@ import { omit } from "lodash";
 import { AGREEMENT_TYPES } from "../components/ServicesComponents/ServicesComponents.constants";
 import { NO_DATA } from "../constants";
 import { AgreementFields, AgreementType } from "../pages/agreements/agreements.constants";
-import { BLI_STATUS } from "./budgetLines.helpers";
+import { BLI_STATUS, getOriginalObligatedAmount } from "./budgetLines.helpers";
 import { convertCodeForDisplay, escapeHtml, formatDate } from "./utils";
 
 export const PARTNER_AGREEMENT_TYPES = [AGREEMENT_TYPES.AA, AGREEMENT_TYPES.IAA];
@@ -100,12 +100,15 @@ export const calculateAgreementTotal = (budgetLines, feeRate = null, includeDraf
         budgetLines
             ?.filter(({ status, is_obe }) => (is_obe || includeDraftBLIs ? true : status !== BLI_STATUS.DRAFT))
             .reduce(
-                (acc, { amount = 0, fees = 0 }) =>
+                (acc, budgetLine) =>
                     acc +
-                    amount +
-                    // When feeRate is provided, calculate fees dynamically from the rate
+                    (budgetLine.amount ?? 0) +
+                    // When feeRate is provided, calculate fees dynamically from the rate, on the
+                    // original obligated amount (a de-obligation doesn't change the fee, OPS-6489).
                     // When feeRate is null, use pre-calculated fees from the budget line
-                    (feeRate !== null ? amount * (feeRate / 100) : fees),
+                    (feeRate !== null
+                        ? getOriginalObligatedAmount(budgetLine) * (feeRate / 100)
+                        : (budgetLine.fees ?? 0)),
                 0
             ) || 0
     );
@@ -125,7 +128,7 @@ export const calculateFeeTotal = (budgetLines, feeRate) => {
     return (
         budgetLines
             ?.filter(({ status }) => status !== BLI_STATUS.DRAFT)
-            .reduce((acc, { amount = 0 }) => acc + amount * (feeRate / 100), 0) || 0
+            .reduce((acc, budgetLine) => acc + getOriginalObligatedAmount(budgetLine) * (feeRate / 100), 0) || 0
     );
 };
 
@@ -150,7 +153,7 @@ export const getProcurementShopFees = (agreement, budgetLines = [], isAfterAppro
     return (
         lines
             ?.filter(({ status }) => (isAfterApproval ? true : status !== BLI_STATUS.DRAFT))
-            .reduce((acc, { amount = 0 }) => acc + amount * (actualFeeRate / 100), 0) || 0
+            .reduce((acc, budgetLine) => acc + getOriginalObligatedAmount(budgetLine) * (actualFeeRate / 100), 0) || 0
     );
 };
 
@@ -499,9 +502,9 @@ export const cleanBudgetLineItemForApi = (data) => {
     delete cleanData.agreement;
     delete cleanData.financialSnapshotChanged;
     // Response-only / UI-only de-obligation fields; a de-obligation is sent through its own endpoint.
-    delete cleanData.net_amount;
     delete cleanData.requested_de_obligation_amount;
     delete cleanData.deObligationChanged;
+    delete cleanData._savedDeObligationAmount;
     delete cleanData.fees;
     delete cleanData.display_title;
     delete cleanData.services_component_number;

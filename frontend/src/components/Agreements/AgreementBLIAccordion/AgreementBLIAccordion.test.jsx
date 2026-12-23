@@ -165,13 +165,15 @@ describe("AgreementBLIAccordion", () => {
         ["a budget or status change", undefined],
         ["a procurement shop change", CHANGE_REQUEST_SLUG_TYPES.PROCUREMENT_SHOP]
     ])(
-        "on the Approve Agreement page for %s, the Agreement Total nets a pending de-obligation like the FY card",
+        "on the Approve Agreement page for %s, the Agreement Total counts a saved de-obligation once, like the FY card",
         (_label, changeRequestType) => {
+            // Already off `amount` (OPS-6672).
             const deObligatedLine = {
                 id: 1,
                 status: BLI_STATUS.OBLIGATED,
-                amount: 500000,
+                amount: 400000,
                 requested_de_obligation_amount: 100000,
+                total_de_obligated_to_date: 100000,
                 date_needed: "2045-01-15",
                 fees: 0
             };
