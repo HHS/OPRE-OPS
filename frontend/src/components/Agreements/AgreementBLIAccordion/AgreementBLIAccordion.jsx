@@ -14,8 +14,8 @@ import AgreementTotalCard from "../AgreementDetailsCards/AgreementTotalCard";
 import BLIsByFYSummaryCard from "../AgreementDetailsCards/BLIsByFYSummaryCard";
 import { getAgreementTotalCardValues } from "./AgreementBLIAccordion.helpers";
 
-// Net of pending de-obligations, like getAgreementTotalCardValues and the FY card beside it;
-// fees stay on the obligated amount (OPS-6488).
+// Net of any de-obligation staged but not saved yet (saved ones are already off amount, OPS-6672),
+// like getAgreementTotalCardValues and the FY card beside it; fees stay on the original amount.
 const netSubtotal = (budgetLines) =>
     budgetLinesTotal(budgetLines.map((bli) => ({ ...bli, amount: getNetAmount(bli) })));
 

@@ -4,17 +4,8 @@ import { escapeHtml, extractBackendErrorMessage } from "../helpers/utils";
 import { useGetAgreementName } from "./lookup.hooks";
 import useAlert from "./use-alert.hooks";
 
-/**
- * The approval confirmation heading says what approving will actually do: start the
- * procurement process for the selected budget lines when there are any to execute, or just a
- * generic confirmation when the request only bundles edits (Admin Change/COR, no BLIs).
- * @param {Object} request - The contract modification request being approved.
- * @returns {string}
- */
-const approveConfirmationHeading = (request) =>
-    request.budget_line_items?.length
-        ? "Are you sure you want to approve this contract modification? This will start the procurement process for budget lines selected to change status from Planned to Executing."
-        : "Are you sure you want to approve this Contract Modification?";
+const APPROVE_CONFIRMATION_HEADING =
+    "Are you sure you want to approve this contract modification? This will start the procurement process for the modification.";
 
 /**
  * Shared Approve/Decline confirmation flow for a Contract Modification request (#6546): the
@@ -24,7 +15,7 @@ const approveConfirmationHeading = (request) =>
  * behavior and alert copy instead of duplicating it.
  *
  * @param {Object} request - The contract modification request (needs at least `id`,
- *   `agreement_id`, and `budget_line_items` for the confirmation heading and success message).
+ *   and `agreement_id` for the success message).
  * @returns {{
  *   showModal: boolean,
  *   setShowModal: Function,
@@ -54,7 +45,7 @@ const useContractModificationReview = (request) => {
         setSubmitError("");
         setModalProps({
             heading: isApprove
-                ? approveConfirmationHeading(request)
+                ? APPROVE_CONFIRMATION_HEADING
                 : "Are you sure you want to decline this contract modification? The agreement will remain as it was before the change was requested.",
             actionButtonText: isApprove ? "Approve" : "Decline",
             handleConfirm: () => {

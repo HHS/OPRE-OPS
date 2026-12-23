@@ -1,7 +1,12 @@
 import { faClock } from "@fortawesome/free-regular-svg-icons";
 import { faPen } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { getBudgetLineCreatedDate, getNetAmount, getProcurementShopLabel } from "../../../helpers/budgetLines.helpers";
+import {
+    getBudgetLineCreatedDate,
+    getNetAmount,
+    getOriginalObligatedAmount,
+    getProcurementShopLabel
+} from "../../../helpers/budgetLines.helpers";
 import { useGetVersionQuery } from "../../../api/opsAPI";
 import { formatCurrency } from "../../../helpers/currencyFormat.helpers";
 import { fiscalYearFromDate, formatDateNeeded } from "../../../helpers/utils";
@@ -97,13 +102,13 @@ const BLIReviewRow = ({
     const allowPastObligateByDates = versionData?.allow_past_obligate_by_dates ?? false;
 
     const feeTotal = budgetLine?.fees;
-    // Net of any pending de-obligation, like BLIRow; fees stay on the obligated amount (OPS-6488).
-    const budgetLineTotalPlusFees = (budgetLine?.total ?? 0) - (budgetLine?.requested_de_obligation_amount ?? 0);
+    // Net of de-obligations, like BLIRow; fees stay on the original obligated amount (OPS-6672).
+    const budgetLineTotalPlusFees = getNetAmount(budgetLine) + Number(feeTotal ?? 0);
     // A pending de-obligation expands to the same original/requested detail as BLIRow's own
     // expanded row (OPS-6489), so the Director reviewing it sees the same information the
     // submitter saw -- just without the edit/delete/de-obligate actions (this table is read-only).
     const pendingDeObligationAmount = budgetLine?.requested_de_obligation_amount;
-    const hasPendingDeObligation = pendingDeObligationAmount != null;
+    const hasPendingDeObligation = pendingDeObligationAmount != null && pendingDeObligationAmount !== 0;
 
     const toolTipMsg = React.useMemo(() => {
         if (budgetLine?.actionable) return "";
@@ -357,9 +362,7 @@ const BLIReviewRow = ({
                 </dl>
                 <dl className="grid-col-3 margin-top-0 font-12px">
                     <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                    <dd className="margin-0">
-                        {formatCurrency(budgetLine?.original_obligated_amount ?? budgetLine?.amount)}
-                    </dd>
+                    <dd className="margin-0">{formatCurrency(getOriginalObligatedAmount(budgetLine))}</dd>
                 </dl>
             </div>
             <div className="grid-row grid-gap-4 margin-top-1">

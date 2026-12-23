@@ -16,8 +16,10 @@ import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
  * budget lines it would execute as-is (OPS-1008), rendered via `ExecuteBudgetLineModCard`, the
  * same card the Start Modification wizard previews before submission, just with the request's
  * actual submitter and submission date instead of the current viewer. Starts the modification (#3268).
- * Edits stay listed, marked In Review, until the Division Director approves the modification, for
- * every viewer regardless of role; approving or declining is #3331's job, not shown here.
+ * Edits stay listed, marked In Review, until the Division Director reviews the modification, for
+ * every viewer regardless of role; approving or declining is #3331's job, not shown here. A
+ * decline leaves every edit listed and pending, a COR change included, so the modification can be
+ * started again (OPS-6673).
  * The submitter's Approved/Declined outcome alert lives at the agreement level
  * (`ContractModificationApprovalAlert`, #6546) so it's visible regardless of which tab is active,
  * not just here.
@@ -26,9 +28,9 @@ import ExecuteBudgetLineModCard from "./ExecuteBudgetLineModCard";
  * @param {Object} props
  * @param {number} props.agreementId
  * @param {boolean} [props.isAgreementEditable] - The agreement's `_meta.isEditable` (team membership)
- * @param {boolean} [props.isActiveContractModLocked] - A new contract mod can't start yet: the mod in
- *   procurement is past its Pre-Award request, a mod's award is unapproved, or another tracker is
- *   still active (OPS-6513)
+ * @param {boolean} [props.isActiveContractModLocked] - A new contract mod can't start yet: a mod is in
+ *   procurement (from the Division Director's approval), a mod's award is unapproved, or another
+ *   tracker is still active (OPS-6513)
  * @returns {React.ReactElement | null}
  */
 const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, isActiveContractModLocked = false }) => {
@@ -123,6 +125,7 @@ const ContractModificationEdits = ({ agreementId, isAgreementEditable = false, i
                     // Focusable wrapper so keyboard users can reach the reason (a disabled button can't take focus).
                     <DisabledButtonWithTooltip
                         label={disabledReason}
+                        tooltipMaxWidth="mobile-lg"
                         dataCy="start-modification-btn"
                     >
                         Start modification

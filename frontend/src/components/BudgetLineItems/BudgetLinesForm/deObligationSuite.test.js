@@ -46,7 +46,7 @@ describe("De-obligation Validation Suite", () => {
 
         expect(result.hasErrors()).toBe(true);
         expect(result.getErrors("requestedAmount")).toContain(
-            "The de-obligated amount can't be more than the budget line's obligated amount"
+            "The de-obligated amount can't be more than the budget line's amount before this de-obligation"
         );
     });
 });

@@ -19,9 +19,20 @@ import BudgetLinesTable from "../BudgetLinesTable";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
 import { clearDeletedServicesComponentLink } from "./CreateBLIsAndSCs.helpers";
 import { findDescription, findIfOptional } from "../../../helpers/servicesComponent.helpers";
-import { findGrantDescription, findGrantPeriodEnd, findGrantPeriodStart } from "../../../helpers/budgetLines.helpers";
+import {
+    findGrantDescription,
+    findGrantPeriodEnd,
+    findGrantPeriodStart,
+    getAmountBeforeDeObligation
+} from "../../../helpers/budgetLines.helpers";
 import { cleanBudgetLineItemForApi, CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
 import { useEditAgreement } from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
+
+// OPS-1081: a stable reference for the setIsEditMode default. An inline `() => {}` default
+// parameter is re-created on every render whenever the prop isn't passed (e.g. the create
+// wizard never passes it) — that unstable reference was feeding into
+// useCreateBLIsAndSCsSaveBlocker's effect deps and causing an infinite render loop.
+const NOOP = () => {};
 
 /**
  * Renders the Create Budget Lines and Services Components with React context.
@@ -70,7 +81,7 @@ export const CreateBLIsAndSCs = ({
     isEditMode,
     isAgreementAwarded = false,
     canUserEditBudgetLines = false,
-    setIsEditMode = () => {},
+    setIsEditMode = NOOP,
     isReviewMode,
     workflow,
     includeDrafts,
@@ -99,6 +110,7 @@ export const CreateBLIsAndSCs = ({
         isEditing,
         modalProps,
         setModalProps,
+        saveModalProps,
         pageErrors,
         setEnteredAmount,
         setEnteredDescription,
@@ -139,6 +151,7 @@ export const CreateBLIsAndSCs = ({
         requiresFinancialApproval,
         requiresContractModification,
         tracksContractModifications,
+        canDeObligateBudgetLines,
         isSuperUser,
         locksServicesComponentNumbers,
         grantNumberNumber,
@@ -394,27 +407,17 @@ export const CreateBLIsAndSCs = ({
 
     return (
         <>
-            {showModal && (
+            {showModal && blocker.state !== "blocked" && (
                 <ConfirmationModal
-                    heading={modalProps.heading}
-                    description={modalProps.description}
+                    {...modalProps}
                     setShowModal={setShowModal}
-                    actionButtonText={modalProps.actionButtonText}
-                    secondaryButtonText={modalProps.secondaryButtonText}
-                    handleConfirm={modalProps.handleConfirm}
                 />
             )}
 
             {blocker.state === "blocked" && (
                 <SaveChangesAndExitModal
-                    heading={modalProps.heading}
+                    {...saveModalProps}
                     setShowModal={setShowSaveChangesModal}
-                    actionButtonText={modalProps.actionButtonText}
-                    secondaryButtonText={modalProps.secondaryButtonText}
-                    handleConfirm={modalProps.handleConfirm}
-                    description={modalProps.description}
-                    handleSecondary={modalProps.handleSecondary}
-                    closeModal={modalProps.closeModal}
                 />
             )}
 
@@ -585,7 +588,9 @@ export const CreateBLIsAndSCs = ({
                     scEndDate={effectiveScEndDate}
                     allowPastObligateByDates={allowPastObligateByDates}
                     isDeObligating={isDeObligating}
-                    deObligationMaxAmount={tempBudgetLines.find((bl) => bl.id === budgetLineBeingEdited)?.amount ?? 0}
+                    deObligationMaxAmount={getAmountBeforeDeObligation(
+                        tempBudgetLines.find((bl) => bl.id === budgetLineBeingEdited)
+                    )}
                 />
             )}
 
@@ -691,7 +696,7 @@ export const CreateBLIsAndSCs = ({
                                     isEditable={isAgreementWorkflowOrCanEditBudgetLines}
                                     isReviewMode={isReviewMode}
                                     showClinColumn={showClinColumn}
-                                    tracksContractModifications={tracksContractModifications}
+                                    tracksContractModifications={canDeObligateBudgetLines}
                                     handleDeObligateBudgetLine={handleDeObligateBudgetLine}
                                 />
                             </ServicesComponentAccordion>

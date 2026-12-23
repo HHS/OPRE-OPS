@@ -2,7 +2,7 @@
 name: create-pr
 description: Create a GitHub pull request with the project's PR template fully populated. Analyzes the branch diff, fills in "What changed", "Issue", "How to test", "A11y impact", "Definition of Done", and other sections. Use this skill whenever the user wants to create a PR, open a pull request, submit their branch for review, or says things like "make a PR", "open a PR", "submit this for review", or "I'm ready to create a pull request" — even if they don't use the exact phrase "pull request".
 argument-hint: "[base-branch]"
-allowed-tools: Read, Grep, Glob, Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
+allowed-tools: Read, Grep, Glob, Bash(git remote -v), Bash(git fetch:*), Bash(git log:*), Bash(git diff:*), Bash(git status:*), Bash(gh pr list:*), Bash(gh --version), Bash(bun run --cwd frontend a11y:validate-suppressions)
 ---
 
 # Create Pull Request
@@ -15,12 +15,18 @@ Before writing the PR body, collect information about what changed on this branc
 
 Base branch argument (blank if none was given): $ARGUMENTS
 
-If that is blank, the base branch is `main`; otherwise it is the value above. Write it literally into each command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next.
+If that is blank, the base branch is `main`; otherwise it is the value above.
 
-Diff and log against `origin/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `--base` later, when creating the PR, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the `origin/` prefix.
+Diff and log against `<remote>/<base>` (shown as `origin/main`), not the local branch name alone — a local branch ref can sit behind the remote for a long time without anyone noticing (a stale local `main` has produced a diff/log against the wrong history before), which would silently compare against stale history instead of what the PR will actually show on GitHub. `<remote>` is usually `origin`, but not always: on a fork (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)'s "fork the repository" step), `origin` is the contributor's own fork, not this repository — diffing against the fork's `main` would miss upstream commits merged since the fork was last synced. Resolve it once:
 
 ```bash
-# Make sure the remote-tracking ref is current before diffing against it (same <base> as below)
+git remote -v
+```
+
+Find the remote name on a line tagged `(fetch)` whose URL's owner/repo is exactly `HHS/OPRE-OPS` (an optional trailing `.git` is fine) — not merely a same-prefixed repo like `HHS/OPRE-OPS-Data`. If none match, no remote points at this repository — this is normal on a fork whose owner never added an `upstream` remote (CONTRIBUTING.md's fork step doesn't tell them to). Don't guess: tell the user, and suggest `git remote add upstream https://github.com/HHS/OPRE-OPS.git && git fetch upstream` so `upstream` becomes the remote to use, unless they'd rather proceed against their fork's `origin` as-is. Otherwise write the matched remote's name (shown as `origin`) and the base branch (shown as `main`) literally into every command below; each Bash call is a fresh shell, so a shell variable set in one won't exist in the next. `--base`, when creating the PR later, takes the plain branch name instead — that's telling GitHub which branch to target, not a diff boundary, so it doesn't get the remote prefix.
+
+```bash
+# Make sure the remote-tracking ref is current before diffing against it (same <remote>/<base> as below)
 git fetch origin main
 
 # All commits on this branch
@@ -104,6 +110,8 @@ Never write `Closes`, `Fixes` or `Resolves` before the issue. GitHub would close
 
 Write steps for whoever will actually test the PR — often a UX designer, QA, or PM clicking through the app, not a developer reading code. Avoid dev jargon (component names, hook names, API routes, SQL); describe pages, buttons and labels the way the app shows them.
 
+If this branch's story file in `.claude/stories/` has a `## Verification Plan`, build the steps from its UI rows: same roles, starting records and expected results, rewritten in plain language. Skip its "Test only" rows, since CI covers them. If it also has a `## Proof` section, mention any FAILED row to the user before creating the PR.
+
 - **Don't tell them to run the automated suite — but only when CI actually covers this PR.** `.github/workflows/ci.yml`'s `pull_request` trigger is scoped to PRs into `main`, which is the normal case: there, CI already runs unit, integration, and Cypress tests on every push, so steps like `bun run test` or `pipenv run pytest` just ask the tester to redo CI's job — write steps for what CI *can't* check instead: does this look and behave right to a person. If this PR's base isn't `main` (a stacked PR onto another feature branch), CI won't run those automatically — include the relevant automated-test commands in that case, since nothing else will.
 - **Assume they'll use the PR's preview environment**, not local Docker. A same-repo PR labelled `preview` gets a deploy at `pr-<N>.ops.opre.acf.gov` (see [preview-environments.md](../../../docs/developers/preview-environments.md)) — log in with FakeAuth and name whichever role the steps need (e.g. "Budget Team Member"). Only write local-Docker steps if the change isn't reachable on a preview — previews don't support HHS AMS login, `/storybook`, `/docs/*`, or document upload.
 - **Assume the already-seeded test data is enough — unless creating a record is the feature itself.** Previews, dev, and local Docker all load the same seed data (`import_test_data.sh`) — don't tell the tester to run a load script or create a new record just to reach a starting state the seed data already provides. If the diff or its tests point at a specific existing CAN, agreement, or project, name it; otherwise just say "any existing CAN" / "any existing agreement" rather than a path to create one. If the PR's own behavior under test *is* a creation flow (e.g. "Create new project"), the tester has to create one to exercise it — write those steps normally.
@@ -155,9 +163,9 @@ If the PR is backend-only or has no visual changes, replace the template's place
 
 If there are visual changes, attach screenshots with `gh pr create --attach` (needs gh 2.99.0+; check with `gh --version`):
 
-- Only attach screenshots taken in this session of this branch's changes, such as the files a `/visual-check` run in this session reported (it saves to a fresh `/tmp/playwright-mcp/visual-check.XXXX/` directory). Never pick files by browsing or globbing `/tmp/playwright-mcp/` — it's shared by every Playwright session and can hold old captures from other environments.
+- Only attach screenshots taken in this session of this branch's changes, such as the files a `/visual-check` run in this session reported (it saves to a fresh `/tmp/playwright-mcp/visual-check.XXXX/` directory). The one exception is the `## Proof` section of this branch's story file: `/finish-story` records the absolute path of each capture there (under this checkout's git-ignored `.playwright-mcp/finish-story-<issue>/`), so attach exactly the files it lists, if they still exist, even when they came from another session. Only do this while the proof is current: run the check in `/finish-story` Step 5, "Is the Proof current?" (`.claude/skills/finish-story/SKILL.md`). If the proof is stale, the screenshots show older code or steps: attach none of them, and tell the user to run `/finish-story` again for fresh proof. Never pick files by browsing or globbing `/tmp/playwright-mcp/` — it's shared by every Playwright session and can hold old captures from other environments.
 - Reference each image in the body with its **absolute path**, and pass the exact same path to `--attach`. gh rewrites matching references to the uploaded `github.com/user-attachments` URL; an attached file with no matching reference is appended to the end of the body instead.
-- Keep screenshots outside the repo. **Never commit screenshots** (no `.github/pr-assets/` or similar) — they stay in `main`'s history forever.
+- Keep screenshots out of git: outside the repo, or in a git-ignored folder such as `.playwright-mcp/`. **Never commit screenshots** (no `.github/pr-assets/` or similar) — they stay in `main`'s history forever.
 - If there are no screenshots from this session, replace the template's placeholder with "Screenshots to follow". The author can add them later with `gh pr edit <number> --attach <file>` (appended to the end of the body) or by dragging them into the PR on github.com.
 - If gh is older than 2.99.0 or the upload fails, stop and tell the user rather than working around it.
 
@@ -177,7 +185,7 @@ If there's no user to confirm with (e.g. running as a subagent or headless), don
 
 Use a HEREDOC for the body to preserve formatting, with one `--attach` per screenshot (none when there are no screenshots). The body is the filled-in template from above; if you're including the optional decisions section, it goes between `What changed` and `Issue`.
 
-Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main` — the plain branch name GitHub expects, not the `origin/` form used above for diffing). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
+Always pass `--base` explicitly, with the resolved base branch written literally (shown as `main` — the plain branch name GitHub expects, not the `<remote>/` form used above for diffing). Without it, `gh pr create` defaults to the repo's default branch and silently ignores a non-default base-branch argument.
 
 Also pass `--assignee @me` so the PR is assigned to whoever is running this skill — `@me` resolves to the account `gh` is authenticated as, so this needs no lookup. Skip it only if `gh pr create` rejects the flag (for example, no write access to assign issues):
 

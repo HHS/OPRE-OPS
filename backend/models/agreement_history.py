@@ -475,7 +475,6 @@ def agreement_history_trigger_func(event: OpsEvent, session: Session, system_use
                 else ""
             )
             sc_added = _services_components_added_phrase(event)
-            de_obligated = _de_obligations_applied_phrase(event)
             requestor_user = session.get(User, event.event_details.get("requested_by_user_id"))
             requestor_name = requestor_user.full_name if requestor_user else "Unknown User"
             history_events.append(
@@ -490,7 +489,6 @@ def agreement_history_trigger_func(event: OpsEvent, session: Session, system_use
                         + (" The procurement process has started." if approved else "")
                         + (f" It included {sc_added}." if sc_added else "")
                         + executed
-                        + de_obligated
                         + (f" Notes: {reviewer_notes}" if reviewer_notes else "")
                     ),
                     timestamp=event.created_on.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
@@ -501,7 +499,6 @@ def agreement_history_trigger_func(event: OpsEvent, session: Session, system_use
                     ),
                 )
             )
-            history_events.extend(create_cor_revert_history_events(event, event_user, session))
     # Filter out any history_events that have agreement_id as None or agreement_id_record as None
     history_events = [
         event for event in history_events if event.agreement_id is not None and event.agreement_id_record is not None
@@ -637,7 +634,7 @@ def create_change_request_history_event(
                 old_proc_shop_fee_total = (
                     sum(
                         [
-                            (item.amount or 0) * (old_proc_shop.fee_percentage / 100)
+                            ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (old_proc_shop.fee_percentage / 100)
                             for item in agreement.budget_line_items
                         ]
                     )
@@ -649,7 +646,7 @@ def create_change_request_history_event(
                 new_proc_shop_fee_total = (
                     sum(
                         [
-                            (item.amount or 0) * (new_proc_shop.fee_percentage / 100)
+                            ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (new_proc_shop.fee_percentage / 100)
                             for item in agreement.budget_line_items
                         ]
                     )
@@ -688,49 +685,6 @@ def create_change_request_history_event(
     )
 
 
-def create_cor_revert_history_events(event: OpsEvent, event_user: User, session: Session) -> list[AgreementHistory]:
-    """History for the COR (and Alternate COR) put back when a contract modification with a COR
-    change is declined (#3269). The decline sets the agreement's fields directly, so there is no
-    UPDATE_AGREEMENT field diff to produce these."""
-    from models import Agreement
-
-    revert = event.event_details.get("project_officer_revert")
-    if not revert:
-        return []
-
-    agreement_id = event.event_details["agreement_id"]
-    agreement = session.get(Agreement, agreement_id)
-
-    def name(user_id):
-        user = session.get(User, user_id) if user_id else None
-        return user.full_name if user else "TBD"
-
-    def entry(label, old_id, new_id):
-        return AgreementHistory(
-            agreement_id=agreement_id,
-            agreement_id_record=agreement_id,
-            ops_event_id=event.id,
-            history_title=f"Change to {label}",
-            history_message=(
-                f"The {label} changed back from {name(old_id)} to {name(new_id)} because "
-                f"{event_user.full_name} declined the contract modification."
-            ),
-            timestamp=event.created_on.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
-            history_type=AgreementHistoryType.AGREEMENT_UPDATED,
-        )
-
-    events = [entry(get_project_officer_display_name(agreement), revert.get("from"), revert.get("to"))]
-    if revert.get("alternate_from") != revert.get("alternate_to"):
-        events.append(
-            entry(
-                get_alternate_project_officer_display_name(agreement),
-                revert.get("alternate_from"),
-                revert.get("alternate_to"),
-            )
-        )
-    return events
-
-
 def _services_components_added_phrase(event: OpsEvent) -> str:
     """e.g. "adding SC2 and SC3" for a contract modification that includes Services Component
     additions (OPS-6440), "changing the COR" for one that includes a COR change (#3269), both
@@ -743,32 +697,6 @@ def _services_components_added_phrase(event: OpsEvent) -> str:
     if event.event_details.get("project_officer_change"):
         phrases.append("changing the COR")
     return " and ".join(phrases)
-
-
-def _de_obligations_applied_phrase(event: OpsEvent) -> str:
-    """e.g. " BL 123 de-obligated $100,000.00, $400,000.00 remaining obligated ($200,000.00
-    de-obligated to date)." for a contract modification that applied a de-obligation (OPS-6489),
-    or "" when it has none -- leading space included so it concatenates directly after the other
-    REVIEW_CONTRACT_MODIFICATION phrases.
-
-    "Remaining obligated" is the line's true original minus the cumulative total de-obligated to
-    date (as of this approval), not minus just this event's own requested amount -- for a line's
-    second or later de-obligation, "original" (the lifetime original) and "this request's delta"
-    alone would understate how much is actually still obligated."""
-    applied = event.event_details.get("de_obligations_applied") or []
-    if not applied:
-        return ""
-    lines = "; ".join(
-        "BL {bli_id} de-obligated {requested}, {remaining} remaining obligated "
-        "({total_to_date} de-obligated to date)".format(
-            bli_id=d["budget_line_item_id"],
-            requested="${:,.2f}".format(d["requested_amount"]),
-            remaining="${:,.2f}".format(d["original_amount"] - d["total_de_obligated_to_date"]),
-            total_to_date="${:,.2f}".format(d["total_de_obligated_to_date"]),
-        )
-        for d in applied
-    )
-    return f" {lines}."
 
 
 def create_services_component_change_request_history_event(
@@ -1052,7 +980,7 @@ def create_agreement_update_history_event(
                     old_proc_shop_fee_total = (
                         sum(
                             [
-                                (item.amount or 0) * (old_proc_shop.fee_percentage / 100)
+                                ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (old_proc_shop.fee_percentage / 100)
                                 for item in agreement.budget_line_items
                             ]
                         )
@@ -1065,7 +993,7 @@ def create_agreement_update_history_event(
                     new_proc_shop_fee_total = (
                         sum(
                             [
-                                (item.amount or 0) * (new_proc_shop.fee_percentage / 100)
+                                ((item.amount or 0) + (item.total_de_obligated_amount or 0)) * (new_proc_shop.fee_percentage / 100)
                                 for item in agreement.budget_line_items
                             ]
                         )
@@ -1351,19 +1279,19 @@ def create_bli_update_history_events(
 
 
 def _de_obligation_history_event(event: OpsEvent, event_user: User) -> AgreementHistory:
-    """History entry for a submitted or removed de-obligation request (OPS-6488)."""
+    """History entry for a saved, corrected or removed de-obligation (OPS-6488, OPS-6672)."""
     bli_id = event.event_details["budget_line_item_id"]
     requested = event.event_details.get("requested_de_obligation_amount")
     if requested:
         original = "{:,.2f}".format(float(event.event_details["original_obligated_amount"]))
-        history_title = "De-obligation Requested"
+        history_title = "De-obligation Saved"
         history_message = (
-            f"{event_user.full_name} requested to de-obligate ${'{:,.2f}'.format(float(requested))} "
-            f"from BL {bli_id}. The original obligated amount is ${original}."
+            f"{event_user.full_name} de-obligated ${'{:,.2f}'.format(float(requested))} "
+            f"from BL {bli_id} in this contract modification. The original obligated amount is ${original}."
         )
     else:
         history_title = "De-obligation Removed"
-        history_message = f"{event_user.full_name} removed the pending de-obligation from BL {bli_id}."
+        history_message = f"{event_user.full_name} removed the de-obligation from BL {bli_id} and restored its amount."
     return AgreementHistory(
         agreement_id=event.event_details["agreement_id"],
         agreement_id_record=event.event_details["agreement_id"],

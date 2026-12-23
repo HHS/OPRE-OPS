@@ -304,7 +304,15 @@ def run(tmp_path, monkeypatch):
     )
 
     def _run(
-        mode, pr, comments=(), off=frozenset(), files=(), visual_path_prefixes=None, fetch_calendar_off=None, slack_map=None
+        mode,
+        pr,
+        comments=(),
+        off=frozenset(),
+        files=(),
+        visual_path_prefixes=None,
+        fetch_calendar_off=None,
+        slack_map=None,
+        actor="dana",
     ):
         overrides = {} if visual_path_prefixes is None else {"visual_path_prefixes": visual_path_prefixes}
         config.write_text(json.dumps({**BASE_CONFIG, **overrides}))
@@ -320,7 +328,7 @@ def run(tmp_path, monkeypatch):
             "MODE": mode,
             "REPO": "o/r",
             "PR_NUMBER": str(pr["number"]),
-            "ACTOR": "dana",
+            "ACTOR": actor,
             "GITHUB_TOKEN": "t",
             "CONFIG_PATH": str(config),
             "SLACK_MAP_PATH": str(slack_map_path),
@@ -413,6 +421,20 @@ class TestMain:
         comment = next(body for method, path, body in writes if path == "/issues/4/comments")
         assert "nobody in the rotation is available" in comment["body"]
         assert len(slack) == 1 and slack[0]["reviewer_id"] == ""
+
+    def test_scheduled_fallback_with_nobody_available_does_not_post_to_slack(self, run):
+        # review_rotation_fallback.yml's catch-up job re-invokes this in label mode every 15
+        # minutes; without this guard it would re-send the same "nobody available" Slack
+        # notification on every recheck, instead of just once from the real label event.
+        writes, slack = run("label", make_pr(), off={"alice", "bob", "carol"}, actor="scheduled-fallback")
+        comment = next(body for method, path, body in writes if path == "/issues/4/comments")
+        assert "nobody in the rotation is available" in comment["body"]
+        assert slack == []
+
+    def test_scheduled_fallback_posts_when_it_finds_a_new_pick(self, run):
+        writes, slack = run("label", make_pr(), actor="scheduled-fallback")
+        assert ("POST", "/pulls/4/requested_reviewers", {"reviewers": ["bob"]}) in writes
+        assert len(slack) == 1 and slack[0]["new_pick"] == "bob"
 
     def test_disabled_visual_prefixes_skips_the_file_list_fetch(self, run):
         run("label", make_pr(), visual_path_prefixes=[])

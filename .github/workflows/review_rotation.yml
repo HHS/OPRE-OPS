@@ -4,11 +4,27 @@ name: Review Rotation
 # command for the PR author. Logic lives in .github/scripts/review_rotation/; the pool is
 # configured in .github/review_rotation.json.
 #
-# pull_request_target (not pull_request) so fork PRs get the Slack secret. This is safe only
-# because no PR code is ever checked out -- the checkout below reads config and the script from
-# the base branch. Keep it that way.
+# rotate-on-label uses pull_request, not pull_request_target: every pull_request_target run
+# has failed with a bare startup_failure (zero jobs scheduled) since 2026-12-02, cause unknown
+# and likely GitHub-side -- see the jobs: comment below. Unlike pull_request_target, plain
+# pull_request defaults to checking out the PR's own merge ref, not the base branch -- its
+# checkout step below pins `ref` to the default branch's current tip instead, so the picker
+# script and its config (review_rotation.json, slack_user_map.json) always come from base, the
+# same as review_rotation_fallback.yml and rotate-on-reroll use. That pin isn't a security
+# boundary against a same-repo PR editing *this workflow file*, though -- under pull_request the
+# workflow YAML itself (unlike under pull_request_target) runs as edited by the PR. It doesn't
+# need to be one: a same-repo PR author already has these repo secrets through any other
+# push-triggered workflow, and a fork PR gets none under pull_request regardless. The `if` guard
+# below (only a PR whose head repo matches this one) just skips the inevitably-failing fork-PR
+# case instead of running it with no secrets; review_rotation_fallback.yml's scheduled job is
+# what actually picks for fork PRs, not instantly but without relying on that default.
+# issue_comment doesn't have any of this, so rotate-on-reroll is unchanged.
+#
+# pull_request also never fires rotate-on-label at all for a PR with a merge conflict (no merge
+# ref for GitHub to compute, even though our own checkout doesn't use it) -- another path where
+# review_rotation_fallback.yml's periodic recheck is the only thing that picks a reviewer.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] -- see comment above
+  pull_request:
     types: [labeled]
   issue_comment: # zizmor: ignore[dangerous-triggers] -- runs base-branch code only
     types: [created]
@@ -17,22 +33,75 @@ permissions:
   contents: read
   pull-requests: write
 
+# Two jobs, not one shared by both triggers, so each job-level `concurrency.group` expression
+# (evaluated before the job's `if`, for every event this workflow listens to) only ever
+# references fields that exist for its own event. Mixing pull_request_target/issue_comment
+# fields in one expression was the original reason for the split, back when rotate-on-label
+# still used pull_request_target -- that trigger has failed with a bare "startup_failure" (zero
+# jobs scheduled) on every run since 2026-12-02, cause still unknown and likely GitHub-side;
+# splitting the concurrency key, by itself, did not fix it (OPS PR #6651). rotate-on-label now
+# uses pull_request instead (see the comment above), which still benefits from its own job and
+# concurrency key. Keep the group name space identical (review-rotation-<PR#>) so a label and a
+# /reroll on the same PR still serialize against each other.
 jobs:
-  rotate:
+  rotate-on-label:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Label name must match "label" in .github/review_rotation.json. /reroll is limited to the
-    # PR author (issue.user is the PR author for comments on a PR).
+    # Label name must match "label" in .github/review_rotation.json. The head-repo check skips
+    # a fork PR, which would fail anyway with no secrets under pull_request -- see the comment
+    # above.
     if: >-
-      (github.event_name == 'pull_request_target' && github.event.label.name == 'ready-for-human-review') ||
-      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
-       startsWith(github.event.comment.body, '/reroll') &&
-       github.event.comment.user.login == github.event.issue.user.login)
-    # One run at a time per PR, so a quick label + /reroll can't both read the same pick history.
-    # Job-level (not workflow-level) so runs skipped by the `if` above -- other labels, ordinary
-    # comments -- never join the group and can't cancel a pending rotation run.
+      github.event_name == 'pull_request' && github.event.label.name == 'ready-for-human-review' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    # So a label and a same-PR /reroll (rotate-on-reroll) can't both read the pick history at once.
     concurrency:
-      group: review-rotation-${{ github.event.pull_request.number || github.event.issue.number }}
+      group: review-rotation-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout config and script (base branch only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The default branch's current tip, not github.event.pull_request.base.sha (the base
+          # branch as of this PR's last push/sync) -- the latter can run a stale pool/script if
+          # main has moved since, and disagree with /reroll and the fallback, which both use tip.
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: |
+            .github/review_rotation.json
+            .github/slack_user_map.json
+            .github/scripts/review_rotation
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Python
+        uses: actions/setup-python@28f2168f4d98ee0445e3c6321f6e6616c83dd5ec # tag: v4.3.0
+        with:
+          python-version: '3.15'
+
+      - name: Install dependencies
+        run: pip install --require-hashes -r .github/scripts/review_rotation/requirements.txt
+
+      - name: Pick reviewer
+        env:
+          MODE: label
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ACTOR: ${{ github.event.sender.login }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SLACK_WEBHOOK_URL: ${{ secrets.REVIEW_ROTATION_SLACK_WEBHOOK_URL }}
+          TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}
+        run: python .github/scripts/review_rotation/review_rotation.py
+
+  rotate-on-reroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # /reroll is limited to the PR author (issue.user is the PR author for comments on a PR).
+    if: >-
+      github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/reroll') &&
+      github.event.comment.user.login == github.event.issue.user.login
+    # So a /reroll and a same-PR label (rotate-on-label) can't both read the pick history at once.
+    concurrency:
+      group: review-rotation-${{ github.event.issue.number }}
       cancel-in-progress: false
     steps:
       - name: Checkout config and script (base branch only)
@@ -55,10 +124,10 @@ jobs:
 
       - name: Pick reviewer
         env:
-          MODE: ${{ github.event_name == 'issue_comment' && 'reroll' || 'label' }}
+          MODE: reroll
           REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
-          ACTOR: ${{ github.event.comment.user.login || github.event.sender.login }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+          ACTOR: ${{ github.event.comment.user.login }}
           GITHUB_TOKEN: ${{ github.token }}
           SLACK_WEBHOOK_URL: ${{ secrets.REVIEW_ROTATION_SLACK_WEBHOOK_URL }}
           TEAM_CALENDAR_ICS_URL: ${{ secrets.TEAM_CALENDAR_ICS_URL }}

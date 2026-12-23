@@ -113,7 +113,7 @@ export default function useApproveModApproval(agreementId) {
 
     const [reviewerNotes, setReviewerNotes] = useState("");
     const { showModal, setShowModal, modalProps, setModalProps, handleReview, isSubmitDisabled, submitError } =
-        useContractModificationReview(request ?? { id: null, agreement_id: agreementId, budget_line_items: [] });
+        useContractModificationReview(request ?? { id: null, agreement_id: agreementId });
 
     // Reuses the Approve/Decline modal state: only one modal is ever open, and each opener
     // replaces modalProps whole, so no field carries over between them.

@@ -268,15 +268,13 @@ class AgreementAwardHistoryService:
 
         Always the edit's own submit-time snapshot, never the budget line's current (live)
         hybrid properties: a later approval on the same line changes those going forward, which
-        would retroactively change what an earlier, already-decided mod's record shows -- same
-        reasoning as ``_de_obligations_applied`` (ops/resources/contract_modification_edits.py).
+        would retroactively change what an earlier, already-decided mod's record shows.
 
-        A mod can batch more than one approved request against the *same* budget line while it
-        stays in procurement (OPS-6513 joins); each approval re-takes its snapshot from the
-        line's live state right before applying its own delta, so a later edit's snapshot
-        already includes every earlier edit on that line. Summing every edit would double-count
-        -- only the latest edit per (mod, budget line) is kept, then summed across distinct
-        lines.
+        The snapshot is taken when the de-obligation is saved (OPS-6672), and a correction in the
+        same mod updates that one edit, so new data has one edit per (mod, budget line). Older
+        data can hold several, each snapshotted after the ones before it, so summing every edit
+        would double-count -- only the latest edit per (mod, budget line) is kept, then summed
+        across distinct lines.
         """
         if not agreement_mod_ids:
             return {}

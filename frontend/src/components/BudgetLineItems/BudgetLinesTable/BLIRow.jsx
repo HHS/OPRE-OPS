@@ -8,6 +8,8 @@ import {
     getBudgetLineCreatedDate,
     getClinDisplayValue,
     getNetAmount,
+    getOriginalObligatedAmount,
+    getTotalDeObligated,
     getProcurementShopFeeTooltip,
     getProcurementShopLabel
 } from "../../../helpers/budgetLines.helpers";
@@ -81,19 +83,21 @@ const BLIRow = ({
     // OPS-6488: the only edit an Obligated line on a tracked, awarded agreement can have is a
     // de-obligation request. Independent of isBudgetLineEditable, which stays false for
     // OBLIGATED (EDITABLE_STATUSES excludes it) -- this is a narrower, separate affordance.
+    // OPS-6672: allowed while the line's modification is with the Division Director too -- the
+    // de-obligation applies on save and corrects in place. The server rejects it once the agreement
+    // is locked for Pre-Award Approval, or while the line has a change request in review (in_review);
+    // the row then shows the locked icons and their tooltip instead.
     const canDeObligate =
-        !readOnly &&
-        tracksContractModifications &&
-        budgetLine?.status === "OBLIGATED" &&
-        !budgetLine?._meta?.inReviewModification;
+        !readOnly && tracksContractModifications && budgetLine?.status === "OBLIGATED" && !isBLIInReview;
     const pendingDeObligationAmount = budgetLine?.requested_de_obligation_amount;
-    // A staged (unsaved) amount of exactly 0 means the user is undoing a pending de-obligation
-    // (OPS-6488 $0 undo), not requesting a new one -- show the normal expanded data for it.
+    // An amount of exactly 0 means the de-obligation is being given back ($0 restores the line),
+    // not requested -- show the normal expanded data for it.
     const hasPendingDeObligation = pendingDeObligationAmount != null && pendingDeObligationAmount !== 0;
-    // Set once a de-obligation has ever been approved on this line (OPS-6489) -- stays true
-    // after the pending request above is resolved, so the original amount and the running total
-    // de-obligated to date remain viewable on the line's details even once nothing is pending.
-    const hasApprovedDeObligation = budgetLine?.original_obligated_amount != null;
+    // True once anything has been de-obligated from this line (OPS-6489) -- stays true after its
+    // modification is final, so the original amount and the running total de-obligated to date
+    // remain viewable on the line's details even once nothing is pending.
+    const totalDeObligated = getTotalDeObligated(budgetLine);
+    const hasDeObligationHistory = totalDeObligated > 0;
 
     const changeIcons = (
         <ChangeIcons
@@ -272,10 +276,8 @@ const BLIRow = ({
                 </dl>
                 <dl className="grid-col-3 margin-top-0 font-12px">
                     <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                    {/* `amount` is already reduced after an earlier approved de-obligation. */}
-                    <dd className="margin-0">
-                        {formatCurrency(budgetLine?.original_obligated_amount ?? budgetLine?.amount)}
-                    </dd>
+                    {/* `amount` is already reduced by saved de-obligations (OPS-6672). */}
+                    <dd className="margin-0">{formatCurrency(getOriginalObligatedAmount(budgetLine))}</dd>
                 </dl>
             </div>
             {modificationDetailsRow(pendingDeObligationAmount)}
@@ -301,24 +303,24 @@ const BLIRow = ({
                         <dd className="margin-0">{getProcurementShopLabel(budgetLine)}</dd>
                     </dl>
                 )}
-                {/* Kept viewable once a de-obligation has been approved, even after the pending
-                    request above is resolved (OPS-6489 AC10). Fixed proportional columns, same as
+                {/* Kept viewable once anything has been de-obligated, even after its modification
+                    is final (OPS-6489 AC10). Fixed proportional columns, same as
                     DeObligationExpandedData above (per Figma), rather than auto-sized ones: those
                     compete for leftover flex space and wrap unpredictably. */}
-                {hasApprovedDeObligation && (
+                {hasDeObligationHistory && (
                     <dl className="grid-col-3 margin-top-0 font-12px">
                         <dt className="margin-0 text-base-dark">Original Obligated Amount</dt>
-                        <dd className="margin-0">{formatCurrency(budgetLine?.original_obligated_amount)}</dd>
+                        <dd className="margin-0">{formatCurrency(getOriginalObligatedAmount(budgetLine))}</dd>
                     </dl>
                 )}
-                {!hasApprovedDeObligation && (
+                {!hasDeObligationHistory && (
                     <div className="grid-col display-flex flex-justify-end flex-align-end margin-bottom-1">
                         {!readOnly && (canDeObligate ? deObligateButton : changeIcons)}
                     </div>
                 )}
             </div>
             {/* Same fields and positions as the pending row above (Figma). */}
-            {hasApprovedDeObligation && modificationDetailsRow(budgetLine?.total_de_obligated_to_date)}
+            {hasDeObligationHistory && modificationDetailsRow(totalDeObligated)}
         </td>
     );
     return (

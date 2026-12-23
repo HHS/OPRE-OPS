@@ -10,6 +10,10 @@ import LogItem from "../LogItem";
  * @param {Function} [props.setShowModal=() => {}] - A function to set the visibility of the modal.
  * @param {string} props.actionButtonText - The text to display on the primary action button.
  * @param {string} [props.secondaryButtonText="Cancel"] - The text to display on the secondary action button.
+ * @param {string} [props.tertiaryButtonText] - When provided, renders a third button (styled like the
+ *   secondary button) that cancels out of the modal the same way Escape does -- via `closeModal` --
+ *   rather than confirming or discarding. Omitted entirely when not provided, so existing two-button
+ *   callers are unaffected.
  * @param {Function} [props.handleConfirm=() => {}] - A function to handle the primary action button click.
  * @param {Function} [props.handleSecondary=() => {}] - A function to handle the secondary action button click.
  * @param {Function} [props.closeModal=() => {}] - A function that closes the Save Changes & Exit modal.
@@ -21,6 +25,7 @@ export const SaveChangesAndExitModal = ({
     description = "",
     setShowModal = () => {},
     secondaryButtonText = "Cancel",
+    tertiaryButtonText,
     handleConfirm = () => {},
     handleSecondary = () => {
         setShowModal(false);
@@ -82,23 +87,27 @@ export const SaveChangesAndExitModal = ({
         };
     }, [getFocusableElements, handleKeyDown]);
 
+    const hasStringDescription = Boolean(description) && typeof description === "string";
+
     return (
         <div
             className="usa-modal-wrapper is-visible"
             role="dialog"
+            aria-modal="true"
             id="ops-modal"
             aria-labelledby="ops-modal-heading"
-            aria-describedby="ops-modal-description"
+            aria-describedby={hasStringDescription ? "ops-modal-description" : undefined}
         >
             <div className="usa-modal-overlay">
                 <div
                     className="usa-modal"
                     ref={modalRef}
+                    style={{ maxWidth: "32rem" }}
                 >
                     <div className="usa-modal__content">
-                        <div className="usa-modal__main">
+                        <div className="usa-modal__main padding-top-0">
                             <h2
-                                className="usa-modal__heading font-family-sans"
+                                className="usa-modal__heading font-family-sans line-height-sans-2"
                                 id="ops-modal-heading"
                                 style={{ fontSize: "1.2188rem" }}
                             >
@@ -118,14 +127,17 @@ export const SaveChangesAndExitModal = ({
                                     ))}
                                 </ul>
                             )}
-                            {description && typeof description === "string" && (
+                            {hasStringDescription && (
                                 <div className="usa-prose">
                                     <p id="ops-modal-description">{description}</p>
                                 </div>
                             )}
-                            <div className="usa-modal__footer">
-                                <ul className="usa-button-group">
-                                    <li className="usa-button-group__item">
+                            <div className="usa-modal__footer margin-top-4">
+                                <ul
+                                    className="usa-button-group margin-x-0"
+                                    style={{ gap: "1.25rem" }}
+                                >
+                                    <li className="usa-button-group__item margin-0">
                                         <button
                                             type="button"
                                             className="usa-button"
@@ -138,7 +150,7 @@ export const SaveChangesAndExitModal = ({
                                             {actionButtonText}
                                         </button>
                                     </li>
-                                    <li className="usa-button-group__item">
+                                    <li className="usa-button-group__item margin-0">
                                         <button
                                             type="button"
                                             data-cy="cancel-action"
@@ -148,6 +160,21 @@ export const SaveChangesAndExitModal = ({
                                             {secondaryButtonText}
                                         </button>
                                     </li>
+                                    {tertiaryButtonText && (
+                                        <li className="usa-button-group__item margin-0">
+                                            <button
+                                                type="button"
+                                                data-cy="tertiary-action"
+                                                className="usa-button usa-button--unstyled padding-105 text-center"
+                                                onClick={() => {
+                                                    closeModal();
+                                                    setShowModal(false);
+                                                }}
+                                            >
+                                                {tertiaryButtonText}
+                                            </button>
+                                        </li>
+                                    )}
                                 </ul>
                             </div>
                         </div>
