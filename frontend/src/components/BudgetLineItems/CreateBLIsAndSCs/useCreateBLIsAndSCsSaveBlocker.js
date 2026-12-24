@@ -48,6 +48,7 @@ const useCreateBLIsAndSCsSaveBlocker = ({
     setSaveModalProps
 }) => {
     const { setAlert } = useAlert();
+    // A ref, not an effect dependency: if setAlert ever changed every render, the blocker effect below would loop (OPS-1081)
     const setAlertRef = React.useRef(setAlert);
     React.useEffect(() => {
         setAlertRef.current = setAlert;
