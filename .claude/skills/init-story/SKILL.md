@@ -36,14 +36,15 @@ If the branch already exists remotely, check it out and pull instead. If the wor
 
 Extract the issue number from the branch name — the digits after `OPS-`. No need to ask.
 
-**Check for a stale main checkout.** A session in a worktree loads project skills from the main checkout, so if that checkout is behind origin/main, newer skills are missing. The main checkout is the first entry of:
+**Check for a stale main checkout.** A session in a worktree loads project skills from the main checkout, so if that checkout is behind origin/main, newer skills are missing. The main checkout is the first entry of `git worktree list --porcelain` (its `worktree`, `HEAD` and `branch` lines). Fetch first so the count is current:
 
 ```bash
+git fetch origin main
 git worktree list --porcelain
 git rev-list --count <MAIN-CHECKOUT-HEAD>..origin/main
 ```
 
-If the count is above zero, tell the developer: "Your main checkout is N commits behind origin/main, so this session's skills may be stale." Offer to fast-forward it with `git -C <path> pull --ff-only`, and run it only on their yes. Don't block on this — continue either way.
+If the count is above zero, tell the developer: "Your main checkout is N commits behind origin/main, so this session's skills may be stale." Offer to fast-forward it with `git -C <path> pull --ff-only` only when its `branch` line is `refs/heads/main`, and run it only on their yes. If it's on another branch, just warn: a pull there would update that branch, not main. Don't block on this — continue either way.
 
 ## Step 2 — Pull context from GitHub
 
