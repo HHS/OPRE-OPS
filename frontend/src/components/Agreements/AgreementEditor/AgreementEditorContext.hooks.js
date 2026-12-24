@@ -290,6 +290,24 @@ export function editAgreementReducer(state, action) {
                 deleted_budget_line_items_ids: []
             };
         }
+        // Patches a just-created budget line's client-temp id/`created_on` with the real,
+        // server-assigned values from the edit-bundle response (OPS-6552 follow-up, S1). Without
+        // this, local state has no way to tell a just-created line apart from a still-unsaved
+        // one on a later retry (e.g. after the separate de-obligation bundle rejects): it either
+        // gets re-sent as a duplicate create, or -- if tracked as "already sent" instead -- can
+        // never route a further edit to it through `update`, silently dropping the edit. Patching
+        // the real id/`created_on` in lets the existing `created_on`-presence checks in
+        // buildEditBundleSlice handle both cases correctly with no extra bookkeeping.
+        case "CONFIRM_BUDGET_LINE_ITEMS_CREATED": {
+            const byTempId = new Map(action.payload.map((entry) => [entry.tempId, entry]));
+            return {
+                ...state,
+                budget_line_items: state.budget_line_items.map((bli) => {
+                    const confirmed = byTempId.get(bli.id);
+                    return confirmed ? { ...bli, id: confirmed.id, created_on: confirmed.created_on } : bli;
+                })
+            };
+        }
         case "SET_RESEARCH_METHODOLOGIES": {
             return {
                 ...state,

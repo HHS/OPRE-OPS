@@ -1,0 +1,214 @@
+"""Integration tests for the atomic multi-line de-obligation bundle (OPS-6552).
+
+Kept separate from the generic agreement edit-bundle tests: this endpoint exists precisely
+because Obligated lines are never editable through that bundle.
+"""
+
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select, text
+
+from models import (
+    AgreementHistory,
+    BudgetLineItemStatus,
+    ContractAgreement,
+    ContractBudgetLineItem,
+    ContractModificationEdit,
+    OpsEvent,
+    OpsEventStatus,
+    OpsEventType,
+    ServicesComponent,
+)
+from ops_api.tests.utils import cleanup_de_obligation_agreement as _cleanup
+from ops_api.tests.utils import delete_mods_and_procurement_records
+from ops_api.tests.utils import make_contract_agreement as _make_agreement
+from ops_api.tests.utils import make_contract_bli as _make_bli
+from ops_api.tests.utils import submit_de_obligation_bundle as _submit_bundle
+
+
+def _get_edit(loaded_db, bli_id):
+    return loaded_db.scalars(
+        select(ContractModificationEdit).where(
+            ContractModificationEdit.budget_line_item_id == bli_id,
+            ContractModificationEdit.agreement_mod_id.is_(None),
+        )
+    ).one_or_none()
+
+
+def _cleanup_multi(loaded_db, agreement_id, blis, scs):
+    """Like ``cleanup_de_obligation_agreement``, but for a fixture with more than one BLI/SC."""
+    loaded_db.rollback()
+    params = {"id": agreement_id}
+    loaded_db.execute(text("DELETE FROM contract_modification_request WHERE agreement_id = :id"), params)
+    loaded_db.execute(text("DELETE FROM contract_modification_edit WHERE agreement_id = :id"), params)
+    delete_mods_and_procurement_records(loaded_db, agreement_id)
+    loaded_db.commit()
+    for bli in blis:
+        existing = loaded_db.get(ContractBudgetLineItem, bli.id)
+        if existing is not None:
+            loaded_db.delete(existing)
+    loaded_db.commit()
+    for sc in scs:
+        existing = loaded_db.get(ServicesComponent, sc.id)
+        if existing is not None:
+            loaded_db.delete(existing)
+    loaded_db.commit()
+    agreement = loaded_db.get(ContractAgreement, agreement_id)
+    if agreement is not None:
+        loaded_db.delete(agreement)
+        loaded_db.commit()
+
+
+@pytest.fixture()
+def modified_loe_enabled(app):
+    """Turn ENABLE_MODIFIED_LOE_EDITS ON for the duration of a test."""
+    original = app.config.get("ENABLE_MODIFIED_LOE_EDITS", False)
+    app.config["ENABLE_MODIFIED_LOE_EDITS"] = True
+    yield
+    app.config["ENABLE_MODIFIED_LOE_EDITS"] = original
+
+
+def test_bundle_applies_every_line_in_one_commit(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-A")
+    bli1, sc1 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=1)
+    bli2, sc2 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=2)
+    try:
+        response = _submit_bundle(
+            basic_user_auth_client,
+            [
+                {"id": bli1.id, "requested_amount": 100000.00},
+                {"id": bli2.id, "requested_amount": 50000.00},
+            ],
+        )
+        assert response.status_code == 200, response.json
+        assert {bli["id"] for bli in response.json} == {bli1.id, bli2.id}
+
+        loaded_db.refresh(bli1)
+        loaded_db.refresh(bli2)
+        assert bli1.total_de_obligated_amount == Decimal("100000.00")
+        assert bli2.total_de_obligated_amount == Decimal("50000.00")
+        assert _get_edit(loaded_db, bli1.id) is not None
+        assert _get_edit(loaded_db, bli2.id) is not None
+
+        events = loaded_db.scalars(
+            select(OpsEvent)
+            .where(OpsEvent.event_type == OpsEventType.SUBMIT_DE_OBLIGATION)
+            .order_by(OpsEvent.id.desc())
+            .limit(2)
+        ).all()
+        assert {e.event_details["budget_line_item_id"] for e in events} == {bli1.id, bli2.id}
+    finally:
+        _cleanup_multi(loaded_db, agreement.id, [bli1, bli2], [sc1, sc2])
+
+
+def test_bundle_rolls_back_every_line_when_one_item_is_rejected(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """All-or-nothing (AC/OPS-6552): a bundle with a valid first line and an invalid second
+    line leaves neither applied -- not the partial-save bug this endpoint exists to prevent."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-B")
+    bli1, sc1 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=1)
+    bli2, sc2 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, amount=500000.00, sc_number=2)
+    try:
+        response = _submit_bundle(
+            basic_user_auth_client,
+            [
+                {"id": bli1.id, "requested_amount": 100000.00},
+                # Exceeds bli2's obligated amount -- rejected.
+                {"id": bli2.id, "requested_amount": 999999.00},
+            ],
+        )
+        assert response.status_code == 400, response.json
+
+        loaded_db.expire_all()
+        bli1 = loaded_db.get(ContractBudgetLineItem, bli1.id)
+        bli2 = loaded_db.get(ContractBudgetLineItem, bli2.id)
+        assert bli1.total_de_obligated_amount == Decimal("0.00")
+        assert bli2.total_de_obligated_amount == Decimal("0.00")
+        assert _get_edit(loaded_db, bli1.id) is None
+        assert _get_edit(loaded_db, bli2.id) is None
+
+        # No per-line audit events -- a rolled-back bundle applies nothing, so there's nothing
+        # to attribute to either line individually.
+        latest_events = loaded_db.scalars(
+            select(OpsEvent)
+            .where(OpsEvent.event_type == OpsEventType.SUBMIT_DE_OBLIGATION)
+            .order_by(OpsEvent.id.desc())
+        ).all()
+        assert all(e.event_details.get("budget_line_item_id") not in (bli1.id, bli2.id) for e in latest_events)
+
+        # The rejected attempt itself is still recorded, for accountability (OPS-6552).
+        failed_event = latest_events[0]
+        assert failed_event.event_status == OpsEventStatus.FAILED
+        assert {item["id"] for item in failed_event.event_details["de_obligations"]} == {bli1.id, bli2.id}
+    finally:
+        _cleanup_multi(loaded_db, agreement.id, [bli1, bli2], [sc1, sc2])
+
+
+def test_bundle_updates_description_alongside_amount(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-C")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        response = _submit_bundle(
+            basic_user_auth_client,
+            [{"id": bli.id, "requested_amount": 100000.00, "line_description": "Bundled de-obligation"}],
+        )
+        assert response.status_code == 200, response.json
+
+        loaded_db.refresh(bli)
+        assert bli.line_description == "Bundled de-obligation"
+        assert bli.total_de_obligated_amount == Decimal("100000.00")
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_bundle_unassociated_user_rejected(
+    modified_loe_enabled, division_6_director_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-D")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        response = _submit_bundle(division_6_director_auth_client, [{"id": bli.id, "requested_amount": 100000.00}])
+        assert response.status_code == 403, response.json
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_bundle_rejects_empty_list(basic_user_auth_client, app_ctx):
+    response = _submit_bundle(basic_user_auth_client, [])
+    assert response.status_code == 400, response.json
+
+
+def test_bundle_writes_agreement_history_per_line(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-E")
+    bli1, sc1 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=1)
+    bli2, sc2 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=2)
+    try:
+        response = _submit_bundle(
+            basic_user_auth_client,
+            [
+                {"id": bli1.id, "requested_amount": 100000.00},
+                {"id": bli2.id, "requested_amount": 50000.00},
+            ],
+        )
+        assert response.status_code == 200, response.json
+
+        history = loaded_db.scalars(
+            select(AgreementHistory)
+            .where(AgreementHistory.agreement_id_record == agreement.id)
+            .order_by(AgreementHistory.id)
+        ).all()
+        requested_entries = [h for h in history if h.history_title == "De-obligation Saved"]
+        assert {h.budget_line_id_record for h in requested_entries} == {bli1.id, bli2.id}
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
+        loaded_db.commit()
+        _cleanup_multi(loaded_db, agreement.id, [bli1, bli2], [sc1, sc2])

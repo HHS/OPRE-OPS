@@ -5326,6 +5326,85 @@ paths:
           description: Not Found
         "500":
           description: Internal Server Error
+  /budget-line-items/de-obligation-bundle/:
+    post:
+      tags:
+        - Budget Line Items
+      operationId: submitDeObligationBundle
+      description: >-
+        Submit de-obligation requests on multiple Obligated budget lines in a single
+        transaction (OPS-6552): every item is applied, or (on any failure) none are. Kept
+        as its own endpoint, separate from `PATCH /agreements/{id}/edit-bundle` -- Obligated
+        lines are never editable through that generic bundle. No history/notification events
+        are emitted for any item unless the whole bundle commits.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                de_obligations:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                        format: int32
+                        description: The ID of the Obligated budget line item
+                        example: 1
+                      requested_amount:
+                        type: number
+                        format: float
+                        nullable: true
+                        description: >-
+                          The amount to de-obligate (the delta), not the resulting net amount.
+                          Must be greater than $0 and no more than the line's obligated
+                          amount, or 0/omitted to clear a pending request.
+                        example: 100000.00
+                      line_description:
+                        type: string
+                        nullable: true
+                        maxLength: 150
+                        description: >-
+                          The line's description, the only other field editable on an
+                          Obligated line. Applies right away; omit it to leave the
+                          description unchanged.
+                        example: Research and analysis, reduced scope
+                    required:
+                      - id
+              required:
+                - de_obligations
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  allOf:
+                    - $ref: "#/components/schemas/BudgetLineItem"
+                    - type: object
+                      properties:
+                        _meta:
+                          $ref: "#/components/schemas/BudgetLineItemMeta"
+        "400":
+          description: >-
+            Bad Request -- `de_obligations` is empty or exceeds 50 items, or any item's
+            agreement isn't Awarded, its line isn't Obligated, it's already in a modification
+            that's in review, its amount is out of range, or contract modifications are disabled
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden -- the user is not associated with one of the lines' agreements
+        "404":
+          description: Not Found -- a budget line in the request doesn't exist
+        "500":
+          description: Internal Server Error
   /notifications/:
     get:
       tags:
@@ -9386,6 +9465,7 @@ components:
         - budget_line_items_created
         - budget_line_items_updated
         - budget_line_items_deleted
+        - created_budget_line_items
         - change_request_ids
         - failed_notification_change_request_ids
       properties:
@@ -9410,6 +9490,26 @@ components:
           type: integer
         budget_line_items_deleted:
           type: integer
+        created_budget_line_items:
+          type: array
+          description: |
+            One entry per budget line item created by this bundle, in the same order as
+            `budget_line_items.create` in the request. Lets the client correlate each created
+            line back to its local (not-yet-persisted) copy and patch in the real id/created_on,
+            so a later retry on the same page (e.g. after the separate de-obligation bundle
+            rejects) routes a further edit to that line through `update` instead of silently
+            dropping it or re-sending it as a duplicate create.
+          items:
+            type: object
+            required:
+              - id
+              - created_on
+            properties:
+              id:
+                type: integer
+              created_on:
+                type: string
+                format: date-time
         change_request_ids:
           type: array
           description: |

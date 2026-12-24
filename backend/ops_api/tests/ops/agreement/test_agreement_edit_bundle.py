@@ -183,6 +183,45 @@ def test_bundle_creates_sc_and_references_it_from_new_bli(auth_client, bundle_co
     assert new_bli.services_component.number == 2
 
 
+def test_bundle_returns_created_budget_line_items_for_client_correlation(auth_client, bundle_contract, loaded_db):
+    """The client has no server id for a line it just asked to create (OPS-6552 follow-up, S1):
+    without this, it can't tell that line apart from one still unsaved on a later retry, and
+    either re-sends it as a duplicate create or can never route a further edit to it through
+    `update`. `created_budget_line_items` must echo back the id/created_on, in request order, so
+    the client can patch its local copy."""
+    response = auth_client.patch(
+        _bundle_url(bundle_contract.id),
+        json={
+            "budget_line_items": {
+                "create": [
+                    {
+                        "line_description": "First new line",
+                        "amount": 100000.00,
+                        "can_id": 500,
+                        "status": "DRAFT",
+                    },
+                    {
+                        "line_description": "Second new line",
+                        "amount": 200000.00,
+                        "can_id": 500,
+                        "status": "DRAFT",
+                    },
+                ],
+            },
+        },
+    )
+    assert response.status_code == 200
+    created = response.json["created_budget_line_items"]
+    assert len(created) == 2
+
+    first_bli = loaded_db.scalar(select(BudgetLineItem).where(BudgetLineItem.line_description == "First new line"))
+    second_bli = loaded_db.scalar(select(BudgetLineItem).where(BudgetLineItem.line_description == "Second new line"))
+    assert created[0]["id"] == first_bli.id
+    assert created[1]["id"] == second_bli.id
+    assert created[0]["created_on"] is not None
+    assert created[1]["created_on"] is not None
+
+
 def test_bundle_updates_existing_sc_and_bli(auth_client, bundle_contract, loaded_db):
     sc = bundle_contract.services_components[0]
     bli = bundle_contract.budget_line_items[0]

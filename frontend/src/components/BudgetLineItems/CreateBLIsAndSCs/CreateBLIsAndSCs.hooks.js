@@ -4,22 +4,13 @@ import { useBlocker } from "react-router-dom";
 import { useTrailNavigate } from "../../../hooks/useBreadcrumbTrail.hooks";
 import {
     useAddAgreementMutation,
-    useAddBudgetLineItemMutation,
-    useAddGrantNumberMutation,
-    useAddServicesComponentMutation,
     useDeleteAgreementMutation,
-    useDeleteBudgetLineItemMutation,
-    useDeleteGrantNumberMutation,
-    useDeleteServicesComponentMutation,
-    useSubmitDeObligationMutation,
     useGetServicesComponentsListQuery,
     useGetVersionQuery,
-    useUpdateBudgetLineItemMutation,
-    useUpdateGrantNumberMutation,
-    useUpdateServicesComponentMutation
+    useSubmitDeObligationBundleMutation,
+    useUpdateAgreementEditBundleMutation
 } from "../../../api/opsAPI";
 import {
-    cleanBudgetLineItemForApi,
     CONTINUE_EDITING_BUTTON_TEXT,
     isContractOrAaAgreement,
     isNotDevelopedYet
@@ -51,11 +42,11 @@ import suite from "./suite";
 import {
     attachScPeriodToBudgetLines,
     buildDuplicatedBudgetLineItem,
+    buildEditBundleSlice,
     buildEditedBudgetLinePayload,
     buildNewAgreementBudgetPayload,
     buildNewBudgetLineItem,
     buildSaveSuccessAlert,
-    clearDeletedServicesComponentLink,
     getServicesComponentAdditionsTrackedForModification,
     getServicesComponentsWithPeriodEdits,
     computeBudgetLinePageErrors,
@@ -63,10 +54,9 @@ import {
     getBudgetLinesUrl,
     getEffectiveScDateRange,
     isDeletionRoutedToApproval,
-    linkBudgetLinesToApi,
-    partitionNewAndChanged,
-    stripFormOnlyFields,
+    PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX,
     subTotalForCards,
+    throwDeObligationErrorAfterEditBundleSaved,
     totalsForCards
 } from "./CreateBLIsAndSCs.helpers";
 import useCreateBLIsAndSCsSaveBlocker from "./useCreateBLIsAndSCsSaveBlocker";
@@ -74,67 +64,6 @@ import useCreateBLIsAndSCsSaveBlocker from "./useCreateBLIsAndSCsSaveBlocker";
 // Statuses whose budget-detail edits apply immediately (no Change Request) when the
 // SKIP_CR_FOR_DRAFT_PLANNED capability is ON. Mirrors the backend's DIRECT_BUDGET_EDIT_STATUSES.
 const DIRECT_APPLY_STATUSES = [BLI_STATUS.PLANNED, BLI_STATUS.EXECUTING];
-
-/**
- * Create and update services components / grant numbers, returning the newly-created items
- * and the already-persisted items. Takes the RTK mutation trigger functions as parameters since
- * new vs. changed items are persisted via different endpoints depending on entity type
- * (services components vs. grant numbers).
- * @template T
- * @param {T[]} items - Services components or grant numbers.
- * @param {Function} addMutation - The RTK "add" mutation trigger (e.g. addServicesComponent).
- * @param {Function} updateMutation - The RTK "update" mutation trigger (e.g. updateServicesComponent).
- * @param {Map<string, T>} [alreadyCreatedCache] - Items already created by an earlier call in this
- *   edit session, keyed by `.number` (OPS-1081 review round 3, S0; re-keyed from `.id` in round 8,
- *   another S0): a new, not-yet-persisted item has no `id` at all -- neither the add-form hooks
- *   (ServicesComponents.hooks.js, GrantNumbers.hooks.js) nor AgreementEditorContext's reducers ever
- *   stamp one, unlike buildNewBudgetLineItem's client-side id for BLIs -- so keying on `.id` collapsed
- *   every new item of a type onto the single Map key `undefined`, silently dropping all but the last
- *   one's created response on a retried save and nulling any BLI's link to the lost ones. `.number` is
- *   the identifier AgreementEditorContext's own update-reducers already match new items on, and is
- *   unique per agreement for both services components and grant numbers. The editor's local state is
- *   never updated with server-assigned ids after a successful create, so a second call for the same
- *   snapshot would otherwise re-POST (and duplicate) them. Skips those, reusing their cached created
- *   response, and caches any newly-created item for next time.
- * @returns {Promise<{createdItems: T[], existingItems: T[]}>}
- */
-const persistPartitionedEntities = async (items, addMutation, updateMutation, alreadyCreatedCache) => {
-    const { newItems, existingItems, changedItems } = partitionNewAndChanged(items);
-    const itemsToCreate = alreadyCreatedCache
-        ? newItems.filter((item) => !alreadyCreatedCache.has(item.number))
-        : newItems;
-    const alreadyCreatedItems = alreadyCreatedCache
-        ? newItems
-              .filter((item) => alreadyCreatedCache.has(item.number))
-              .map((item) => alreadyCreatedCache.get(item.number))
-        : [];
-    const createPromise = Promise.all(itemsToCreate.map((item) => addMutation(stripFormOnlyFields(item)).unwrap()));
-    const updatePromise = Promise.all(
-        changedItems.map((item) => updateMutation({ id: item.id, data: stripFormOnlyFields(item) }).unwrap())
-    );
-    const [newlyCreatedItems] = await Promise.all([createPromise, updatePromise]);
-    if (alreadyCreatedCache) {
-        itemsToCreate.forEach((item, index) => alreadyCreatedCache.set(item.number, newlyCreatedItems[index]));
-    }
-    return { createdItems: [...newlyCreatedItems, ...alreadyCreatedItems], existingItems };
-};
-
-/**
- * Waits for every promise to settle, then rejects with the first failure, if any. Unlike Promise.all,
- * a failure doesn't end the save while sibling requests are still running: leaving edit mode then
- * would let the budget-lines page read the API as idle while RTK Query still holds those requests'
- * cache invalidations, and reopening the editor could seed it with stale data.
- * @param {Promise<any>[]} promises
- * @returns {Promise<any[]>} The fulfilled values, in order.
- */
-const settleAllOrThrow = async (promises) => {
-    const results = await Promise.allSettled(promises);
-    const rejected = results.find((result) => result.status === "rejected");
-    if (rejected) {
-        throw rejected.reason;
-    }
-    return results.map((result) => result.value);
-};
 
 /**
  * Custom hook to manage the creation and manipulation of Budget Line Items and Service Components.
@@ -183,20 +112,6 @@ const useCreateBLIsAndSCs = (
     // De-obligate confirmations above have no caller awaiting them, so simply not calling their
     // handleConfirm is already the correct "nothing happens" outcome; they never populate this ref.
     const pendingConfirmationAbandonRef = React.useRef(null);
-    // Budget lines / services components / grant numbers whose create API call has already
-    // succeeded once in this edit session, keyed by their pre-creation client-side id (OPS-1081
-    // review round 3, S0 continued): handleSaveExistingAgreementBudget can run a second time for
-    // the same tempBudgetLines/servicesComponents/grantNumbers snapshot (e.g. the browser-back
-    // save-changes modal re-invoking handleSave after an earlier attempt's financial-approval
-    // confirmation never resolved) without the editor's local state ever being updated with the
-    // server-assigned ids from the first attempt. Without this, a retry would re-POST the same
-    // "new" items and create duplicate server-side rows -- silently for budget_line_items, which
-    // has no unique constraint to catch it. Services components and grant numbers are cached by
-    // their created response (needed to resolve new BLIs' services_component_id/grant_number_id);
-    // budget line items only need their presence recorded, so a Set is enough for those.
-    const alreadyCreatedServicesComponentsRef = React.useRef(new Map());
-    const alreadyCreatedGrantNumbersRef = React.useRef(new Map());
-    const alreadyCreatedBudgetLineItemIdsRef = React.useRef(new Set());
     // Separate from modalProps/setModalProps (used by Delete/Cancel/De-obligate/financial-
     // approval confirmations above): useBlocker's "blocked" state is independent of showModal,
     // so the save-before-leaving modal below could otherwise be clobbered by -- or clobber --
@@ -223,18 +138,15 @@ const useCreateBLIsAndSCs = (
     const { setAlert } = useAlert();
     const [addAgreement] = useAddAgreementMutation();
     const [deleteAgreement] = useDeleteAgreementMutation();
-    const [updateBudgetLineItem] = useUpdateBudgetLineItemMutation();
-    const [addBudgetLineItem] = useAddBudgetLineItemMutation();
-    const [deleteBudgetLineItem] = useDeleteBudgetLineItemMutation();
-    const [submitDeObligation] = useSubmitDeObligationMutation();
+    // Persist every SC/grant-number/BLI create, update, and delete in one DB transaction
+    // (OPS-6552) -- replaces the old per-resource add/update/delete mutation triggers, which
+    // fired as independent concurrent requests and could leave a save partially applied.
+    const [updateAgreementEditBundle] = useUpdateAgreementEditBundleMutation();
+    // De-obligations are never editable through the generic edit-bundle above (Obligated
+    // lines aren't in EDITABLE_STATUSES), so they're bundled atomically on their own endpoint.
+    const [submitDeObligationBundle] = useSubmitDeObligationBundleMutation();
     const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
     const [blockerDisabledForReviewScreen, setBlockerDisabledForReviewScreen] = React.useState(false);
-    const [deleteServicesComponent] = useDeleteServicesComponentMutation();
-    const [addServicesComponent] = useAddServicesComponentMutation();
-    const [updateServicesComponent] = useUpdateServicesComponentMutation();
-    const [addGrantNumber] = useAddGrantNumberMutation();
-    const [updateGrantNumber] = useUpdateGrantNumberMutation();
-    const [deleteGrantNumber] = useDeleteGrantNumberMutation();
     const loggedInUserFullName = useGetLoggedInUserFullName();
     const { cans } = useGetAllCans();
     const isAgreementNotYetDeveloped = isNotDevelopedYet(selectedAgreement.agreement_type);
@@ -486,97 +398,6 @@ const useCreateBLIsAndSCs = (
     const nonDraftBudgetLines = notDraftBLIs;
     const budgetLinesForCards = includeDrafts ? tempBudgetLines : notDraftBLIs;
 
-    /**
-     * NOTE: 1st useCallback in this file
-     * Handle cleaning up BLIs and updating to the API
-     * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} existingBudgetLineItems - The existing budget line items
-     * @returns {Promise<any>[]} - The promise
-     */
-    const handleUpdateBLIsToAPI = React.useCallback(
-        (existingBudgetLineItems) => {
-            const promises = existingBudgetLineItems.map(async (existingBudgetLineItem) => {
-                const { id, data: cleanExistingBLI } = cleanBudgetLineItemForApi(existingBudgetLineItem);
-
-                // A deleted SC's cleared link alone isn't an edit to send.
-                const unchangedBudgetLineItem = clearDeletedServicesComponentLink(
-                    budgetLines.find((bli) => bli.id === existingBudgetLineItem.id),
-                    deletedServicesComponentsIds
-                );
-                let budgetLineHasChanged =
-                    JSON.stringify(existingBudgetLineItem) !== JSON.stringify(unchangedBudgetLineItem); // We have to check every single property to see if there's ANY change
-                if (budgetLineHasChanged) {
-                    return updateBudgetLineItem({ id, data: cleanExistingBLI }).unwrap();
-                }
-            });
-            return promises;
-        },
-        [budgetLines, deletedServicesComponentsIds, updateBudgetLineItem]
-    );
-
-    /**
-     * NOTE: 2nd useCallback in this file
-     * Handle deletions of budget lines and service components
-     * @returns {Promise<void>} - The promise
-     */
-    const handleDeletions = React.useCallback(async () => {
-        try {
-            // BLIs first so a grant number / SC with a SET NULL FK isn't deleted out from under a BLI still
-            // referencing it. Each group starts only after the previous one finishes.
-            await settleAllOrThrow(deletedBudgetLines.map((id) => deleteBudgetLineItem(id).unwrap()));
-            await settleAllOrThrow(deletedServicesComponentsIds.map((id) => deleteServicesComponent(id).unwrap()));
-            await settleAllOrThrow((deletedGrantNumbersIds ?? []).map((id) => deleteGrantNumber(id).unwrap()));
-        } catch (error) {
-            console.error("Error deleting budget lines:", error);
-            // e.g. an SC delete blocked on an Awarded agreement (OPS-6440) returns its reason in errors
-            const backendMessage = extractBackendErrorMessage(error);
-            setAlert({
-                type: "error",
-                heading: "Error",
-                message:
-                    backendMessage === undefined
-                        ? "An error occurred while deleting budget lines. Please try again."
-                        : escapeHtml(backendMessage)
-            });
-            // Rethrow so handleSave doesn't follow up with a success alert. RTK Query errors are frozen,
-            // so wrap the error instead of marking it.
-            throw { alertShown: true, cause: error };
-        }
-    }, [
-        deletedServicesComponentsIds,
-        deletedGrantNumbersIds,
-        deletedBudgetLines,
-        deleteServicesComponent,
-        deleteGrantNumber,
-        deleteBudgetLineItem,
-        setAlert
-    ]);
-
-    /**
-     * NOTE: 3rd useCallback in this file
-     * Handle saving the budget lines without financial snapshot changes
-     * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} existingBudgetLineItems - The existing budget line items
-     * @returns {Promise<void>} - The promise
-     */
-    const handleRegularUpdates = React.useCallback(
-        async (existingBudgetLineItems) => {
-            try {
-                const updatePromises = handleUpdateBLIsToAPI(existingBudgetLineItems);
-
-                const results = await Promise.all(updatePromises);
-                console.log(`${results.filter(Boolean).length} budget lines updated successfully`);
-            } catch (error) {
-                console.error("Error updating budget lines:", error);
-                setAlert({
-                    type: "error",
-                    heading: "Error",
-                    message: "An error occurred while updating budget lines. Please try again."
-                });
-                throw error; // Re-throw the error to be caught in handleSave
-            }
-        },
-        [handleUpdateBLIsToAPI, setAlert]
-    );
-
     const resetForm = React.useCallback(() => {
         setIsEditing(false);
         setServicesComponentNumber(null);
@@ -592,121 +413,140 @@ const useCreateBLIsAndSCs = (
         datePickerSuite.reset();
         deObligationSuite.reset();
     }, []);
+
     /**
-     * NOTE: 4th useCallback in this file
-     * Update the existing budget line items and send them to approval, throwing on any failure.
-     * Shared by the two save paths below — the only thing that differs between them is the
-     * redirect target and whether the call is gated behind a confirmation modal.
-     * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} existingBudgetLineItems - The existing budget line items
-     * @param {string|undefined} redirectUrl - Where the success alert should redirect to
+     * NOTE: 1st useCallback in this file
+     * Persist every services-component / grant-number / budget-line-item create, update, and
+     * delete in one DB transaction (OPS-6552): the backend commits them together, so a rejection
+     * anywhere (e.g. a Services Component locked by a contract modification in review, OPS-3268)
+     * rolls back the entire save instead of leaving some changes applied and others not.
+     * @returns {Promise<Object>} - The edit-bundle response (e.g. `change_request_ids`).
+     */
+    const persistEditBundle = React.useCallback(() => {
+        // Stashed so the ids sent in `create` can be correlated back to this response's
+        // `created_budget_line_items` (same order) once the call succeeds (OPS-6552 follow-up,
+        // S0/S1): without patching local state with the real id/`created_on`, a retry after a
+        // later partial failure (the separate de-obligation bundle rejecting) has no way to tell
+        // this line apart from a still-unsaved one, and either re-sends it as a duplicate create
+        // or can never route a further edit to it through `update`.
+        const pendingNewBudgetLineItemIds = tempBudgetLines
+            .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
+            .map((bli) => bli.id);
+        const bundle = buildEditBundleSlice({
+            servicesComponents,
+            grantNumbers,
+            tempBudgetLines,
+            budgetLines,
+            deletedServicesComponentsIds,
+            deletedGrantNumbersIds,
+            deletedBudgetLines,
+            isGrant
+        });
+        return updateAgreementEditBundle({ id: selectedAgreement?.id, data: bundle })
+            .unwrap()
+            .then((result) => {
+                const createdBudgetLineItems = result?.created_budget_line_items ?? [];
+                if (pendingNewBudgetLineItemIds.length > 0 && createdBudgetLineItems.length > 0) {
+                    dispatch({
+                        type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                        payload: pendingNewBudgetLineItemIds.map((tempId, index) => ({
+                            tempId,
+                            ...createdBudgetLineItems[index]
+                        }))
+                    });
+                }
+                return result;
+            });
+    }, [
+        servicesComponents,
+        grantNumbers,
+        tempBudgetLines,
+        budgetLines,
+        deletedServicesComponentsIds,
+        deletedGrantNumbersIds,
+        deletedBudgetLines,
+        isGrant,
+        updateAgreementEditBundle,
+        selectedAgreement?.id,
+        dispatch
+    ]);
+
+    /**
+     * NOTE: 2nd useCallback in this file
+     * Submit every pending de-obligation request in this save atomically (OPS-6552), on its own
+     * endpoint -- Obligated lines are never editable through the generic edit-bundle above.
      * @returns {Promise<void>} - The promise
      */
-    const sendExistingBLIsToApproval = React.useCallback(
-        async (existingBudgetLineItems, redirectUrl) => {
-            try {
-                // Only genuinely unexpected errors (not the awaited-and-handled per-BLI
-                // rejections below) should land here — otherwise the partial-failure alert
-                // set further down gets immediately overwritten by the generic one here.
-                let results;
-                try {
-                    const updatePromises = handleUpdateBLIsToAPI(existingBudgetLineItems);
-                    results = await Promise.allSettled(updatePromises);
-                    resetForm();
-                } catch (error) {
-                    console.error("Error updating budget lines:", error);
-                    setAlert({
-                        type: "error",
-                        heading: "Error",
-                        message: "An error occurred while updating budget lines. Please try again.",
-                        redirectUrl: "/error"
-                    });
-                    throw error;
-                }
+    const persistPendingDeObligations = React.useCallback(() => {
+        const deObligatedItems = tempBudgetLines.filter((bli) => bli.deObligationChanged);
+        if (deObligatedItems.length === 0) {
+            return Promise.resolve();
+        }
+        return submitDeObligationBundle(
+            deObligatedItems.map((bli) => ({
+                id: bli.id,
+                requestedAmount: bli.requested_de_obligation_amount,
+                lineDescription: bli.line_description
+            }))
+        ).unwrap();
+    }, [tempBudgetLines, submitDeObligationBundle]);
 
-                const rejected = results.filter((result) => result.status === "rejected");
-                if (rejected.length > 0) {
-                    console.error(rejected[0].reason);
-                    setAlert({
-                        type: "error",
-                        heading: "Error Sending Agreement Edits",
-                        message: "There was an error sending your edits for approval. Please try again.",
-                        redirectUrl: "/error"
-                    });
-                    throw new Error("Error sending agreement edits");
-                }
+    /**
+     * NOTE: 3rd useCallback in this file
+     * Run both atomic save calls in their documented order. Each call is all-or-nothing on its
+     * own, but the two calls aren't atomic with each other (OPS-6552): if the edit-bundle commits
+     * and the de-obligation bundle then fails, the edit-bundle's changes are already saved. Tag
+     * that case on the rejection so the caller's error message can disclose it, rather than
+     * implying nothing was saved (AC3).
+     * @returns {Promise<void>} - The promise
+     */
+    const persistEditBundleThenDeObligations = React.useCallback(async () => {
+        await persistEditBundle();
+        try {
+            await persistPendingDeObligations();
+        } catch (error) {
+            throwDeObligationErrorAfterEditBundleSaved(error);
+        }
+    }, [persistEditBundle, persistPendingDeObligations]);
 
-                setAlert({
-                    type: "success",
-                    heading: "Changes Sent to Approval",
-                    message:
-                        "Your changes have been successfully sent to your Division Director to review. Once approved, they will update on the agreement.",
-                    redirectUrl
-                });
-            } finally {
-                setIsEditMode(false);
-                scrollToTop();
-            }
-        },
-        [handleUpdateBLIsToAPI, resetForm, setAlert, setIsEditMode]
-    );
+    /**
+     * NOTE: 4th useCallback in this file
+     * Handle saving the budget lines with financial snapshot changes, gated behind a
+     * confirmation modal. `handleSecondary` needs to resolve without saving anything.
+     * @returns {Promise<void>} - The promise
+     */
+    const handleFinancialSnapshotChanges = React.useCallback(() => {
+        return new Promise((resolve, reject) => {
+            // Resolve without making changes -- same outcome as the user clicking
+            // "Continue Editing" -- if the browser-back blocker force-closes this modal
+            // before the user picks an option (see the mutual-exclusion effect above).
+            const abandon = () => {
+                pendingConfirmationAbandonRef.current = null;
+                resolve();
+            };
+            pendingConfirmationAbandonRef.current = abandon;
+            setShowModal(true);
+            setModalProps({
+                heading:
+                    "Budget changes require approval from your Division Director. Do you want to send it to approval?",
+                actionButtonText: "Send to Approval",
+                secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
+                handleConfirm: async () => {
+                    pendingConfirmationAbandonRef.current = null;
+                    try {
+                        await persistEditBundleThenDeObligations();
+                        resolve();
+                    } catch (error) {
+                        reject(error);
+                    }
+                },
+                handleSecondary: abandon
+            });
+        });
+    }, [persistEditBundleThenDeObligations, setShowModal, setModalProps]);
 
     /**
      * NOTE: 5th useCallback in this file
-     * Handle saving the budget lines with financial snapshot changes via the blocker
-     * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} existingBudgetLineItems - The existing budget line items
-     * @returns {Promise<void>} - The promise
-     */
-    const handleFinancialSnapshotChangesViaBlocker = React.useCallback(
-        (existingBudgetLineItems) => sendExistingBLIsToApproval(existingBudgetLineItems, blocker.location?.pathname),
-        [sendExistingBLIsToApproval, blocker]
-    );
-
-    /**
-     * NOTE: 6th useCallback in this file
-     * Handle saving the budget lines with financial snapshot changes, gated behind a
-     * confirmation modal. The modal/promise plumbing stays here (not in sendExistingBLIsToApproval)
-     * since `handleSecondary` needs to resolve without sending anything to approval.
-     * @param {import("../../../types/BudgetLineTypes").BudgetLine[]} existingBudgetLineItems - The existing budget line items
-     * @returns {Promise<void>} - The promise
-     */
-    const handleFinancialSnapshotChanges = React.useCallback(
-        async (existingBudgetLineItems) => {
-            return new Promise((resolve, reject) => {
-                // Resolve without making changes -- same outcome as the user clicking
-                // "Continue Editing" -- if the browser-back blocker force-closes this modal
-                // before the user picks an option (see the mutual-exclusion effect above).
-                const abandon = () => {
-                    pendingConfirmationAbandonRef.current = null;
-                    resolve();
-                };
-                pendingConfirmationAbandonRef.current = abandon;
-                setShowModal(true);
-                setModalProps({
-                    heading:
-                        "Budget changes require approval from your Division Director. Do you want to send it to approval?",
-                    actionButtonText: "Send to Approval",
-                    secondaryButtonText: CONTINUE_EDITING_BUTTON_TEXT,
-                    handleConfirm: async () => {
-                        pendingConfirmationAbandonRef.current = null;
-                        try {
-                            await sendExistingBLIsToApproval(
-                                existingBudgetLineItems,
-                                getBudgetLinesUrl(selectedAgreement?.id)
-                            );
-                            resolve();
-                        } catch (error) {
-                            reject(error);
-                        }
-                    },
-                    handleSecondary: abandon
-                });
-            });
-        },
-        [sendExistingBLIsToApproval, selectedAgreement?.id, setShowModal, setModalProps]
-    );
-
-    /**
-     * NOTE: 7th useCallback in this file
      * Show the success message
      * @param {boolean} isThereAnyBLIsFinancialSnapshotChanged - Flag to indicate if there are financial snapshot changes
      * @returns {void}
@@ -1078,107 +918,33 @@ const useCreateBLIsAndSCs = (
          * @param {boolean} approvalConfirmed
          */
         async (savedViaModal, approvalConfirmed) => {
-            const { createdItems: createdServiceComponents, existingItems: existingServicesComponents } =
-                await persistPartitionedEntities(
-                    servicesComponents,
-                    addServicesComponent,
-                    updateServicesComponent,
-                    alreadyCreatedServicesComponentsRef.current
-                );
-
-            // Grant numbers, mirroring the SC create/update above. They must be persisted
-            // BEFORE the BLIs so grant BLIs can resolve grant_number_id. See plan §11.
-            const { createdItems: createdGrantNumbers, existingItems: existingGrantNumbers } =
-                await persistPartitionedEntities(
-                    grantNumbers,
-                    addGrantNumber,
-                    updateGrantNumber,
-                    alreadyCreatedGrantNumbersRef.current
-                );
-
-            const { newBudgetLineItemsWithIds, existingBudgetLineItemsWithIds } = linkBudgetLinesToApi({
-                tempBudgetLines,
-                isGrant,
-                createdServiceComponents,
-                existingServicesComponents,
-                createdGrantNumbers,
-                existingGrantNumbers
-            });
-            // Create new budget line items, skipping any already created by an earlier call in
-            // this session (see alreadyCreatedBudgetLineItemIdsRef above) so a retry can't
-            // duplicate them -- budget_line_items has no unique constraint to catch that.
-            const budgetLineItemsToCreate = newBudgetLineItemsWithIds.filter(
-                (newBLI) => !alreadyCreatedBudgetLineItemIdsRef.current.has(newBLI.id)
-            );
-            const creationPromises = budgetLineItemsToCreate.map((newBudgetLineItem) => {
-                const { data: cleanNewBLI } = cleanBudgetLineItemForApi(newBudgetLineItem);
-                return addBudgetLineItem(cleanNewBLI).unwrap();
-            });
-
-            await Promise.all(creationPromises);
-            budgetLineItemsToCreate.forEach((newBLI) => alreadyCreatedBudgetLineItemIdsRef.current.add(newBLI.id));
-            console.log(`${creationPromises.length} new budget lines created successfully`);
-
-            // De-obligations have their own endpoint; the generic update rejects Obligated lines.
-            await Promise.all(
-                existingBudgetLineItemsWithIds
-                    .filter((bli) => bli.deObligationChanged)
-                    .map((bli) =>
-                        submitDeObligation({
-                            id: bli.id,
-                            requestedAmount: bli.requested_de_obligation_amount,
-                            lineDescription: bli.line_description
-                        }).unwrap()
-                    )
-            );
-            const existingBudgetLineItemsToUpdate = existingBudgetLineItemsWithIds.filter(
-                (bli) => !bli.deObligationChanged
-            );
-
             const isThereAnyBLIsFinancialSnapshotChanged = tempBudgetLines.some(
                 (tempBudgetLine) => tempBudgetLine.financialSnapshotChanged
             );
 
             // An Awarded agreement's financial edits apply directly regardless of the modal/
             // blocker/approval flags below — there's no approval of any kind, only recording
-            // (handled by the backend), so this always falls through to handleRegularUpdates.
+            // (handled by the backend), so this always skips straight to persisting.
             const needsGenericFinancialApproval =
                 isThereAnyBLIsFinancialSnapshotChanged && !canEditDirectly && !awardedEditAppliesDirectly;
-            if (needsGenericFinancialApproval && savedViaModal) {
-                await handleFinancialSnapshotChangesViaBlocker(existingBudgetLineItemsToUpdate);
-            } else if (needsGenericFinancialApproval && approvalConfirmed) {
-                await sendExistingBLIsToApproval(
-                    existingBudgetLineItemsToUpdate,
-                    getBudgetLinesUrl(selectedAgreement?.id)
-                );
-            } else if (needsGenericFinancialApproval) {
-                await handleFinancialSnapshotChanges(existingBudgetLineItemsToUpdate);
+            // savedViaModal (the browser-back blocker's own SaveChangesAndExitModal) and
+            // approvalConfirmed (the Modified-LOE contract-modification modal) are both already-
+            // confirmed sends to approval, so only show the Division-Director confirmation when
+            // neither has happened yet.
+            if (needsGenericFinancialApproval && !savedViaModal && !approvalConfirmed) {
+                await handleFinancialSnapshotChanges();
             } else {
-                await handleRegularUpdates(existingBudgetLineItemsToUpdate);
+                await persistEditBundleThenDeObligations();
             }
-            await handleDeletions();
 
             return isThereAnyBLIsFinancialSnapshotChanged;
         },
         [
-            servicesComponents,
-            addServicesComponent,
-            updateServicesComponent,
-            grantNumbers,
-            addGrantNumber,
-            updateGrantNumber,
             tempBudgetLines,
-            isGrant,
-            addBudgetLineItem,
-            submitDeObligation,
             canEditDirectly,
             awardedEditAppliesDirectly,
             handleFinancialSnapshotChanges,
-            handleFinancialSnapshotChangesViaBlocker,
-            sendExistingBLIsToApproval,
-            selectedAgreement?.id,
-            handleRegularUpdates,
-            handleDeletions
+            persistEditBundleThenDeObligations
         ]
     );
 
@@ -1190,6 +956,10 @@ const useCreateBLIsAndSCs = (
          * @param {boolean} [approvalConfirmed] - The user already confirmed sending to approval, so skip the Division-Director modal
          */
         async (savedViaModal, suppressErrorAlert = false, suppressSuccessAlert = false, approvalConfirmed = false) => {
+            // Set in the catch block when the edit-bundle already committed before the
+            // de-obligation bundle then failed (OPS-6552). Read in `finally`, which has no
+            // access to the caught `error` itself, to decide whether to stay in edit mode.
+            let editBundleAlreadySaved = false;
             try {
                 let isThereAnyBLIsFinancialSnapshotChanged = false;
                 if (!agreement.id) {
@@ -1210,6 +980,7 @@ const useCreateBLIsAndSCs = (
                 }
             } catch (error) {
                 console.error("Error:", error);
+                editBundleAlreadySaved = Boolean(error?.editBundleAlreadySaved);
                 if (suppressErrorAlert) {
                     throw error;
                 }
@@ -1219,19 +990,29 @@ const useCreateBLIsAndSCs = (
                 // A rejected save (e.g. a Services Component locked by a contract modification in
                 // review, OPS-3268) says why; show that here rather than the generic error page.
                 const backendMessage = extractBackendErrorMessage(error);
+                const partialSavePrefix = editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
                 setAlert(
                     backendMessage
-                        ? { type: "error", heading: "Error", message: escapeHtml(backendMessage) }
+                        ? { type: "error", heading: "Error", message: escapeHtml(partialSavePrefix + backendMessage) }
                         : {
                               type: "error",
                               heading: "Error",
-                              message: "An error occurred while saving. Please try again.",
-                              redirectUrl: "/error"
+                              message: partialSavePrefix
+                                  ? `${partialSavePrefix}An error occurred. Please try again.`
+                                  : "An error occurred while saving. Please try again.",
+                              redirectUrl: partialSavePrefix ? undefined : "/error"
                           }
                 );
             } finally {
-                setIsEditMode(false);
-                setHasUnsavedChanges(false);
+                // When the edit-bundle already committed but the de-obligation was rejected,
+                // stay in edit mode with the rejected de-obligation input intact so the user can
+                // fix and retry (AC2) -- exiting here would silently discard it. Mirrors
+                // EditAgreementAndBudgetLines.jsx's equivalent skip-reseed behavior for the
+                // same case.
+                if (!editBundleAlreadySaved) {
+                    setIsEditMode(false);
+                    setHasUnsavedChanges(false);
+                }
                 scrollToTop();
             }
         },

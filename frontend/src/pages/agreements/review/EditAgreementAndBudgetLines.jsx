@@ -6,11 +6,16 @@ import {
     useGetAgreementByIdQuery,
     useGetGrantNumbersListQuery,
     useGetServicesComponentsListQuery,
+    useSubmitDeObligationBundleMutation,
     useUpdateAgreementEditBundleMutation
 } from "../../../api/opsAPI";
 import AgreementEditForm from "../../../components/Agreements/AgreementEditor/AgreementEditForm";
 import { EditAgreementProvider } from "../../../components/Agreements/AgreementEditor/AgreementEditorContext";
 import CreateBLIsAndSCs from "../../../components/BudgetLineItems/CreateBLIsAndSCs";
+import {
+    PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX,
+    throwDeObligationErrorAfterEditBundleSaved
+} from "../../../components/BudgetLineItems/CreateBLIsAndSCs/CreateBLIsAndSCs.helpers";
 import SimpleAlert from "../../../components/UI/Alert/SimpleAlert";
 import ConfirmationModal from "../../../components/UI/Modals/ConfirmationModal";
 import SaveChangesAndExitModal from "../../../components/UI/Modals/SaveChangesAndExitModal";
@@ -35,9 +40,11 @@ import EditorLoadingStatus from "../../../components/Agreements/AgreementEditor/
  * stepping through the Create Agreement wizard.
  *
  * On Save Changes, the page reads each child's bundle slice via a ref and fires a single
- * `PATCH /agreements/:id/edit-bundle`. The backend commits every change in one DB transaction —
- * any failure rolls back the whole thing, so this screen can never leave the agreement in a
- * partially-saved state.
+ * `PATCH /agreements/:id/edit-bundle`, which the backend commits in one DB transaction -- any
+ * failure rolls back the whole thing. A staged de-obligation on an Obligated budget line is
+ * never part of that bundle (Obligated lines aren't editable through it), so it's sent
+ * separately via its own atomic endpoint (OPS-6552) -- atomic on its own, but not atomic
+ * together with the edit-bundle call, matching CreateBLIsAndSCs.hooks.js's own save pipeline.
  *
  * Route: /agreements/review/:id/edit
  *
@@ -160,6 +167,10 @@ const EditAgreementAndBudgetLines = () => {
     });
 
     const [updateEditBundle] = useUpdateAgreementEditBundleMutation();
+    // De-obligations are never part of getSlice()'s edit-bundle payload (Obligated lines
+    // aren't editable through that generic bundle) -- this page must send them separately
+    // or a staged de-obligation is silently dropped (OPS-6552).
+    const [submitDeObligationBundle] = useSubmitDeObligationBundleMutation();
 
     useEffect(() => {
         if (agreement?.project_officer_id) {
@@ -239,6 +250,20 @@ const EditAgreementAndBudgetLines = () => {
         try {
             const bundle = buildBundle();
             const result = await updateEditBundle({ id: agreementId, data: bundle }).unwrap();
+            // The edit-bundle committed -- patch any budget lines it just created with their real
+            // id/created_on so a retry after a later failure in this same attempt (the
+            // de-obligation bundle below) doesn't resend and duplicate them, or silently drop a
+            // further edit made to them (OPS-6552 follow-up, S0/S1).
+            blisSliceRef.current?.confirmBudgetLineItemsCreated?.(result);
+
+            const deObligationItems = blisSliceRef.current?.getDeObligations?.() ?? [];
+            if (deObligationItems.length > 0) {
+                try {
+                    await submitDeObligationBundle(deObligationItems).unwrap();
+                } catch (error) {
+                    throwDeObligationErrorAfterEditBundleSaved(error);
+                }
+            }
 
             const { shouldRequestChange, oldProcurementShop, newProcurementShop } = procurementShopChangeState;
             if (shouldRequestChange && oldProcurementShop && newProcurementShop) {
@@ -292,17 +317,25 @@ const EditAgreementAndBudgetLines = () => {
                 extractBackendErrorMessage(error) ||
                 error?.message ||
                 "If you continue to experience this issue, please submit a Budget Support Request through ORBIT.";
+            const messagePrefix = error?.editBundleAlreadySaved
+                ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX
+                : "An error occurred while saving. ";
             setAlert({
                 type: "error",
                 heading: "Error saving changes",
-                message: `An error occurred while saving. ${escapeHtml(detail)}`
+                message: `${messagePrefix}${escapeHtml(detail)}`
             });
-            // Bundle save is atomic — on failure the server state is unchanged.
             // Reseed services_components / grant_numbers so optimistic edits revert to the
             // server copy, leaving the form consistent for the user to retry.
             setServicesComponentsReseedKey((key) => key + 1);
             setGrantNumbersReseedKey((key) => key + 1);
-            setBudgetLinesReseedKey((key) => key + 1);
+            // When the edit-bundle already committed, reseeding budget lines from the server
+            // would wipe the user's still-unsaved, rejected de-obligation input along with it --
+            // leave it in place so they can fix and retry (AC2). A failure of the edit-bundle
+            // itself still reseeds everything below, since nothing committed in that case.
+            if (!error?.editBundleAlreadySaved) {
+                setBudgetLinesReseedKey((key) => key + 1);
+            }
             return false;
         } finally {
             setIsSaving(false);

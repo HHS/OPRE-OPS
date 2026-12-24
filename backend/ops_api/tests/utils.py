@@ -141,6 +141,19 @@ def submit_de_obligation(client, bli_id, requested_amount, **kwargs):
     return client.post(de_obligation_url(bli_id), json=body, **kwargs)
 
 
+def de_obligation_bundle_url():
+    return url_for("api.budget-line-item-de-obligation-bundle")
+
+
+def submit_de_obligation_bundle(client, items, **kwargs):
+    """POST multiple de-obligation requests atomically (OPS-6552).
+
+    ``items`` is a list of ``{"id": <bli_id>, "requested_amount": <float|None>}`` (and
+    optionally ``line_description``).
+    """
+    return client.post(de_obligation_bundle_url(), json={"de_obligations": items}, **kwargs)
+
+
 def submit_contract_modification(client, agreement_id, **body):
     """POST the agreement's pending edits (plus any selected budget lines) for review."""
     return client.post(url_for("api.agreements-contract-modifications", id=agreement_id), json=body)

@@ -19,6 +19,7 @@ from ops_api.ops.schemas.budget_line_items import (
     BudgetLineItemListResponseSchema,
     BudgetLineItemResponseSchema,
     BudgetLineItemsBatchRequestSchema,
+    DeObligationBundleRequestSchema,
     DeObligationRequestSchema,
     MetaSchema,
     PATCHRequestBodySchema,
@@ -183,6 +184,68 @@ class BudgetLineItemDeObligationAPI(BaseItemAPI):
             serialized_bli = self._response_schema.dump(bli)
             fill_current_de_obligation_amounts([serialized_bli])
             return make_response_with_headers(serialized_bli, 200)
+
+
+class BudgetLineItemDeObligationBundleAPI(BaseListAPI):
+    """Submit de-obligation requests on multiple Obligated budget lines in one transaction (OPS-6552).
+
+    Kept as its own endpoint, separate from ``AgreementEditBundleAPI`` -- Obligated lines are
+    never editable through the generic agreement/BLI bundle, so a Budget Lines tab save that
+    includes de-obligations fires the agreement edit-bundle first, then this endpoint for the
+    de-obligations. Without this, de-obligating several lines in one save could leave some
+    applied and others not if one was rejected partway through.
+    """
+
+    def __init__(self, model: BaseModel):
+        super().__init__(model)
+        self._request_schema = DeObligationBundleRequestSchema()
+        self._response_schema = BudgetLineItemResponseSchema(many=True)
+
+    @is_authorized(PermissionType.POST, Permission.BUDGET_LINE_ITEM)
+    def post(self) -> Response:
+        """
+        POST /budget-line-items/de-obligation-bundle/
+
+        Body: ``{"de_obligations": [{"id": 1, "requested_amount": "100000.00"}, ...]}``. Applies
+        every item in a single DB transaction -- if any item is rejected, none are applied, and
+        no history/notification events are emitted for any of them. The rejected attempt itself
+        is still recorded as a single FAILED audit event (for accountability), covering every
+        item in the bundle, since none of them applied.
+
+        Raises:
+            ResourceNotFoundError: A budget line doesn't exist (404).
+            AuthorizationError: The user is not associated with one of the lines' agreements (403).
+            ValidationError: Any item's agreement isn't Awarded, its line isn't Obligated, it's
+                already in a modification that's in review, its amount is out of range, or
+                contract modifications are disabled (400).
+        """
+        data = self._request_schema.load(request.json or {})
+        service = BudgetLineItemService(current_app.db_session)
+        try:
+            budget_line_items = service.submit_de_obligation_bundle(data["de_obligations"])
+        except Exception:
+            # Mirrors BudgetLineItemDeObligationAPI's single-item accountability logging: a
+            # rejected bundle still leaves an audit trail, even though (unlike the per-line
+            # success events below) nothing in it actually applied, so there's no history to
+            # generate from it -- the history trigger skips FAILED-status events.
+            with OpsEventHandler(OpsEventType.SUBMIT_DE_OBLIGATION) as meta:
+                meta.metadata.update({"de_obligations": data["de_obligations"]})
+                raise
+
+        # One event per line, mirroring BudgetLineItemDeObligationAPI's single-item metadata --
+        # only reached once the whole bundle has committed.
+        for item, bli in zip(data["de_obligations"], budget_line_items):
+            with OpsEventHandler(OpsEventType.SUBMIT_DE_OBLIGATION) as meta:
+                meta.metadata.update(
+                    {
+                        "budget_line_item_id": bli.id,
+                        "agreement_id": bli.agreement_id,
+                        "requested_de_obligation_amount": item.get("requested_amount"),
+                        "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),
+                    }
+                )
+
+        return make_response_with_headers(self._response_schema.dump(budget_line_items), 200)
 
 
 class BudgetLineItemsListAPI(BaseListAPI):

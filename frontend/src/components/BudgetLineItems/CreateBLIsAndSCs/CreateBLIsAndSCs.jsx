@@ -17,7 +17,7 @@ import StepIndicator from "../../UI/StepIndicator/StepIndicator";
 import BudgetLinesForm from "../BudgetLinesForm";
 import BudgetLinesTable from "../BudgetLinesTable";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
-import { clearDeletedServicesComponentLink } from "./CreateBLIsAndSCs.helpers";
+import { buildEditBundleSlice } from "./CreateBLIsAndSCs.helpers";
 import { findDescription, findIfOptional } from "../../../helpers/servicesComponent.helpers";
 import {
     findGrantDescription,
@@ -25,8 +25,11 @@ import {
     findGrantPeriodStart,
     getAmountBeforeDeObligation
 } from "../../../helpers/budgetLines.helpers";
-import { cleanBudgetLineItemForApi, CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
-import { useEditAgreement } from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
+import { CONTRACT_MODIFICATION_NOTICE_HEADING } from "../../../helpers/agreement.helpers";
+import {
+    useEditAgreement,
+    useEditAgreementDispatch
+} from "../../Agreements/AgreementEditor/AgreementEditorContext.hooks";
 
 // OPS-1081: a stable reference for the setIsEditMode default. An inline `() => {}` default
 // parameter is re-created on every render whenever the prop isn't passed (e.g. the create
@@ -61,7 +64,7 @@ const NOOP = () => {};
  * @param {number} [props.saveTrigger] - Increment from a parent to request a batch save. The component runs `handleSave(false, true)` and reports back via `onSaved`. - optional
  * @param {function} [props.onSaved] - Called with `{ ok, error? }` after a `saveTrigger`-driven save attempt completes. - optional
  * @param {function} [props.onValidityChange] - Called with `true` when the budget-lines form is valid (no vest errors and the user is allowed to edit), `false` otherwise. Only meaningful in review mode. - optional
- * @param {React.MutableRefObject<{getSlice: () => object}|null>} [props.bundleSliceRef] - When provided, the component populates `ref.current = { getSlice }`. `getSlice()` returns `{ services_components: { create, update, delete }, budget_line_items: { create, update, delete } }` reflecting the user's current edits, suitable for the agreement edit-bundle endpoint. Used by the review-flow edit page so it can fire one atomic mutation instead of fanning out per-resource calls. - optional
+ * @param {React.MutableRefObject<{getSlice: () => object, getDeObligations: () => object[], confirmBudgetLineItemsCreated: (result: object) => void}|null>} [props.bundleSliceRef] - When provided, the component populates `ref.current = { getSlice, getDeObligations, resetUnsavedChanges, confirmBudgetLineItemsCreated }`. `getSlice()` returns `{ services_components: { create, update, delete }, budget_line_items: { create, update, delete } }` reflecting the user's current edits, suitable for the agreement edit-bundle endpoint. `getDeObligations()` returns the pending `{ id, requestedAmount, lineDescription }` items for the separate de-obligation bundle endpoint (OPS-6488 lines are never part of `getSlice()`'s output, so the caller must send these too or a staged de-obligation is silently dropped). `confirmBudgetLineItemsCreated(result)` must be called with the edit-bundle response once the call that sent the last `getSlice()` result has actually succeeded, so the lines it just created are patched locally with their real id/`created_on` -- otherwise a retried save (e.g. after the separate de-obligation bundle rejects) either resends and duplicates them, or silently drops any further edit made to them (OPS-6552 follow-up, S0/S1). Used by the review-flow edit page so it can fire one atomic mutation instead of fanning out per-resource calls. - optional
  * @param {function(boolean): void} [props.onFinancialChangeStateChange] - Called with `true` when the current edits contain financial-snapshot changes to PLANNED/IN_EXECUTION BLIs that require Division Director approval, `false` otherwise. Non-superusers only — super users always receive `false`. Used by the review-flow edit page to gate the save behind a confirmation modal. - optional
  * @param {function(boolean): void} [props.onContractModificationStateChange] - Called with `true` when the agreement is Awarded and the current edits will require a contract modification once approved (OPS-3072), `false` otherwise: an amount/CAN/date edit or a delete of a non-Draft BL, or adding a services component that has non-Draft BLs (OPS-6440). Used by the hosting page to swap the pre-save confirmation modal's copy. - optional
  * @param {function(boolean): void} [props.onHasUnsavedChangesChange] - Called whenever the internal `hasUnsavedChanges` flag changes. Used by the review-flow edit page to track page-level dirty state for the nav-away modal. - optional
@@ -232,176 +235,63 @@ export const CreateBLIsAndSCs = ({
     // when the user clicks Save Changes and folds it into a single edit-bundle PATCH so that
     // a partial-success failure mode is impossible (one transaction, all or nothing).
     const editorState = useEditAgreement();
+    const dispatch = useEditAgreementDispatch();
     const deletedServicesComponentsIds = editorState?.deleted_services_components_ids ?? [];
     const grantNumbers = editorState?.grant_numbers ?? [];
     const deletedGrantNumbersIds = editorState?.deleted_grant_numbers_ids ?? [];
+    // The ids `getSlice` just sent in `create`, stashed so `confirmBudgetLineItemsCreated` can
+    // correlate them against the edit-bundle response's `created_budget_line_items` (same order)
+    // once the page's own fireBundleSave call has actually succeeded (OPS-6552 follow-up, S0/S1).
+    // Lives here (not in the hook) because this page's own fireBundleSave, not this component,
+    // owns the PATCH call.
+    const pendingNewBudgetLineItemIdsRef = useRef([]);
     useEffect(() => {
         if (!bundleSliceRef) return;
         bundleSliceRef.current = {
             resetUnsavedChanges: () => setHasUnsavedChanges(false),
             getSlice: () => {
-                // Capture each new SC's ref BEFORE stripping UI-only fields. The ref is used
-                // by new BLIs to link to a not-yet-persisted SC via `services_component_ref`.
-                const newScsRaw = servicesComponents.filter((sc) => !("created_on" in sc));
-                const newScs = newScsRaw.map((sc) => {
-                    const ref = sc.display_title ?? String(sc.number ?? "");
-                    // eslint-disable-next-line no-unused-vars
-                    const { display_title, has_changed, popStartDate, popEndDate, mode, ...clean } = sc;
-                    return { ...clean, ref };
+                pendingNewBudgetLineItemIdsRef.current = tempBudgetLines
+                    .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
+                    .map((bli) => bli.id);
+                return buildEditBundleSlice({
+                    servicesComponents,
+                    grantNumbers,
+                    tempBudgetLines,
+                    budgetLines,
+                    deletedServicesComponentsIds,
+                    deletedGrantNumbersIds,
+                    deletedBudgetLines,
+                    isGrant
                 });
-                const changedScs = servicesComponents
-                    .filter((sc) => "created_on" in sc && sc.has_changed)
-                    .map((sc) => {
-                        // eslint-disable-next-line no-unused-vars
-                        const { display_title, has_changed, popStartDate, popEndDate, mode, ...clean } = sc;
-                        return { id: sc.id, ...clean };
-                    });
-
-                // Grant numbers, mirroring the SC create/update buckets. Defined before the BLI
-                // link resolution so new grant BLIs can reference an in-bundle grant number's ref.
-                const newGns = grantNumbers
-                    .filter((gn) => !("created_on" in gn))
-                    .map((gn) => {
-                        const ref = gn.display_title ?? String(gn.number ?? "");
-                        // eslint-disable-next-line no-unused-vars
-                        const { display_title, has_changed, popStartDate, popEndDate, mode, ...clean } = gn;
-                        return { ...clean, ref };
-                    });
-                const changedGns = grantNumbers
-                    .filter((gn) => "created_on" in gn && gn.has_changed)
-                    .map((gn) => {
-                        // eslint-disable-next-line no-unused-vars
-                        const { display_title, has_changed, popStartDate, popEndDate, mode, ...clean } = gn;
-                        return { id: gn.id, ...clean };
-                    });
-
-                // For BLIs we need to resolve the SC link. New BLIs carry only
-                // `services_component_number`; the link is either:
-                //   - an existing persisted SC (use services_component_id directly), or
-                //   - a new SC in the same bundle (use services_component_ref).
-                const existingScByNumber = new Map(
-                    servicesComponents.filter((sc) => "created_on" in sc).map((sc) => [sc.number, sc])
-                );
-                const newScByNumber = new Map(newScs.map((sc) => [sc.number, sc]));
-
-                const linkBliToSc = (bli) => {
-                    if (bli.services_component_number == null) return {};
-                    const existingSc = existingScByNumber.get(bli.services_component_number);
-                    if (existingSc) {
-                        return { services_component_id: existingSc.id };
-                    }
-                    const newSc = newScByNumber.get(bli.services_component_number);
-                    if (newSc) {
-                        return { services_component_ref: newSc.ref };
-                    }
-                    return {};
-                };
-
-                // Apply the SC link last so it wins over whatever services_component_id
-                // was present on the cleaned payload — for an existing BLI reassigned to
-                // a not-yet-persisted (in-bundle) SC, we must drop the stale id and emit
-                // services_component_ref instead.
-                const applyScLink = (cleaned, link) => {
-                    const out = { ...cleaned, ...link };
-                    if ("services_component_ref" in link) {
-                        delete out.services_component_id;
-                    }
-                    return out;
-                };
-
-                // Grant analog of the SC link resolution above. A grant BLI carries
-                // grant_number_number in editor state; resolve it to either a persisted
-                // grant number's id or a not-yet-persisted (in-bundle) grant number's ref.
-                const existingGnByNumber = new Map(
-                    grantNumbers.filter((gn) => "created_on" in gn).map((gn) => [gn.number, gn])
-                );
-                const newGnByNumber = new Map(newGns.map((gn) => [gn.number, gn]));
-
-                const linkBliToGrantNumber = (bli) => {
-                    if (bli.grant_number_number == null) return {};
-                    const existingGn = existingGnByNumber.get(bli.grant_number_number);
-                    if (existingGn) {
-                        return { grant_number_id: existingGn.id };
-                    }
-                    const newGn = newGnByNumber.get(bli.grant_number_number);
-                    if (newGn) {
-                        return { grant_number_ref: newGn.ref };
-                    }
-                    // The grant number was deleted mid-edit — disassociate the BLI by
-                    // explicitly nulling grant_number_id, mirroring the SC path.
-                    return { grant_number_id: null };
-                };
-
-                // Drop a stale grant_number_id when emitting a ref, mirroring applyScLink.
-                // When disassociating (grant_number_id: null), spread the explicit null so
-                // the cleaned payload doesn't keep a stale persisted id.
-                const applyGnLink = (cleaned, link) => {
-                    const out = { ...cleaned, ...link };
-                    if ("grant_number_ref" in link) {
-                        delete out.grant_number_id;
-                    }
-                    return out;
-                };
-
-                // For grant agreements, link BLIs to grant numbers; otherwise to services components.
-                const applyBliLink = (cleaned, bli) =>
-                    isGrant ? applyGnLink(cleaned, linkBliToGrantNumber(bli)) : applyScLink(cleaned, linkBliToSc(bli));
-
-                const newBlis = tempBudgetLines
-                    .filter((bli) => !("created_on" in bli))
-                    .map((bli) => {
-                        const { data: cleaned } = cleanBudgetLineItemForApi(bli);
-                        return applyBliLink(cleaned, bli);
-                    });
-
-                // For the dirty check we compare cleaned-vs-cleaned so the UI-only
-                // decorations (services_component_number, grant_number_number,
-                // serviceComponentGroupingLabel, fees, _meta, etc.) don't make every existing
-                // BLI look "changed". Apply the link to updates as well so an existing BLI moved
-                // onto an in-bundle (newly-created) SC/grant number carries the appropriate ref.
-                const updatedBlis = tempBudgetLines
-                    .filter((bli) => "created_on" in bli)
-                    .map((bli) => {
-                        const baseline = budgetLines.find((b) => b.id === bli.id);
-                        const { id, data: cleaned } = cleanBudgetLineItemForApi(bli);
-                        // Resolve the SC/grant link BEFORE the dirty check. The edit form only
-                        // stamps services_component_number (a UI-only field clean() strips), not
-                        // services_component_id — so comparing the pre-link payload would treat a
-                        // newly-assigned SC as "unchanged" and silently drop it from the update.
-                        const linked = applyBliLink(cleaned, bli);
-                        if (baseline) {
-                            // A deleted SC's cleared link alone isn't an edit to send.
-                            const comparisonBaseline = clearDeletedServicesComponentLink(
-                                baseline,
-                                deletedServicesComponentsIds
-                            );
-                            const { data: cleanedBaseline } = cleanBudgetLineItemForApi(comparisonBaseline);
-                            if (JSON.stringify(linked) === JSON.stringify(cleanedBaseline)) {
-                                return null;
-                            }
-                        }
-                        return { id, ...linked };
-                    })
-                    .filter(Boolean);
-
-                return {
-                    services_components: {
-                        create: newScs,
-                        update: changedScs,
-                        delete: deletedServicesComponentsIds
-                    },
-                    grant_numbers: {
-                        create: newGns,
-                        update: changedGns,
-                        delete: deletedGrantNumbersIds
-                    },
-                    budget_line_items: {
-                        create: newBlis,
-                        update: updatedBlis,
-                        delete: (deletedBudgetLines ?? []).map((bl) => bl?.id ?? bl)
-                    }
-                };
-            }
+            },
+            // Call once the edit-bundle call that read the slice above has actually succeeded,
+            // passing its response, so the lines it just created are patched with their real
+            // id/`created_on` locally instead of being re-sent -- and duplicated -- as a create
+            // on a later retry, or silently dropping any further edit to them (OPS-6552
+            // follow-up, S0/S1).
+            confirmBudgetLineItemsCreated: (result) => {
+                const createdBudgetLineItems = result?.created_budget_line_items ?? [];
+                const pendingIds = pendingNewBudgetLineItemIdsRef.current;
+                if (pendingIds.length === 0 || createdBudgetLineItems.length === 0) return;
+                dispatch({
+                    type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                    payload: pendingIds.map((tempId, index) => ({
+                        tempId,
+                        ...createdBudgetLineItems[index]
+                    }))
+                });
+            },
+            // getSlice() above excludes de-obligation-changed lines entirely (they're never
+            // editable through the generic edit-bundle) -- the caller must send these
+            // separately to the de-obligation bundle endpoint, or the request is silently lost.
+            getDeObligations: () =>
+                tempBudgetLines
+                    .filter((bli) => bli.deObligationChanged)
+                    .map((bli) => ({
+                        id: bli.id,
+                        requestedAmount: bli.requested_de_obligation_amount,
+                        lineDescription: bli.line_description
+                    }))
         };
     });
 
