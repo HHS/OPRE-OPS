@@ -36,6 +36,7 @@ Investigation found that most of this already works. The work is mainly tests, p
 - **Record the previous amount on each de-obligation event (decided 2026-12-21).**
   - `submit_de_obligation` (`ops/services/budget_line_items.py`) returns the current mod's de-obligated amount from before the save, read after its row and agreement locks so a concurrent save can't make it stale. It is 0 when this save starts a new edit, including the first save in a later mod. The `SUBMIT_DE_OBLIGATION` handler (`ops/resources/budget_line_items.py`) records it in `event_details` as `previous_de_obligation_amount`. Don't read it in the resource: that happens before the locks.
   - `_de_obligation_history_event` writes no entry when `previous_de_obligation_amount` equals the requested amount (0 for a clear), such as a retry re-sending a de-obligation that already saved. This matches budget line updates, where a save with no changes writes no entry.
+  - A de-obligation save that changes only the description writes no entry either. That's intended: UX confirmed (2026-12-24) that the history tracks de-obligated amounts, so this isn't a gap to fix.
   - Read it from the current mod's edit (`_current_de_obligation_edit`), not the line's `total_de_obligated_amount`. Otherwise the first save in mod 2 would compare against mod 1's amount.
 
 - **History message follows UX (decided 2026-12-22).** Each save shows how much it changed the de-obligation and the line's new amount, matching UX's mockup:
