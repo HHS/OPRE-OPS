@@ -1094,7 +1094,7 @@ class BudgetLineItemService:
         requested_amount: Optional[float],
         commit: bool = True,
         line_description: Optional[str] | object = _KEEP_DESCRIPTION,
-    ) -> BudgetLineItem:
+    ) -> tuple[BudgetLineItem, Decimal]:
         """Save (or correct, or clear) a de-obligation on an Obligated budget line (OPS-6488, OPS-6672).
 
         Separate from the generic ``update``/direct-edit path on purpose: Obligated isn't in
@@ -1105,6 +1105,11 @@ class BudgetLineItemService:
         removes the edit. The Division Director's approval doesn't change amounts. ``line_description``
         is the only other field the de-obligation form edits; unlike the amount it applies right
         away, and leaving it out keeps the current description.
+
+        Returns the budget line and its de-obligated amount in this modification before the save
+        (0 when the save starts a new edit, including the first save in a later modification), so
+        history can say what a correction changed (OPS-6674). It's read after the locks, so a
+        concurrent save can't make it stale.
 
         Raises:
             ResourceNotFoundError: The budget line doesn't exist (404).
@@ -1183,7 +1188,7 @@ class BudgetLineItemService:
             self.db_session.commit()
         else:
             self.db_session.flush()
-        return budget_line_item
+        return budget_line_item, already_applied
 
     def _validate_not_in_review_modification(self, budget_line_item: BudgetLineItem) -> None:
         # Not gated by ENABLE_MODIFIED_LOE_EDITS: a request already in review stays locked (#6585).

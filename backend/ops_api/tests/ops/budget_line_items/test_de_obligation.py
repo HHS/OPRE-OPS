@@ -305,7 +305,7 @@ def test_project_spending_reflects_the_saved_de_obligation(
 def test_save_and_clear_write_agreement_history(
     modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
 ):
-    """The original and de-obligated amounts are viewable in the agreement history."""
+    """The de-obligated amount and the line's new total are viewable in the agreement history."""
     agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="H")
     bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
     try:
@@ -317,13 +317,123 @@ def test_save_and_clear_write_agreement_history(
             .where(AgreementHistory.agreement_id_record == agreement.id)
             .order_by(AgreementHistory.id)
         ).all()
-        saved, removed = [h for h in history if h.history_title.startswith("De-obligation")]
-        assert saved.history_title == "De-obligation Saved"
+        saved, removed = [h for h in history if h.history_title.startswith("Change to Amount (de-obligate")]
+        assert saved.history_title == "Change to Amount (de-obligate)"
+        assert removed.history_title == "Change to Amount (de-obligate update)"
         assert saved.budget_line_id_record == bli.id
-        assert "de-obligated $100,000.00" in saved.history_message
-        assert "$500,000.00" in saved.history_message
-        assert removed.history_title == "De-obligation Removed"
-        assert "restored its amount" in removed.history_message
+        assert f"de-obligated $100,000.00 from BL {bli.id} making the new total $400,000.00" in (saved.history_message)
+        # UX's wording for a cleared de-obligation.
+        assert removed.history_message.endswith(
+            f"changed the de-obligated amount on BL {bli.id} from $100,000.00 to $0.00 making the new total "
+            "$500,000.00. This returns the total to the original obligated amount and it is no longer a "
+            "modification of the awarded agreement."
+        )
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def _de_obligation_events(loaded_db, bli_id):
+    return loaded_db.scalars(
+        select(OpsEvent)
+        .where(
+            OpsEvent.event_type == OpsEventType.SUBMIT_DE_OBLIGATION,
+            OpsEvent.event_details["budget_line_item_id"].as_integer() == bli_id,
+        )
+        .order_by(OpsEvent.id)
+    ).all()
+
+
+def test_each_save_writes_its_own_history_entry_and_keeps_one_edit(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """OPS-6674: every saved de-obligation is its own history entry, showing how much that save
+    changed it and the line's new total (per UX), even one that repeats an earlier entry within a
+    minute, while the mod card stays one edit."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="EACH")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        # UX's example: entering $10,000, then $5,000, then $20,000 reads $10,000, a change from
+        # $10,000 to $5,000, and $15,000. Clearing it and entering $10,000 again repeats the first entry word for word.
+        for amount in (10000.00, 5000.00, 20000.00, None, 10000.00):
+            assert _submit_de_obligation(basic_user_auth_client, bli.id, amount).status_code == 200
+
+        entries = loaded_db.scalars(
+            select(AgreementHistory)
+            .where(
+                AgreementHistory.agreement_id_record == agreement.id,
+                AgreementHistory.history_title.startswith("Change to Amount (de-obligate"),
+            )
+            .order_by(AgreementHistory.id)
+        ).all()
+        user_name = loaded_db.get(User, BASIC_USER_ID).full_name
+        notice = " This is a modification of the awarded agreement."
+
+        def change(amount, total):
+            return f"{user_name} de-obligated {amount} from BL {bli.id} making the new total {total}." + notice
+
+        assert [h.history_message for h in entries] == [
+            change("$10,000.00", "$490,000.00"),
+            f"{user_name} changed the de-obligated amount on BL {bli.id} from $10,000.00 to $5,000.00 making the "
+            "new total $495,000.00." + notice,
+            change("$15,000.00", "$480,000.00"),
+            f"{user_name} changed the de-obligated amount on BL {bli.id} from $20,000.00 to $0.00 making the "
+            "new total $500,000.00. This returns the total to the original obligated amount and it is no longer a "
+            "modification of the awarded agreement.",
+            change("$10,000.00", "$490,000.00"),
+        ]
+        assert len({h.ops_event_id for h in entries}) == 5
+        # The first save, and the first one after clearing it, start a de-obligation; the rest update it.
+        assert [h.history_title for h in entries] == [
+            "Change to Amount (de-obligate)",
+            "Change to Amount (de-obligate update)",
+            "Change to Amount (de-obligate update)",
+            "Change to Amount (de-obligate update)",
+            "Change to Amount (de-obligate)",
+        ]
+
+        edits = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == bli.id)
+        ).all()
+        assert len(edits) == 1
+        assert float(edits[0].new_value) == 10000.00
+
+        # What this modification had before each save, which each entry's amount is measured from.
+        assert [e.event_details["previous_de_obligation_amount"] for e in _de_obligation_events(loaded_db, bli.id)] == [
+            0.0,
+            10000.0,
+            5000.0,
+            20000.0,
+            0.0,
+        ]
+    finally:
+        loaded_db.rollback()
+        loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
+        loaded_db.commit()
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_a_save_that_changes_nothing_writes_no_history_entry(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """OPS-6674: a retry that re-sends the same amount, or a second clear, isn't a new save."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="NOOP")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        for amount in (100000.00, 100000.00, None, None):
+            assert _submit_de_obligation(basic_user_auth_client, bli.id, amount).status_code == 200
+
+        titles = loaded_db.scalars(
+            select(AgreementHistory.history_title)
+            .where(
+                AgreementHistory.agreement_id_record == agreement.id,
+                AgreementHistory.history_title.startswith("Change to Amount (de-obligate"),
+            )
+            .order_by(AgreementHistory.id)
+        ).all()
+        assert len(titles) == 2  # one save, one clear
     finally:
         loaded_db.rollback()
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
@@ -1173,6 +1283,8 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
         over_cap = _submit_de_obligation(basic_user_auth_client, bli.id, 400000.01)
         assert over_cap.status_code == 400, over_cap.json
         assert _submit_de_obligation(basic_user_auth_client, bli.id, 50000.00).status_code == 200
+        # A new modification's first save starts from 0, not from the last mod's $100,000 (OPS-6674).
+        assert _de_obligation_events(loaded_db, bli.id)[-1].event_details["previous_de_obligation_amount"] == 0.0
         second_mod_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
 
         pending = division_director_auth_client.get(url_for("api.contract-modification-requests-pending-review")).json[
@@ -1189,12 +1301,17 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
             .where(
                 AgreementHistory.agreement_id == agreement.id,
                 AgreementHistory.budget_line_id == bli.id,
-                AgreementHistory.history_title == "De-obligation Saved",
+                AgreementHistory.history_title.startswith("Change to Amount (de-obligate"),
             )
             .order_by(AgreementHistory.id.desc())
             .limit(1)
         ).one()
-        assert "The original obligated amount is $500,000.00" in submit_history.history_message
+        # The second mod's first save is measured from $0, not from the first mod's $100,000, so it
+        # starts a new de-obligation.
+        assert submit_history.history_title == "Change to Amount (de-obligate)"
+        assert f"de-obligated $50,000.00 from BL {bli.id} making the new total $350,000.00" in (
+            submit_history.history_message
+        )
 
         response = _review_mod(division_director_auth_client, second_mod_id, "APPROVE", reviewer_notes="Second round")
         assert response.status_code == 200, response.json
