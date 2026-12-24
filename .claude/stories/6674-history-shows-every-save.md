@@ -39,12 +39,14 @@ Investigation found that most of this already works. The work is mainly tests, p
   - Read it from the current mod's edit (`_current_de_obligation_edit`), not the line's `total_de_obligated_amount`. Otherwise the first save in mod 2 would compare against mod 1's amount.
 
 - **History message follows UX (decided 2026-12-22).** Each save shows how much it changed the de-obligation and the line's new amount, matching UX's mockup:
-  - "Tia Brown de-obligated $100,000.00 from obligated BL 16001 making the new total $400,000.00. This agreement is awarded and will require a contract modification in order to make changes final."
-  - Title "Change to Amount". Entering $10,000, then $5,000, then $20,000 gives three entries: "$10,000.00", "-$5,000.00" and "$15,000.00".
+  - "Tia Brown de-obligated $100,000.00 from BL 16001 making the new total $400,000.00. This is a modification of the awarded agreement." (On 2026-12-23 UX dropped "obligated" before "BL" and changed the closing sentence; it was "This agreement is awarded and will require a contract modification in order to make changes final.")
+  - Entering $10,000, then $5,000, then $20,000 gives three entries: "$10,000.00", a reduction and "$15,000.00".
+  - A reduction names both amounts instead of a negative change (UX, 2026-12-23): "System Owner changed the de-obligated amount on BL 15005 from $10,000.00 to $5,000.00 making the new total $995,000.00. This is a modification of the awarded agreement." A clear to $0 uses the same first sentence with its own second sentence.
   - The change is the requested amount minus `previous_de_obligation_amount`. The new total is the line's `amount` after the save, recorded on the event as `new_amount`.
-  - Setting it to $0 uses UX's wording (decided 2026-12-22): "Tia Brown de-obligated $0.00 from obligated BL 16001 making the new total $500,000.00. This returns the total to the original obligated amount and it is no longer a modification of the awarded agreement." Title "Change to Amount". The old "De-obligation Removed" entry is gone.
+  - Setting it to $0 uses UX's wording (decided 2026-12-22; first sentence changed 2026-12-23 to match a reduction): "Tia Brown changed the de-obligated amount on BL 16001 from $100,000.00 to $0.00 making the new total $500,000.00. This returns the total to the original obligated amount and it is no longer a modification of the awarded agreement." The old "De-obligation Removed" entry is gone.
   - Known limit, accepted by UX: after an earlier mod's de-obligation is final, clearing a later one returns the line to that mod's amount, not the original, so "returns the total to the original obligated amount" is wrong there. Multiple mods are out of scope for now.
-  - The awarded notice uses UX's wording ("…to make changes final"), which differs from the shared `_awarded_mod_notice` ("…to make changes to the contract"). Only this message uses it.
+  - The closing sentence uses UX's wording ("This is a modification of the awarded agreement."), not the shared `_awarded_mod_notice` ("…to make changes to the contract"). Only de-obligation messages use it.
+  - Headings (UX, 2026-12-23): the save that starts the line's de-obligation in this modification is "Change to Amount (de-obligate)"; every later save to it, including clearing it, is "Change to Amount (de-obligate update)". Saving again after a clear starts over with "(de-obligate)". The first save in a later mod is "(de-obligate)", since that mod starts from 0.
 
 ### Key Files
 
@@ -72,7 +74,7 @@ Backend integration tests (pytest, `loaded_db` + `basic_user_auth_client`) carry
   - Include an A→B→A→B case within a minute to cover Fix 1.
 - **AC2:** in `backend/ops_api/tests/ops/budget_line_items/test_de_obligation.py`:
   - Model on `test_save_and_clear_write_agreement_history` and `test_repeat_edit_corrects_the_edit_in_place_and_applies_the_difference`.
-  - Save UX's example ($10,000, $5,000, $20,000), then clear and enter $10,000 again. Assert the exact messages (+$10,000/$490,000, -$5,000/$495,000, +$15,000/$480,000, $0.00/$500,000, +$10,000/$490,000) and one edit row. The last entry repeats the first word for word, which the old dedup dropped.
+  - Save UX's example ($10,000, $5,000, $20,000), then clear and enter $10,000 again. Assert the exact messages (+$10,000/$490,000, $10,000→$5,000/$495,000, +$15,000/$480,000, $20,000→$0.00/$500,000, +$10,000/$490,000) and one edit row. The last entry repeats the first word for word, which the old dedup dropped.
   - Also test a save that changes nothing (the same amount twice, then two clears): it writes no extra entry.
   - Assert `previous_de_obligation_amount` on each `SUBMIT_DE_OBLIGATION` `OpsEvent`. In the second-mod test (`test_a_second_de_obligation_shows_the_true_original_and_running_total_not_the_remaining_amount`), assert that the first save in mod 2 records 0 and reads "de-obligated $50,000.00 … new total $350,000.00", not measured from mod 1's 100k.
 - **AC3, modification record:** existing tests in `test_agreement_award_history_service.py` and `test_de_obligation.py` already cover this. No frontend change.
