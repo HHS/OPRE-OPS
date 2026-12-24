@@ -124,8 +124,9 @@ const Alert = ({ children }) => {
                     }}
                 />
             )}
+            {/* A toast stays below z-top, where USWDS modals sit, so an open dialog covers it */}
             <div
-                className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${isToastMessage ? styles.toast : "pin-x"} z-top`}
+                className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${isToastMessage ? `${styles.toast} z-500` : "pin-x z-top"}`}
                 role={handleRole()}
                 aria-label={isToastMessage ? "Notifications" : undefined}
                 ref={alertRef}
