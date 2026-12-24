@@ -1,4 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { configureStore } from "@reduxjs/toolkit";
+import alertReducer from "../../UI/Alert/alertSlice";
 import { createMemoryRouter, Link, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RootLayout from "./RootLayout";
@@ -28,7 +31,12 @@ describe("RootLayout scroll restoration", () => {
             ],
             { initialEntries: ["/list"] }
         );
-        render(<RouterProvider router={router} />);
+        const store = configureStore({ reducer: { alert: alertReducer } });
+        render(
+            <Provider store={store}>
+                <RouterProvider router={router} />
+            </Provider>
+        );
         return router;
     };
 

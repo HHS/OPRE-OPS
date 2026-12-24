@@ -27,6 +27,7 @@ import {
 import {
     BLI_STATUS,
     BLILabel,
+    isBLIPermanent,
     getAmountBeforeDeObligation,
     getNonDRAFTBudgetLines,
     groupByGrantNumber,
@@ -137,6 +138,29 @@ const settleAllOrThrow = async (promises) => {
 };
 
 /**
+ * Spoken count of budget lines, so each add or delete toast sounds different to a screen reader.
+ * @param {number} count
+ * @returns {string}
+ */
+const budgetLineCount = (count) =>
+    count === 1 ? "There is now 1 budget line." : `There are now ${count} budget lines.`;
+
+/**
+ * Spoken word for an update, numbered so no two update toasts sound the same, even for unsaved lines,
+ * which have no id to say. VoiceOver skips an announcement identical to the one before it.
+ * @param {number} count - How many updates have been made while the editor is open
+ * @returns {string}
+ */
+const updatedPhrase = (count) => (count === 1 ? "updated." : `updated (change ${count} this session).`);
+
+/**
+ * @typedef {Object} PendingFocus
+ * @property {() => HTMLElement | null | undefined} target - Finds the element to focus after the next render
+ * @property {import("../../../hooks/use-alert.hooks").AlertData} [alert] - A toast to raise after focus moves
+ * @property {boolean} [preventScroll] - Set when the caller already scrolls the target into view
+ */
+
+/**
  * Custom hook to manage the creation and manipulation of Budget Line Items and Service Components.
  *
  * @param {Function} setIsEditMode - Function to set the edit mode.
@@ -172,6 +196,9 @@ const useCreateBLIsAndSCs = (
     currentStep
 ) => {
     const [showModal, setShowModal] = React.useState(false);
+    const [pendingFocus, setPendingFocus] = React.useState(/** @type {PendingFocus | null} */ (null));
+    const addButtonRef = React.useRef(/** @type {HTMLButtonElement | null} */ (null));
+    const updateCountRef = React.useRef(0);
     const [modalProps, setModalProps] = React.useState({});
     const [showSaveChangesModal, setShowSaveChangesModal] = React.useState(false);
     // Holds the "abandon" callback for whichever awaited ConfirmationModal is currently pending
@@ -776,10 +803,31 @@ const useCreateBLIsAndSCs = (
         setAlert({
             type: "success",
             message: `Budget line ${BLILabel(newBudgetLine)} was updated. When you're done editing, click ${continueBtnText} below.`,
+            screenReaderMessage: `Budget line added. ${budgetLineCount(tempBudgetLines.length + 1)} When you're done editing, select ${continueBtnText}.`,
             isCloseable: false,
             isToastMessage: true
         });
         resetForm();
+    };
+    /**
+     * Update Budget Line turns back into Add Budget Line, so the button that had focus is gone.
+     * Return focus to the edited row's Edit button, then announce the update.
+     * @param {import("../../../types/BudgetLineTypes").BudgetLine} budgetLine
+     * @returns {void}
+     */
+    const focusRowAfterUpdate = (budgetLine) => {
+        updateCountRef.current += 1;
+        const updateCount = updateCountRef.current;
+        setPendingFocus({
+            target: () => document.getElementById(`edit-${budgetLine.id}`) ?? addButtonRef.current,
+            alert: {
+                type: "success",
+                message: `Budget line ${BLILabel(budgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
+                screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} ${updatedPhrase(updateCount)} When you're done editing, select ${continueBtnText}.`,
+                isCloseable: false,
+                isToastMessage: true
+            }
+        });
     };
     /**
      * Handle editing a budget line
@@ -830,12 +878,7 @@ const useCreateBLIsAndSCs = (
                 }
             });
             setHasUnsavedChanges(true);
-            setAlert({
-                type: "success",
-                message: `Budget line ${BLILabel(currentBudgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
-                isCloseable: false,
-                isToastMessage: true
-            });
+            focusRowAfterUpdate(currentBudgetLine);
             resetForm();
             return;
         }
@@ -862,12 +905,7 @@ const useCreateBLIsAndSCs = (
         dispatch({ type: "UPDATE_BUDGET_LINE_ITEM", payload });
         setHasUnsavedChanges(true);
 
-        setAlert({
-            type: "success",
-            message: `Budget line ${BLILabel(currentBudgetLine)} was updated.  When you’re done editing, click ${continueBtnText} below.`,
-            isCloseable: false,
-            isToastMessage: true
-        });
+        focusRowAfterUpdate(currentBudgetLine);
         resetForm();
     };
     /**
@@ -887,19 +925,40 @@ const useCreateBLIsAndSCs = (
                 // A PLANNED/IN_EXECUTION delete routes to an approval change request on save rather
                 // than being deleted outright (unless the agreement is Awarded and tracked, where it
                 // applies directly instead), so don't claim it was deleted.
-                const message = isDeletionRoutedToApproval(budgetLine, isSuperUser, tracksContractModifications)
+                const isRoutedToApproval = isDeletionRoutedToApproval(
+                    budgetLine,
+                    isSuperUser,
+                    tracksContractModifications
+                );
+                const message = isRoutedToApproval
                     ? `The deletion of budget line ${BLILabel(budgetLine)} has been queued and will be sent to your Division Director for approval when you save.`
                     : `The budget line ${BLILabel(budgetLine)} has been successfully deleted.`;
-                setAlert({
-                    type: "success",
-                    message,
-                    isCloseable: false,
-                    isToastMessage: true
+                setPendingFocus({
+                    target: () => addButtonRef.current,
+                    alert: {
+                        type: "success",
+                        message,
+                        ...(!isRoutedToApproval && {
+                            screenReaderMessage: `${isBLIPermanent(budgetLine) ? `Budget line ${budgetLine.id}` : "Budget line"} deleted. ${budgetLineCount(tempBudgetLines.length - 1)} When you're done editing, select ${continueBtnText}.`
+                        }),
+                        isCloseable: false,
+                        isToastMessage: true
+                    }
                 });
                 resetForm();
             }
         });
     };
+
+    // Moves focus once the page has re-rendered, so the target exists and the dialog's own focus return
+    // has already run (WCAG 2.4.3). The toast comes after the focus move so screen readers don't drop it
+    // in favour of announcing the newly focused element.
+    React.useEffect(() => {
+        if (!pendingFocus) return;
+        setPendingFocus(null);
+        pendingFocus.target()?.focus({ preventScroll: pendingFocus.preventScroll });
+        if (pendingFocus.alert) setAlert(pendingFocus.alert);
+    }, [pendingFocus, setAlert]);
 
     /**
      * Set the budget line for editing by its ID
@@ -928,6 +987,14 @@ const useCreateBLIsAndSCs = (
             setEnteredDescription(line_description);
             setIsEditing(true);
             setIsBudgetLineNotDraft(tempBudgetLines[index].status !== BLI_STATUS.DRAFT);
+            // Both callers scroll the form to the centre themselves; a focus scroll would cut that short
+            setPendingFocus({
+                target: () =>
+                    document
+                        .getElementById("budget-line-form")
+                        ?.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled])"),
+                preventScroll: true
+            });
         }
     };
     /**
@@ -1301,6 +1368,7 @@ const useCreateBLIsAndSCs = (
         blocker,
         budgetFormSuite,
         budgetLineBeingEdited,
+        addButtonRef,
         budgetLinePageErrorsExist,
         budgetLines,
         budgetLinesForCards,

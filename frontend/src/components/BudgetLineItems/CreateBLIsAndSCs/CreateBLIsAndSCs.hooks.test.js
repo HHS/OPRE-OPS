@@ -1,4 +1,4 @@
-import { renderHook, act, waitFor } from "@testing-library/react";
+import { renderHook, act, waitFor, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildTrailState } from "../../../helpers/breadcrumb.helpers";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
@@ -99,6 +99,7 @@ vi.mock("../../../helpers/agreement.helpers", async (importOriginal) => ({
 }));
 
 vi.mock("../../../helpers/budgetLines.helpers", async (importOriginal) => ({
+    isBLIPermanent: (await importOriginal()).isBLIPermanent,
     // Real: the de-obligation cap is part of what's under test.
     getAmountBeforeDeObligation: (await importOriginal()).getAmountBeforeDeObligation,
     BLI_STATUS: { DRAFT: "DRAFT", PLANNED: "PLANNED", EXECUTING: "IN_EXECUTION" },
@@ -616,6 +617,40 @@ describe("useCreateBLIsAndSCs", () => {
             expect.objectContaining({
                 type: "success",
                 isToastMessage: true
+            })
+        );
+    });
+
+    it("tells screen readers the new budget line count, so each add sounds different", () => {
+        const existing = [
+            { id: 1, amount: 100, date_needed: "2026-01-01", can_id: 1, status: "DRAFT" },
+            { id: 2, amount: 200, date_needed: "2026-01-01", can_id: 1, status: "DRAFT" }
+        ];
+        const { result } = renderSubject({ budgetLines: existing });
+
+        act(() => {
+            result.current.handleAddBLI({ preventDefault: vi.fn() });
+        });
+
+        expect(setAlertMock).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                screenReaderMessage:
+                    "Budget line added. There are now 3 budget lines. When you're done editing, select Save & Exit."
+            })
+        );
+    });
+
+    it("says 1 budget line, not 1 budget lines, after the first add", () => {
+        const { result } = renderSubject();
+
+        act(() => {
+            result.current.handleAddBLI({ preventDefault: vi.fn() });
+        });
+
+        expect(setAlertMock).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                screenReaderMessage:
+                    "Budget line added. There is now 1 budget line. When you're done editing, select Save & Exit."
             })
         );
     });
@@ -2001,6 +2036,157 @@ describe("useCreateBLIsAndSCs", () => {
         expect(updateCall.data).toHaveProperty("number", 2);
     });
 
+    describe("focus after editing and updating a budget line", () => {
+        const savedLine = {
+            id: 100,
+            status: "DRAFT",
+            created_on: "2026-01-15",
+            amount: 1000,
+            can_id: 22,
+            date_needed: "2026-01-01"
+        };
+
+        it("moves focus to the form's first field when a row's Edit is pressed", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `
+                <form id="budget-line-form">
+                    <select disabled></select>
+                    <input aria-label="first editable field" />
+                </form>`;
+            document.body.append(page);
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+
+            expect(screen.getByRole("textbox", { name: "first editable field" })).toHaveFocus();
+            page.remove();
+        });
+
+        it("doesn't scroll for the Edit focus, so the row's smooth scroll to the form isn't cut short", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `<form id="budget-line-form"><input aria-label="first editable field" /></form>`;
+            document.body.append(page);
+            const focus = vi.spyOn(screen.getByRole("textbox", { name: "first editable field" }), "focus");
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+
+            expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+            page.remove();
+        });
+
+        it("lets the browser scroll to the row's Edit button after an update", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `<button id="edit-100">Edit</button>`;
+            document.body.append(page);
+            const focus = vi.spyOn(screen.getByRole("button", { name: "Edit" }), "focus");
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+
+            expect(focus).toHaveBeenCalledWith({ preventScroll: undefined });
+            page.remove();
+        });
+
+        it("returns focus to the row's Edit button before raising the update toast", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `<button id="edit-100">Edit</button>`;
+            document.body.append(page);
+            const editButton = screen.getByRole("button", { name: "Edit" });
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+            let editFocusedWhenToastRaised = false;
+            setAlertMock.mockClear();
+            setAlertMock.mockImplementationOnce(() => {
+                editFocusedWhenToastRaised = editButton.matches(":focus");
+            });
+
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+
+            expect(editFocusedWhenToastRaised).toBe(true);
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    screenReaderMessage: "Budget line 100 updated. When you're done editing, select Save & Exit."
+                })
+            );
+            page.remove();
+        });
+
+        /** @param {{ current: any }} result @param {Array<number | string>} ids */
+        const updateLines = (result, ids) => {
+            setAlertMock.mockClear();
+            for (const id of ids) {
+                act(() => {
+                    result.current.handleSetBudgetLineForEditingById(id);
+                });
+                act(() => {
+                    result.current.handleEditBLI({ preventDefault: vi.fn() });
+                });
+            }
+            return setAlertMock.mock.calls.map(([alert]) => alert.screenReaderMessage);
+        };
+
+        it("numbers each further update of the same line, since VoiceOver skips a repeated announcement", () => {
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+
+            expect(updateLines(result, [100, 100, 100])).toEqual([
+                "Budget line 100 updated. When you're done editing, select Save & Exit.",
+                "Budget line 100 updated (change 2 this session). When you're done editing, select Save & Exit.",
+                "Budget line 100 updated (change 3 this session). When you're done editing, select Save & Exit."
+            ]);
+        });
+
+        it("numbers updates to two different unsaved lines too, which have no id to tell them apart", () => {
+            const unsaved = { status: "DRAFT", amount: 500, can_id: 22, date_needed: "2026-01-01" };
+            const { result } = renderSubject({
+                budgetLines: [
+                    { ...unsaved, id: "a" },
+                    { ...unsaved, id: "b" }
+                ]
+            });
+
+            expect(updateLines(result, ["a", "b"])).toEqual([
+                "Budget line updated. When you're done editing, select Save & Exit.",
+                "Budget line updated (change 2 this session). When you're done editing, select Save & Exit."
+            ]);
+        });
+
+        it("falls back to Add Budget Line when the row's Edit button isn't on the page", () => {
+            const addButton = document.createElement("button");
+            document.body.append(addButton);
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            result.current.addButtonRef.current = addButton;
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+            let addFocusedWhenToastRaised = false;
+            setAlertMock.mockClear();
+            setAlertMock.mockImplementationOnce(() => {
+                addFocusedWhenToastRaised = addButton.matches(":focus");
+            });
+
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+
+            expect(addFocusedWhenToastRaised).toBe(true);
+            addButton.remove();
+        });
+    });
+
     describe("delete routed to approval (issue #5819 / PR #5832)", () => {
         // BLI_STATUS is mocked above as { DRAFT: "DRAFT", PLANNED: "PLANNED", EXECUTING: "IN_EXECUTION" }.
         const superUserState = {
@@ -2028,6 +2214,101 @@ describe("useCreateBLIsAndSCs", () => {
                 result.current.modalProps.handleConfirm();
             });
         };
+
+        it("moves focus to Add Budget Line before raising the delete toast, so screen readers don't drop the toast", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("DRAFT")]
+            });
+            const { result } = renderSubject();
+            const addButton = document.createElement("button");
+            document.body.append(addButton);
+            result.current.addButtonRef.current = addButton;
+            let addFocusedWhenToastRaised = false;
+            setAlertMock.mockImplementationOnce(() => {
+                addFocusedWhenToastRaised = addButton.matches(":focus");
+            });
+
+            deleteFirstTempBudgetLine(result);
+
+            expect(setAlertMock).toHaveBeenCalledTimes(1);
+            expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ isToastMessage: true }));
+            expect(addFocusedWhenToastRaised).toBe(true);
+            addButton.remove();
+        });
+
+        it("tells screen readers the budget line count after a delete, so each delete sounds different", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("DRAFT"), { ...existingBli("DRAFT"), id: 101 }]
+            });
+            const { result } = renderSubject();
+            setAlertMock.mockClear();
+
+            deleteFirstTempBudgetLine(result);
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    screenReaderMessage:
+                        "Budget line 100 deleted. There is now 1 budget line. When you're done editing, select Save & Exit."
+                })
+            );
+        });
+
+        it("leaves out the TBD placeholder when the deleted line was never saved", () => {
+            const { result } = renderSubject();
+            act(() => {
+                result.current.handleAddBLI({ preventDefault: vi.fn() });
+            });
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [dispatchMock.mock.calls[0][0].payload]
+            });
+            const { result: withNewLine } = renderSubject();
+            setAlertMock.mockClear();
+
+            deleteFirstTempBudgetLine(withNewLine);
+
+            expect(setAlertMock).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    screenReaderMessage:
+                        "Budget line deleted. There are now 0 budget lines. When you're done editing, select Save & Exit."
+                })
+            );
+        });
+
+        it("keeps the visible message for screen readers when a delete is queued for approval", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("PLANNED")]
+            });
+            const { result } = renderSubject();
+            setAlertMock.mockClear();
+
+            deleteFirstTempBudgetLine(result);
+
+            expect(setAlertMock.mock.calls[0][0]).not.toHaveProperty("screenReaderMessage");
+        });
+
+        it("leaves focus and the toast alone when the delete is cancelled", () => {
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                budget_line_items: [existingBli("DRAFT")]
+            });
+            const { result } = renderSubject();
+            const addButton = document.createElement("button");
+            document.body.append(addButton);
+            result.current.addButtonRef.current = addButton;
+            setAlertMock.mockClear();
+
+            act(() => {
+                result.current.handleDeleteBudgetLine(result.current.tempBudgetLines[0].id);
+            });
+
+            expect(addButton).not.toHaveFocus();
+            expect(setAlertMock).not.toHaveBeenCalled();
+            addButton.remove();
+        });
 
         it("deleting a PLANNED line queues an approval message, not 'successfully deleted'", () => {
             useEditAgreementMock.mockReturnValue({

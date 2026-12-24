@@ -13,6 +13,7 @@ import GoBackButton from "../../UI/Button/GoBackButton";
 import FormHeader from "../../UI/Form/FormHeader";
 import ConfirmationModal from "../../UI/Modals/ConfirmationModal";
 import SaveChangesAndExitModal from "../../UI/Modals/SaveChangesAndExitModal";
+import useClearToastOnUnmount from "../../UI/Alert/useClearToastOnUnmount";
 import StepIndicator from "../../UI/StepIndicator/StepIndicator";
 import BudgetLinesForm from "../BudgetLinesForm";
 import BudgetLinesTable from "../BudgetLinesTable";
@@ -96,12 +97,15 @@ export const CreateBLIsAndSCs = ({
     onContractModificationStateChange,
     onHasUnsavedChangesChange
 }) => {
+    // Cancel closes this editor without changing the page address, so its toasts would outlive the edits.
+    useClearToastOnUnmount();
     const {
         blocker,
         handleDeleteBudgetLine,
         handleDuplicateBudgetLine,
         handleDeObligateBudgetLine,
         budgetLineBeingEdited,
+        addButtonRef,
         isDeObligating,
         handleEditBLI,
         handleResetForm,
@@ -576,6 +580,7 @@ export const CreateBLIsAndSCs = ({
                     handleEditBLI={handleEditBLI}
                     handleResetForm={handleResetForm}
                     handleAddBLI={handleAddBLI}
+                    addButtonRef={addButtonRef}
                     isReviewMode={isReviewMode}
                     isEditMode={isEditMode}
                     agreementId={selectedAgreement.id}

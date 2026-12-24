@@ -1,0 +1,5 @@
+// USWDS pins the alert icon near the top; center it against a toast's text instead.
+:global(.usa-alert).toast :global(.usa-alert__body)::before {
+    top: 50%;
+    transform: translateY(-50%);
+}

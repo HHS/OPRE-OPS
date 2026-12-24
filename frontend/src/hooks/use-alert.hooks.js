@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import PropTypes from "prop-types";
 import { setAlert as SetAlertAction } from "../components/UI/Alert/alertSlice";
@@ -11,6 +12,7 @@ import { setAlert as SetAlertAction } from "../components/UI/Alert/alertSlice";
  * @property {string} [redirectUrl] - The URL to redirect to when the alert is dismissed.
  * @property {boolean} [isCloseable] - Indicates if the alert can be closed manually.
  * @property {boolean} [isToastMessage] - Indicates if the alert is a toast message.
+ * @property {string} [screenReaderMessage] - Plain text meant for screen readers. It can vary from what is displayed on screen. Currently, implemented for toasts only.
  */
 
 /**
@@ -23,13 +25,16 @@ const useAlert = () => {
     const dispatch = useDispatch();
     const isAlertActive = useSelector((state) => state.alert.isActive);
 
-    /**
-     * Sets the alert data in the Redux store.
-     * @param {AlertData} alertData - The data for the alert to be displayed.
-     */
-    const setAlert = (alertData) => {
-        dispatch(SetAlertAction(alertData));
-    };
+    const setAlert = useCallback(
+        /**
+         * Sets the alert data in the Redux store.
+         * @param {AlertData} alertData - The data for the alert to be displayed.
+         */
+        (alertData) => {
+            dispatch(SetAlertAction(alertData));
+        },
+        [dispatch]
+    );
 
     return { setAlert, isAlertActive };
 };
