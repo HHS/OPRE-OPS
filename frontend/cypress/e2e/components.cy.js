@@ -61,6 +61,7 @@ describe("Toast", () => {
             const box = toast.getBoundingClientRect();
             const hit = toast.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
             expect(toast.contains(hit), "toast is on top of the open dialog").to.equal(false);
+            expect(hit?.closest(".usa-modal-wrapper"), "the dialog covers the toast").to.exist;
         });
         cy.contains("#ops-modal button", "Cancel").click();
         cy.waitForModalToClose();
