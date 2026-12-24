@@ -186,18 +186,29 @@ export const computeBudgetLinePageErrors = ({
  *
  * Only PLANNED and IN_EXECUTION are approval-routed. Other statuses can't reach the delete control
  * here (deletability mirrors editability — EDITABLE_STATUSES is DRAFT/PLANNED/IN_EXECUTION — so
- * OBLIGATED, in-review, and OBE lines are not deletable in the wizard), so this returns
- * false for them, matching the DRAFT/super immediate-delete branch. On an Awarded, tracked
- * agreement a delete always applies directly instead (OPS-3072/OPS-3268), so this also returns
- * false there.
+ * OBLIGATED, in-review, and OBE lines are not deletable in the wizard), so this returns false for
+ * them, matching the DRAFT/super immediate-delete branch. On an Awarded, tracked agreement a
+ * PLANNED delete always applies directly instead (OPS-3072/OPS-3268), so this also returns false
+ * there.
+ *
+ * EXECUTING is a deliberate exception (OPS-6652): a non-super user can't delete an Executing line
+ * on an Awarded, tracked agreement at all -- the backend blocks it outright (400), it is never
+ * "routed to approval". The delete control is disabled before this can be reached under fresh
+ * `_meta.isDeletable`, so this branch is unreachable in the normal flow. It returns `true` (not
+ * `false`) only to fail toward the less-wrong message if `tracksContractModifications`/`budgetLine`
+ * meta is stale (e.g. the agreement became Awarded while this editor was already open): "queued for
+ * approval" undersells what happens (the eventual Save attempt still errors), but it is better than
+ * claiming the line "has been successfully deleted" when it won't be.
  * @param {import("../../../types/BudgetLineTypes").BudgetLine} budgetLine - The budget line being deleted.
  * @param {boolean} isSuperUser - Whether the acting user is a super user.
  * @param {boolean} [tracksContractModifications] - Whether the agreement is Awarded and tracked (OPS-3072).
  * @returns {boolean} True if the deletion routes to an approval change request.
  */
 export const isDeletionRoutedToApproval = (budgetLine, isSuperUser, tracksContractModifications = false) => {
-    if (isSuperUser || tracksContractModifications) return false;
-    return budgetLine?.status === BLI_STATUS.PLANNED || budgetLine?.status === BLI_STATUS.EXECUTING;
+    if (isSuperUser) return false;
+    if (budgetLine?.status === BLI_STATUS.EXECUTING) return true;
+    if (tracksContractModifications) return false;
+    return budgetLine?.status === BLI_STATUS.PLANNED;
 };
 
 /**

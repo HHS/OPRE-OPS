@@ -513,6 +513,71 @@ def test_delete_supersedes_earlier_edits_on_the_bl(
     assert edit.new_value == "Deleted"
 
 
+def test_non_super_cannot_delete_executing_bli_on_awarded_tracked_agreement(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,
+    app_ctx,
+):
+    """OPS-6652: an Executing line on an Awarded, tracked agreement can't be deleted by a non-super
+    user at all -- it must go through a Contract Modification, not an ad-hoc delete or an approval
+    change request."""
+    agreement, bli = make_agreement(test_can, status=BudgetLineItemStatus.IN_EXECUTION)
+    bli_id = bli.id
+
+    response = basic_user_auth_client.delete(url_for("api.budget-line-items-item", id=bli_id))
+
+    assert response.status_code == 400, response.json
+    assert response.json["errors"]["status"] == "This budget line has an Executing status and can't be deleted"
+    # Nothing happened: the BLI still exists, and no change request or contract-modification edit
+    # was recorded for it.
+    assert loaded_db.get(ContractBudgetLineItem, bli_id) is not None
+    assert _edits(loaded_db, agreement.id) == []
+
+
+def test_super_user_can_delete_executing_bli_on_awarded_tracked_agreement(
+    modified_loe_enabled,
+    power_user_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,
+    app_ctx,
+):
+    """OPS-6652: super users are exempt from the new block, exactly as they already are for an
+    Executing line on a non-awarded agreement."""
+    agreement, bli = make_agreement(test_can, status=BudgetLineItemStatus.IN_EXECUTION)
+    bli_id = bli.id
+
+    response = power_user_auth_client.delete(url_for("api.budget-line-items-item", id=bli_id))
+
+    assert response.status_code == 200, response.json
+    assert loaded_db.get(ContractBudgetLineItem, bli_id) is None
+
+
+def test_planned_bli_on_awarded_tracked_agreement_still_deletes_immediately(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,
+    app_ctx,
+):
+    """AC: Planned budget lines on an awarded agreement are unaffected by the OPS-6652 lock, and
+    keep deleting immediately (and being recorded as a contract-modification edit)."""
+    agreement, bli = make_agreement(test_can, status=BudgetLineItemStatus.PLANNED)
+    bli_id = bli.id
+
+    response = basic_user_auth_client.delete(url_for("api.budget-line-items-item", id=bli_id))
+
+    assert response.status_code == 200, response.json
+    assert loaded_db.get(ContractBudgetLineItem, bli_id) is None
+    (edit,) = _edits(loaded_db, agreement.id)
+    assert edit.field == "delete"
+    assert edit.budget_line_item_id == bli_id
+
+
 def test_losing_a_concurrent_direct_edit_save_raises_a_validation_error(
     modified_loe_enabled, loaded_db, test_can, make_agreement, app_ctx
 ):

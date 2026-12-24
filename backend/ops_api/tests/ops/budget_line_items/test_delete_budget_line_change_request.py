@@ -224,7 +224,9 @@ def test_delete_executing_bli_blocked_at_pre_award(
     budget_team_auth_client, loaded_db, deletable_agreement, test_can, make_pre_award, app_ctx
 ):
     """Once Pre-Award is fully approved (post-pre-award lock), an executing BLI can't be deleted —
-    deletability mirrors editability (OPS-2280)."""
+    deletability mirrors editability (OPS-2280). This is blocked by the post-pre-award lock, not
+    the OPS-6652 Executing-delete lock, so the error is the generic delete-not-allowed message, not
+    the edit-worded post-pre-award message (which would be misleading for a delete failure)."""
     bli, sc = _make_bli(loaded_db, deletable_agreement, test_can, BudgetLineItemStatus.IN_EXECUTION)
     bli_id = bli.id
     make_pre_award(deletable_agreement.id)
