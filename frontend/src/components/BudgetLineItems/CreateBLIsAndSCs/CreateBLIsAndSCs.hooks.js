@@ -157,6 +157,7 @@ const updatedPhrase = (count) => (count === 1 ? "updated." : `updated (change ${
  * @typedef {Object} PendingFocus
  * @property {() => HTMLElement | null | undefined} target - Finds the element to focus after the next render
  * @property {import("../../../hooks/use-alert.hooks").AlertData} [alert] - A toast to raise after focus moves
+ * @property {boolean} [preventScroll] - Set when the caller already scrolls the target into view
  */
 
 /**
@@ -955,7 +956,7 @@ const useCreateBLIsAndSCs = (
     React.useEffect(() => {
         if (!pendingFocus) return;
         setPendingFocus(null);
-        pendingFocus.target()?.focus();
+        pendingFocus.target()?.focus({ preventScroll: pendingFocus.preventScroll });
         if (pendingFocus.alert) setAlert(pendingFocus.alert);
     }, [pendingFocus, setAlert]);
 
@@ -986,11 +987,13 @@ const useCreateBLIsAndSCs = (
             setEnteredDescription(line_description);
             setIsEditing(true);
             setIsBudgetLineNotDraft(tempBudgetLines[index].status !== BLI_STATUS.DRAFT);
+            // Both callers scroll the form to the centre themselves; a focus scroll would cut that short
             setPendingFocus({
                 target: () =>
                     document
                         .getElementById("budget-line-form")
-                        ?.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
+                        ?.querySelector("input:not([disabled]), select:not([disabled]), textarea:not([disabled])"),
+                preventScroll: true
             });
         }
     };
