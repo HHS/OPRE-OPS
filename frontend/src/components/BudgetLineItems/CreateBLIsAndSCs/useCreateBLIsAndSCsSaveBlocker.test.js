@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import useCreateBLIsAndSCsSaveBlocker from "./useCreateBLIsAndSCsSaveBlocker";
 
 const setAlertMock = vi.fn();
-// Mirrors the real useAlert hook (../../../hooks/use-alert.hooks): it returns a brand-new
-// setAlert closure on every call, not a memoized one. Depending on that directly in a dependency
+// Returns a brand-new setAlert closure on every call on purpose. The real useAlert
+// (../../../hooks/use-alert.hooks) is memoized now, but depending on setAlert directly in a dependency
 // array -- rather than via a ref -- causes the exact infinite-update-loop class this file already
 // guards against for blocker.location (OPS-1081 regression, caught by CI's saveChangesToEdits.cy.js).
 vi.mock("../../../hooks/use-alert.hooks", () => ({

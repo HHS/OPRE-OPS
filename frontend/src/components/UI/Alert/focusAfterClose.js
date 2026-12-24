@@ -24,7 +24,7 @@ export const getFocusCandidatesAfterClose = (alertElement) => {
  * moved on to another control keeps their place.
  * @returns {boolean}
  */
-export const isFocusLost = () => !document.activeElement || document.activeElement === document.body;
+const isFocusLost = () => !document.activeElement || document.activeElement === document.body;
 
 /**
  * Move focus only if it was lost, to the first candidate that actually takes it (a hidden or inert element matches the
