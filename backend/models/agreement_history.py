@@ -1284,11 +1284,9 @@ def create_bli_update_history_events(
 def _de_obligation_history_event(event: OpsEvent, event_user: User) -> Optional[AgreementHistory]:
     """History entry for a saved, corrected or removed de-obligation (OPS-6488, OPS-6672).
 
-    Each save shows how much it changed the de-obligation and the line's new amount, per UX
-    (OPS-6674): saving $10,000, then $5,000, then $20,000 reads "de-obligated $10,000.00",
-    "changed the de-obligated amount … from $10,000.00 to $5,000.00" (a reduction) and
-    "$15,000.00"; clearing it reads "changed the de-obligated amount … to $0.00". None for a save that changed nothing, such as a retry
-    re-sending the same amount, the same as a budget line update with no changes.
+    Each save shows how it changed the de-obligation and the line's new total, per UX (OPS-6674).
+    None for a save that changed nothing, such as a retry re-sending the same amount, the same as
+    a budget line update with no changes.
     """
     bli_id = event.event_details["budget_line_item_id"]
     requested = Decimal(str(event.event_details.get("requested_de_obligation_amount") or 0))

@@ -1306,7 +1306,9 @@ def test_a_second_de_obligation_shows_the_true_original_and_running_total_not_th
             .order_by(AgreementHistory.id.desc())
             .limit(1)
         ).one()
-        # The second mod's first save is measured from $0, not from the first mod's $100,000.
+        # The second mod's first save is measured from $0, not from the first mod's $100,000, so it
+        # starts a new de-obligation.
+        assert submit_history.history_title == "Change to Amount (de-obligate)"
         assert f"de-obligated $50,000.00 from BL {bli.id} making the new total $350,000.00" in (
             submit_history.history_message
         )
