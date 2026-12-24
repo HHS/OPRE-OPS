@@ -2,7 +2,7 @@
 name: create-issue
 description: Draft and create a GitHub issue for OPRE-OPS with plain-language acceptance criteria a non-technical teammate can verify, and without inventing acceptance criteria nobody actually asked for. Use when the user wants to create a GitHub issue, file a bug, write up a feature/story, open a ticket, or says things like "create an issue for this", "file a bug", "write this up as an issue" — even if they don't use the word "issue". Prefer this over the generic `user-story-writer` or `write-devex-opex-issue` plugin skills when working in this repo.
 argument-hint: "[issue-type]"
-allowed-tools: Read, Bash(gh issue create:*), Bash(gh issue list:*), Bash(gh issue view:*), Bash(gh label list:*), Bash(gh repo view:*)
+allowed-tools: Read, Bash(gh issue create:*), Bash(gh issue list:*), Bash(gh issue view:*), Bash(gh label list:*), Bash(gh repo view:*), Bash(.claude/actions/hotspot.sh:*)
 ---
 
 # Create GitHub Issue
@@ -11,11 +11,12 @@ Draft and create a GitHub issue using this repo's real templates and labels — 
 
 ## Step 1 — Determine the issue type and template
 
-Work out which of the three general shapes this is, from what the user has said, or ask once if it's genuinely ambiguous (e.g. could plausibly be read as either a bug or a feature):
+Work out which of these shapes this is, from what the user has said, or ask once if it's genuinely ambiguous (e.g. could plausibly be read as either a bug or a feature):
 
 - **Feature / user story** → `.github/ISSUE_TEMPLATE/feature_work_template.md` — labels: `draft, story`
 - **Bug** → `.github/ISSUE_TEMPLATE/bugs.md` — labels: `bug-medium`
-- **DevEx / OpEx / tech debt** (not a user-facing story) → `.github/ISSUE_TEMPLATE/generic-issue-template.md` — label `devex` when it's developer-workflow-focused, otherwise leave unlabeled. `opex`, `needs-refinement`, and `complexity:low/medium/high` are **not** real labels in this repo — don't apply them. If unsure what labels actually exist, check: `gh label list --repo HHS/OPRE-OPS`.
+- **Tech debt** → `.github/ISSUE_TEMPLATE/generic-issue-template.md` — label: `tech-debt`. First run the "Is it debt?" check in `docs/TECH_DEBT.md` (Step 1). A bug of any severity, including a pre-existing finding from a code review, goes to the bug template instead. Features and business-rule questions are feature stories, and UX design or consistency work gets `design-debt`.
+- **DevEx / OpEx** (not a user-facing story, not debt) → `.github/ISSUE_TEMPLATE/generic-issue-template.md` — label `devex` when it's developer-workflow-focused, otherwise leave unlabeled. `opex`, `needs-refinement`, and `complexity:low/medium/high` are **not** real labels in this repo — don't apply them. If unsure what labels actually exist, check: `gh label list --repo HHS/OPRE-OPS`.
 
 Read the matching template file with Read — it's the source of truth for section headers and order; don't recreate them from memory or from the upstream `user-story-writer`/`write-devex-opex-issue` skills' own templates.
 
@@ -62,6 +63,11 @@ Fill in the template read in Step 1 — same section headers, same order, same c
 - `Stated` lines → `### Goals`.
 - `Candidate` lines → new `### Open Questions` section, directly after `### Goals`.
 - `Technical` content (if any) → new section directly after Open Questions, before `### Tasks` (that section does exist here).
+- **For tech debt**, add a `### Debt score` section directly after `### Tasks`, using the scales in `docs/TECH_DEBT.md`:
+  - **Files:** the paths the fix would change.
+  - **Hotspot:** the output of `.claude/actions/hotspot.sh <files>`.
+  - **Interest** (0–3) and **Effort** (S/M/L): phrase these as suggestions the reporter can override, like a bug's suggested severity ("Suggested interest: 2, it causes repeat bugs in ..."), unless the user stated them.
+  - Leave out any field you can't fill. Don't guess file paths.
 
 **Across all three:**
 - Phrase every Open Questions line as a question for the reporter, e.g. "Should this also cover [X]? Not mentioned, so left out above." Never phrase these as settled fact.
