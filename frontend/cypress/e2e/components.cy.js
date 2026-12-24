@@ -39,3 +39,30 @@ describe("DateRangePicker", () => {
         cy.get("h2").contains("Services Component 4").should("not.exist");
     });
 });
+
+describe("Toast", () => {
+    it("sits behind an open dialog", () => {
+        cy.viewport(640, 360);
+        cy.get("#edit").click();
+        cy.waitForEditingState(true);
+        cy.get('[data-testid^="budget-line-row-"]').first().as("row");
+        cy.get("@row").trigger("mouseover");
+        cy.get("@row").find("[data-cy='edit-row']").click();
+        cy.get("#enteredAmount").clear();
+        cy.get("#enteredAmount").type("1000");
+        cy.get("[data-cy='update-budget-line']").click();
+        cy.get('[aria-label="Notifications"]').should("be.visible");
+
+        cy.get("@row").trigger("mouseover");
+        cy.get("@row").find("[data-cy='delete-row']").click();
+        cy.get("#ops-modal-heading").should("contain", "Are you sure you want to delete budget line");
+        // The dialog's backdrop covers the whole window, so the toast's centre must hit the backdrop, not the toast
+        cy.get('[aria-label="Notifications"]').then(([toast]) => {
+            const box = toast.getBoundingClientRect();
+            const hit = toast.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            expect(toast.contains(hit), "toast is on top of the open dialog").to.equal(false);
+        });
+        cy.contains("#ops-modal button", "Cancel").click();
+        cy.waitForModalToClose();
+    });
+});
