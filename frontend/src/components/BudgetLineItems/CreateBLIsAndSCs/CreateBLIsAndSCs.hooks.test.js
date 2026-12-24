@@ -2064,6 +2064,39 @@ describe("useCreateBLIsAndSCs", () => {
             page.remove();
         });
 
+        it("doesn't scroll for the Edit focus, so the row's smooth scroll to the form isn't cut short", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `<form id="budget-line-form"><input aria-label="first editable field" /></form>`;
+            document.body.append(page);
+            const focus = vi.spyOn(screen.getByRole("textbox", { name: "first editable field" }), "focus");
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+
+            expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+            page.remove();
+        });
+
+        it("lets the browser scroll to the row's Edit button after an update", () => {
+            const page = document.createElement("div");
+            page.innerHTML = `<button id="edit-100">Edit</button>`;
+            document.body.append(page);
+            const focus = vi.spyOn(screen.getByRole("button", { name: "Edit" }), "focus");
+            const { result } = renderSubject({ budgetLines: [savedLine] });
+            act(() => {
+                result.current.handleSetBudgetLineForEditingById(100);
+            });
+
+            act(() => {
+                result.current.handleEditBLI({ preventDefault: vi.fn() });
+            });
+
+            expect(focus).toHaveBeenCalledWith({ preventScroll: undefined });
+            page.remove();
+        });
+
         it("returns focus to the row's Edit button before raising the update toast", () => {
             const page = document.createElement("div");
             page.innerHTML = `<button id="edit-100">Edit</button>`;
