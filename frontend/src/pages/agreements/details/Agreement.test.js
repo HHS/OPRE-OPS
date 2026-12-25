@@ -37,6 +37,7 @@ vi.mock("./AgreementBudgetLines", () => ({
     default: (props) => (
         <div
             data-testid="agreement-budget-lines-mock"
+            data-contract-mod={String(props.isContractMod)}
             data-post-pre-award-locked={String(props.isPostPreAwardLocked)}
             data-agreement-fetching={String(props.isAgreementFetching)}
         />
@@ -812,7 +813,7 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
     };
     const preAwardInReview = { step_type: "PRE_AWARD", approval_requested: true, approval_status: null };
 
-    const renderWithTracker = async (tracker) => {
+    const renderWithTracker = async (tracker, tab = "") => {
         const opsAPI = await import("../../../api/opsAPI");
         opsAPI.useGetAgreementByIdQuery.mockReturnValue({
             data: awardedContract,
@@ -826,7 +827,7 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
         opsAPI.useGetAgreementContractModificationsByIdQuery.mockReturnValue({ data: [] });
         render(
             <Provider store={store}>
-                <MemoryRouter initialEntries={[`/agreements/${awardedContract.id}`]}>
+                <MemoryRouter initialEntries={[`/agreements/${awardedContract.id}${tab}`]}>
                     <Routes>
                         <Route
                             path="/agreements/:id/*"
@@ -863,6 +864,15 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
         expect(screen.getByText("Pre-Award Approval In Review")).toBeInTheDocument();
         expect(screen.queryByText("Modification Pre-Execution Approval In Review")).not.toBeInTheDocument();
         expect(screen.getByTestId("agreement-details-mock")).toHaveAttribute("data-contract-mod", "false");
+    });
+
+    it("tells the Budget Lines tab it's a contract mod, so its tooltips say Pre-Execution", async () => {
+        await renderWithTracker(
+            { status: "ACTIVE", award_type: "MODIFICATION", agreement_mod_id: 7, steps: [preAwardInReview] },
+            "/budget-lines"
+        );
+
+        expect(screen.getByTestId("agreement-budget-lines-mock")).toHaveAttribute("data-contract-mod", "true");
     });
 });
 
