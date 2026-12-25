@@ -146,7 +146,7 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         // Final Consensus Memo upload.
         cy.contains("h1", "Request Modification Pre-Execution Approval").should("be.visible");
         cy.get('[data-cy="agreement-meta-modification-date"]').should("contain", "TBD");
-        cy.get('[data-cy="agreement-meta-requisition-number"]').should("exist");
+        cy.get('[data-cy="agreement-meta-modification-requisition-number"]').should("exist");
         cy.contains("Upload Final Consensus Memo").should("not.exist");
     });
 
