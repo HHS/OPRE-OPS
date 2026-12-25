@@ -119,3 +119,20 @@ One row per AC, in AC order. `/finish-story` walks this table to capture proof f
 - a `default_procurement_tracker` row (auto-increment id 19) and its 6 step rows, with EVALUATION SKIPPED and step 1 ACTIVE
 
 No open PR changes seed data (checked 2026-12-24), so these IDs are free. Check again before committing. E2E specs that count agreements, trackers or mods may need updating: grep `frontend/cypress/e2e/` for agreement-list totals and the Procurement Dashboard counts.
+
+## Proof
+
+Review: `/ops-pr-review local` → NOT BLOCKING after 0 fix rounds (2026-12-24)
+Tested at: 2d1e5434e
+Plan fingerprint: b82a1d96e4cae2dc7de3cfee7342b74934e6e4be
+Captures: /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ (git-ignored, not committed)
+
+| AC | Result | Evidence |
+|----|--------|----------|
+| 1 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac1-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac1-after.png: agreement 533's step indicator reads Modification Planning, Review & Submit to Vendor, Clarification & Review, Pre-Execution, Execution |
+| 2 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac2-after.png: 5 accordions "1 of 5 Modification Planning" … "5 of 5 Execution"; no Pre-Solicitation, Solicitation or Evaluation text on the page |
+| 3 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac3-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac3-after.png: agreement 523 (As-Is) reads Modification Planning, Pre-Execution, Execution, numbered 1–3 "of 3" |
+| 4 | PASS | `test_mod_type_follows_the_bundled_edits` (7 cases) and `test_a_combined_mod_goes_through_the_most_steps_its_types_need` (5 cases: combinations with Modified LOE → 5 steps, the rest → 3) passed |
+| 5 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac5-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac5-step1-completed.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac5-requested.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac5-dd-review.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac5-after.png: as System Owner, completing Modification Planning moved the tracker straight to "2 of 3 Pre-Execution"; Request Pre-Execution Approval → Send to Approval; as Division Director, Review Request from the notification → Approve. The DB shows PRE_AWARD `pre_award_approval_status = APPROVED`. The step still shows "In Review for Pre-Execution Approval" after the DD approves, and keeps showing it until the Budget Team approves the requisition (unchanged existing flow, same as award trackers), so the plan's "shows as approved" wording is one step ahead |
+| 6 | PASS | `test_contract_mod_tracker_five_steps_migration.py`: 9 tests passed (each mod type and active step, entered data kept, As-Is unchanged, award and completed trackers untouched) |
+| 7 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac7-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/init-story-6712-447a17/.playwright-mcp/finish-story-6712/ac7-after.png: agreement 28 still reads Acquisition Planning, Pre-Solicitation, Solicitation, Evaluation, Pre-Award, Award, "1 of 6" … "6 of 6" with the old "Pre Solicitation"/"Pre Award" headings |
