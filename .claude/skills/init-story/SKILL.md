@@ -36,7 +36,7 @@ If the branch already exists remotely, check it out and pull instead. If the wor
 
 Extract the issue number from the branch name — the digits after `OPS-`. No need to ask.
 
-**Check for a stale main checkout.** A session in a worktree loads project skills from the main checkout, so if that checkout is behind origin/main, newer skills are missing. The main checkout is the first entry of `git worktree list --porcelain` (its `worktree`, `HEAD` and `branch` lines). Fetch first so the count is current:
+**In either case, check for a stale main checkout.** A session in a worktree loads project skills from the main checkout, so if that checkout is behind origin/main, newer skills are missing. The main checkout is the first entry of `git worktree list --porcelain` (its `worktree`, `HEAD` and `branch` lines). Fetch first so the count is current:
 
 ```bash
 git fetch origin main
