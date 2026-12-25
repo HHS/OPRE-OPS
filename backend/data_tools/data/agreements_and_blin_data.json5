@@ -1213,6 +1213,43 @@
         },
       ],
     },
+    // CONTRACT #533 (OPS-6712): an Awarded contract whose Modified LOE contract mod is in
+    // procurement, for manual testing of the 5-step mod tracker. Its tracker shows Modification
+    // Planning, Review & Submit to Vendor, Clarification & Review, Pre-Execution and Execution.
+    // Keep it free of E2E use.
+    {
+      id: 533,
+      name: "CONTRACT #533: Modified LOE Mod Tracker Test Contract (OPS-6712)",
+      nick_name: "MOD-LOE-TRACKER",
+      description: "Awarded contract with one OBLIGATED budget line and a Modified LOE contract modification in procurement, seeded for manual testing of the 5-step modification Procurement Tracker.",
+      product_service_code_id: 1,
+      agreement_reason: "NEW_REQ",
+      project_officer_id: 500,
+      alternate_project_officer_id: 522,
+      agreement_type: "CONTRACT",
+      project_id: 1002,
+      awarding_entity_id: 4,
+      created_by: 503,
+      contract_number: "CTMODLOE533",
+      vendor_id: 100,
+      delivered_status: false,
+      contract_type: "FIRM_FIXED_PRICE",
+      contract_category: "RESEARCH",
+      service_requirement_type: "SEVERABLE",
+      support_contacts: [],
+      start_date: "2026-10-01T14:00:00",
+      end_date: "2045-06-13T14:00:00",
+      psc_contract_specialist: "PSC Contract Specialist",
+      cotr_id: 520,
+      po_number: "PO-MODLOE-533",
+      task_order_number: "TO-MODLOE-533",
+      team_members: [
+        {
+          tablename: "ops_user",
+          id: 521,
+        },
+      ],
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 25,
@@ -1630,6 +1667,16 @@
       period_end: "2045-06-13T14:00:00",
       agreement_id: 532,
     },
+    {
+      // CONTRACT #533's one Services Component (5-step mod tracker fixture, OPS-6712).
+      id: 78,
+      number: 1,
+      optional: false,
+      description: "Research and Analysis",
+      period_start: "2026-10-01T14:00:00",
+      period_end: "2045-06-13T14:00:00",
+      agreement_id: 533,
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       id: 56,
@@ -1752,6 +1799,15 @@
       agreement_id: 523,
       mod_type: "AS_IS",
       mod_date: "2026-11-02",
+    },
+    {
+      // An approved Modified LOE contract mod on CONTRACT #533 (OPS-6712). Its procurement action
+      // (128) and tracker (the last default_procurement_tracker row) are in progress, so the
+      // Procurement Tracker tab shows all 5 mod steps, with step 4 (Evaluation) skipped.
+      id: 2,
+      agreement_id: 533,
+      mod_type: "MODIFIED_LOE",
+      mod_date: "2026-12-01",
     },
   ],
   procurement_action: [
@@ -2050,6 +2106,28 @@
       need_by_date: "2044-06-20",
       action_description: "Initial award for CONTRACT #532: Decline Keeps Edits Test Contract (OPS-6673)",
       comments: "Seeded for manual testing of a declined contract modification (OPS-6673).",
+      created_by: 503,
+    },
+    {
+      id: 127,
+      agreement_id: 533,
+      award_type: "NEW_AWARD",
+      status: "AWARDED",
+      date_awarded_obligated: "2044-06-20",
+      need_by_date: "2044-06-20",
+      action_description: "Initial award for CONTRACT #533: Modified LOE Mod Tracker Test Contract (OPS-6712)",
+      comments: "Seeded for manual testing of the 5-step contract mod tracker (OPS-6712).",
+      created_by: 503,
+    },
+    {
+      // Procurement action for CONTRACT #533's Modified LOE mod (agreement_mod 2, OPS-6712).
+      id: 128,
+      agreement_id: 533,
+      agreement_mod_id: 2,
+      award_type: "MODIFICATION",
+      status: "PLANNED",
+      action_description: "Modified LOE modification for CONTRACT #533: Modified LOE Mod Tracker Test Contract (OPS-6712)",
+      comments: "Seeded for manual testing of the 5-step contract mod tracker (OPS-6712).",
       created_by: 503,
     },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
@@ -19368,6 +19446,26 @@
       certified: false,
       closed: false,
     },
+    {
+      // CONTRACT #533's one OBLIGATED budget line (OPS-6712 5-step mod tracker fixture). Explicit
+      // id for the same reason as 90010 above.
+      id: 90019,
+      budget_line_item_type: "CONTRACT",
+      line_description: "LI 1",
+      comments: "",
+      can_id: 504,
+      created_by: 503,
+      agreement_id: 533,
+      amount: 500000.0,
+      status: "OBLIGATED",
+      date_needed: "2044-07-01T14:00:00",
+      proc_shop_fee_percentage: 0,
+      services_component_id: 78,
+      procurement_action_id: 127,
+      on_hold: false,
+      certified: false,
+      closed: false,
+    },
     // OPS-6195 test agreements 25-28: executing BLI edits without approval until Pre-Award.
     {
       budget_line_item_type: "CONTRACT",
@@ -20389,6 +20487,16 @@
       active_step_number: 1,
       created_by: 503,
     },
+    {
+      // Tracker for CONTRACT #533's Modified LOE mod (OPS-6712). This is the 19th row in this array,
+      // so its auto-increment id is 19 -- matching procurement_tracker_step.procurement_tracker_id below.
+      agreement_id: 533,
+      procurement_action: 128,
+      status: "ACTIVE",
+      tracker_type: "DEFAULT",
+      active_step_number: 1,
+      created_by: 503,
+    },
   ],
   procurement_tracker_step: [
     {
@@ -21315,6 +21423,50 @@
     },
     {
       procurement_tracker_id: 18,
+      step_number: 6,
+      step_class: "default_step",
+      step_type: "AWARD",
+      status: "PENDING",
+    },
+    {
+      // Steps for tracker 19 (CONTRACT #533 Modified LOE mod, OPS-6712): every mod skips step 4.
+      procurement_tracker_id: 19,
+      step_number: 1,
+      step_class: "default_step",
+      step_type: "ACQUISITION_PLANNING",
+      status: "ACTIVE",
+      step_start_date: "2026-12-01",
+    },
+    {
+      procurement_tracker_id: 19,
+      step_number: 2,
+      step_class: "default_step",
+      step_type: "PRE_SOLICITATION",
+      status: "PENDING",
+    },
+    {
+      procurement_tracker_id: 19,
+      step_number: 3,
+      step_class: "default_step",
+      step_type: "SOLICITATION",
+      status: "PENDING",
+    },
+    {
+      procurement_tracker_id: 19,
+      step_number: 4,
+      step_class: "default_step",
+      step_type: "EVALUATION",
+      status: "SKIPPED",
+    },
+    {
+      procurement_tracker_id: 19,
+      step_number: 5,
+      step_class: "default_step",
+      step_type: "PRE_AWARD",
+      status: "PENDING",
+    },
+    {
+      procurement_tracker_id: 19,
       step_number: 6,
       step_class: "default_step",
       step_type: "AWARD",

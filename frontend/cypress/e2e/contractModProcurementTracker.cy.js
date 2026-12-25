@@ -3,9 +3,11 @@
 import { BACKEND_DOMAIN, testLogin } from "./utils";
 
 // OPS-6513: when the Division Director approves a contract modification, the agreement's contract
-// mod gets a Procurement Tracker, and the Procurement Tracker tab opens on the most recent one. An
-// As-Is mod (budget lines moved from Planned to Executing, nothing else) needs only steps 1, 5 and
-// 6, so the tab shows just those three; every other mod shows all six. An agreement has one
+// mod gets a Procurement Tracker, and the Procurement Tracker tab opens on the most recent one. A
+// mod's tracker has its own 5 steps (OPS-6712): Modification Planning, Review & Submit to Vendor,
+// Clarification & Review, Pre-Execution and Execution. A Modified LOE mod goes through all 5; any
+// other mod (As-Is, Admin, De-obligation) only through Modification Planning, Pre-Execution and
+// Execution, so the tab shows just those three. An agreement has one
 // contract mod in procurement at a time: Start Modification stays off until its award is approved,
 // and an edit saved meanwhile joins the mod (retyping it) until its Pre-Award approval is requested.
 //
@@ -51,15 +53,14 @@ const expectSteps = (names) => {
     });
 };
 
-const AS_IS_STEPS = ["Acquisition Planning", "Pre-Award", "Award"];
+const SHORT_MOD_STEPS = ["Modification Planning", "Pre-Execution", "Execution"];
 
-const STEP_LABELS = {
-    ACQUISITION_PLANNING: "Acquisition Planning",
-    PRE_SOLICITATION: "Pre-Solicitation",
-    SOLICITATION: "Solicitation",
-    EVALUATION: "Evaluation",
-    PRE_AWARD: "Pre-Award",
-    AWARD: "Award"
+const MOD_STEP_LABELS = {
+    ACQUISITION_PLANNING: "Modification Planning",
+    PRE_SOLICITATION: "Review & Submit to Vendor",
+    SOLICITATION: "Clarification & Review",
+    PRE_AWARD: "Pre-Execution",
+    AWARD: "Execution"
 };
 
 describe("Procurement Tracker tab on an agreement with a contract mod (OPS-6513)", () => {
@@ -72,10 +73,19 @@ describe("Procurement Tracker tab on an agreement with a contract mod (OPS-6513)
             const required = [...tracker.steps]
                 .sort((a, b) => a.step_number - b.step_number)
                 .filter((step) => step.status !== "SKIPPED")
-                .map((step) => STEP_LABELS[step.step_type]);
+                .map((step) => MOD_STEP_LABELS[step.step_type]);
             visitTracker();
             expectSteps(required);
         });
+    });
+
+    // CONTRACT #533's seeded Modified LOE mod (OPS-6712), used only for manual testing and here.
+    it("shows a Modified LOE mod's 5 steps in order, numbered 1-5 of 5", () => {
+        testLogin("system-owner");
+        cy.visit("/agreements/533/procurement-tracker");
+        cy.contains("h2", "Procurement Tracker").should("be.visible");
+        expectSteps(Object.values(MOD_STEP_LABELS));
+        cy.contains('[data-cy^="step-builder-accordion-"]', "Evaluation").should("not.exist");
     });
 });
 
@@ -90,7 +100,7 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         });
     });
 
-    it("the seeded As-Is mod's tracker shows Acquisition Planning, Pre-Award and Award, numbered 1-3 of 3", () => {
+    it("the seeded As-Is mod's tracker shows Modification Planning, Pre-Execution and Execution, numbered 1-3 of 3", () => {
         getNewestTracker();
         cy.get("@newestTracker").then((tracker) => {
             expect(tracker.mod_type).to.eq("AS_IS");
@@ -99,13 +109,13 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
             ).to.deep.eq([2, 3, 4]);
         });
         visitTracker();
-        expectSteps(AS_IS_STEPS);
+        expectSteps(SHORT_MOD_STEPS);
         cy.get(".step-builder-accordion__step-number").then(($numbers) => {
             expect([...$numbers].map((number) => number.textContent.trim())).to.deep.eq(["1", "2", "3"]);
         });
-        cy.contains('[data-cy^="step-builder-accordion-"]', "Pre Solicitation").should("not.exist");
+        cy.contains('[data-cy^="step-builder-accordion-"]', "Review & Submit to Vendor").should("not.exist");
 
-        // Completing step 1 moves the tracker straight to Pre-Award, shown as step 2 of 3.
+        // Completing step 1 moves the tracker straight to Pre-Execution, shown as step 2 of 3.
         cy.get("@newestTracker").then((tracker) => {
             const stepOne = tracker.steps.find((step) => step.step_number === 1);
             testLogin("system-owner");
@@ -124,17 +134,17 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
             );
         });
         visitTracker();
-        cy.get('[data-cy="step-indicator"] .usa-step-indicator__segment--current').should("contain", "Pre-Award");
+        cy.get('[data-cy="step-indicator"] .usa-step-indicator__segment--current').should("contain", "Pre-Execution");
         cy.get('[data-cy="step-indicator"] .usa-step-indicator__segment--complete').should("have.length", 1);
 
-        // Pre-Award approval can be requested: the skipped Evaluation step doesn't block it.
+        // Pre-Execution approval can be requested: the skipped Evaluation step doesn't block it.
         cy.visit(`/agreements/${AGREEMENT_ID}/pre-award-approval`);
         cy.contains("Step 4 Not Completed").should("not.exist");
         cy.get('[data-cy="send-to-approval-btn"]').should("be.enabled");
 
         // It's the page's modification version: the mod's own (still TBD) Modification terms, and no
         // Final Consensus Memo upload.
-        cy.contains("h1", "Request Modification Pre-Award Approval").should("be.visible");
+        cy.contains("h1", "Request Modification Pre-Execution Approval").should("be.visible");
         cy.get('[data-cy="agreement-meta-modification-date"]').should("contain", "TBD");
         cy.get('[data-cy="agreement-meta-requisition-number"]').should("exist");
         cy.contains("Upload Final Consensus Memo").should("not.exist");
@@ -177,7 +187,7 @@ describe("An edit saved while a contract mod is in procurement joins it (OPS-651
         });
     });
 
-    it("a COR change turns the As-Is mod into an Admin mod with all six steps, with no Start Modification", () => {
+    it("a COR change turns the As-Is mod into an Admin mod, still with 3 steps, with no Start Modification", () => {
         // Start an As-Is mod: execute one Planned line, approved by the Division Director.
         testLogin("system-owner");
         apiRequest({
@@ -238,7 +248,10 @@ describe("An edit saved while a contract mod is in procurement joins it (OPS-651
                     const tracker = response.body.data[0];
                     expect(tracker.id, "same tracker").to.eq(before.id);
                     expect(tracker.mod_type).to.eq("ADMIN");
-                    expect(tracker.steps.filter((step) => step.status === "SKIPPED")).to.have.length(0);
+                    // As-Is with an Admin change still needs only 3 steps (OPS-6712).
+                    expect(
+                        tracker.steps.filter((step) => step.status === "SKIPPED").map((step) => step.step_number)
+                    ).to.deep.eq([2, 3, 4]);
                 }
             );
         });
@@ -250,6 +263,6 @@ describe("An edit saved while a contract mod is in procurement joins it (OPS-651
         cy.get('[data-cy="start-modification-btn"]').should("be.disabled");
         cy.visit(`/agreements/${JOIN_AGREEMENT_ID}/procurement-tracker`);
         cy.contains("h2", "Procurement Tracker").should("be.visible");
-        expectSteps(Object.values(STEP_LABELS));
+        expectSteps(SHORT_MOD_STEPS);
     });
 });
