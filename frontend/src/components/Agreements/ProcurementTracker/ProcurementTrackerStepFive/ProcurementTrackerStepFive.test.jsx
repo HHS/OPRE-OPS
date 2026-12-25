@@ -2246,6 +2246,13 @@ describe("ProcurementTrackerStepFive", () => {
             expect(screen.queryByText(/Final Consensus Memo/)).not.toBeInTheDocument();
         });
 
+        it("asks for Pre-Execution Approval instead of Pre-Award Approval (OPS-6712)", () => {
+            renderStep({});
+
+            expect(screen.getByRole("button", { name: "Request Pre-Execution Approval" })).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: /Pre-Award/ })).not.toBeInTheDocument();
+        });
+
         it("shows the mod's Target Completion Date hint", () => {
             renderStep({ target_completion_date: null });
 
@@ -2257,7 +2264,7 @@ describe("ProcurementTrackerStepFive", () => {
 
             expect(
                 screen.getByText(
-                    "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
                 )
             ).toBeInTheDocument();
         });
@@ -2267,7 +2274,7 @@ describe("ProcurementTrackerStepFive", () => {
 
             expect(
                 screen.getByText(
-                    "This agreement modification has been declined for Pre-Award. Please make any necessary changes and resubmit for approval above."
+                    "This agreement modification has been declined for Pre-Execution. Please make any necessary changes and resubmit for approval above."
                 )
             ).toBeInTheDocument();
         });
@@ -2277,7 +2284,7 @@ describe("ProcurementTrackerStepFive", () => {
 
             expect(
                 screen.getByText(
-                    "This agreement modification has been approved for Pre-Award. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker."
+                    "This agreement modification has been approved for Pre-Execution. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker."
                 )
             ).toBeInTheDocument();
         });

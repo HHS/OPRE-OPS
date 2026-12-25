@@ -1578,7 +1578,7 @@ describe("ProcurementTrackerStepTwo", () => {
 
     describe("Contract mod wording", () => {
         const MOD_TEXT =
-            "The COR will revise the acquisition package in response to Procurement Shop review comments and complete any required reviews and approvals. Once the package is finalized, the COR will upload the final and signed versions and check this step as complete.";
+            "The COR will work with the Contracting Officer on any feedback from the Procurement Shop and make edits to the modification package if needed. Once the package has been sent to the vendor, the COR will check this step as complete.";
 
         const renderStep = (stepStatus, props = {}) =>
             render(
@@ -1605,10 +1605,23 @@ describe("ProcurementTrackerStepTwo", () => {
             expect(screen.queryByText(/Edit the pre-solicitation package/)).not.toBeInTheDocument();
         });
 
-        it("keeps the checkbox wording on the mod's step", () => {
+        it("uses Review & Submit to Vendor's checkbox wording on the mod's step (OPS-6712)", () => {
             renderStep("ACTIVE");
 
-            expect(screen.getByLabelText(/pre-solicitation package has been finalized/i)).toBeInTheDocument();
+            expect(
+                screen.getByLabelText("The modification package has been reviewed and sent to the vendor")
+            ).toBeInTheDocument();
+            expect(screen.queryByLabelText(/pre-solicitation package has been finalized/i)).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("doesn't ask for a Draft Solicitation Date on the mod's %s step (OPS-6712)", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.queryByText(/Draft Solicitation Date/)).not.toBeInTheDocument();
         });
 
         it("shows the mod's Target Completion Date hint", () => {

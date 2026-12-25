@@ -606,7 +606,7 @@ describe("RequestPreAwardApproval", () => {
             render(<RequestPreAwardApproval />);
 
             expect(
-                screen.getByRole("heading", { level: 1, name: "Request Modification Pre-Award Approval" })
+                screen.getByRole("heading", { level: 1, name: "Request Modification Pre-Execution Approval" })
             ).toBeInTheDocument();
             expect(
                 screen.getByText(/Review the agreement details to make sure everything looks up to date\./)
@@ -633,10 +633,10 @@ describe("RequestPreAwardApproval", () => {
             });
             render(<RequestPreAwardApproval />);
 
-            expect(screen.getByText("Modification Pre-Award Approval In Review")).toBeInTheDocument();
+            expect(screen.getByText("Modification Pre-Execution Approval In Review")).toBeInTheDocument();
             expect(
                 screen.getByText(
-                    "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
                 )
             ).toBeInTheDocument();
         });

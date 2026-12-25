@@ -22,6 +22,20 @@ export const PROCUREMENT_STEP_LABELS = Object.freeze({
  */
 export const PROCUREMENT_STEP_ORDER = Object.freeze(Object.keys(PROCUREMENT_STEP_LABELS));
 
+/**
+ * Display names for a contract mod's tracker steps, by step type (OPS-6712). A mod reuses the award
+ * step rows but has its own five steps; it always skips EVALUATION, which has no mod step.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const MOD_PROCUREMENT_STEP_LABELS = Object.freeze({
+    ACQUISITION_PLANNING: "Modification Planning",
+    PRE_SOLICITATION: "Review & Submit to Vendor",
+    SOLICITATION: "Clarification & Review",
+    EVALUATION: "Evaluation",
+    PRE_AWARD: "Pre-Execution",
+    AWARD: "Execution"
+});
+
 /** A contract mod's Modification #: P00001 to P00020 (OPS-5892). */
 const MOD_NUMBER_PATTERN = /^P(\d{5})$/;
 const MAX_MOD_NUMBER = 20;
@@ -110,8 +124,16 @@ export const getCurrentTrackerPerAgreement = (trackers) => {
 };
 
 /**
- * The steps this tracker's procurement cycle needs, in order. An As-Is contract mod skips steps
- * 2-4, so it has three (OPS-6513); every other tracker has all six.
+ * The step names for a tracker, by step type: a contract mod's own names, or the award's.
+ * @param {ProcurementTracker | undefined | null} tracker
+ * @returns {Readonly<Record<string, string>>}
+ */
+export const getProcurementStepLabels = (tracker) =>
+    isContractModTracker(tracker) ? MOD_PROCUREMENT_STEP_LABELS : PROCUREMENT_STEP_LABELS;
+
+/**
+ * The steps this tracker's procurement cycle needs, in order. A contract mod skips step 4, and
+ * steps 2-3 too unless it's Modified LOE, so it has five or three (OPS-6712); an award has all six.
  * @param {ProcurementTracker | undefined | null} tracker
  * @returns {ProcurementTracker["steps"]}
  */
@@ -122,7 +144,8 @@ export const getRequiredSteps = (tracker) =>
 
 /**
  * The step types this tracker's procurement cycle needs, in order: every type except the ones the
- * tracker marks SKIPPED (steps 2-4 of an As-Is contract mod, OPS-6513). With no tracker, all six.
+ * tracker marks SKIPPED (step 4 of every contract mod, and 2-3 of all but Modified LOE, OPS-6712).
+ * With no tracker, all six.
  * @param {ProcurementTracker | undefined | null} tracker
  * @returns {string[]}
  */

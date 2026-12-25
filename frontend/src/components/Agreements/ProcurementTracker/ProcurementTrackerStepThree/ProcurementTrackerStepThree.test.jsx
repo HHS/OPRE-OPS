@@ -2105,7 +2105,7 @@ describe("ProcurementTrackerStepThree", () => {
 
     describe("Contract mod wording", () => {
         const MOD_TEXT =
-            "Once the Procurement Shop has posted the solicitation, the COR will enter the Solicitation Start and End Dates. After vendor questions have been answered, the solicitation has closed, and all proposals have been received, the COR will check this step as complete.";
+            "The vendor will review the modification package and send back the budget and any edits or questions. The COR and Contracting Officer will answer the questions and make edits if needed, then the COR will check this step as complete.";
 
         const renderStep = (stepStatus, props = {}) =>
             render(
@@ -2132,10 +2132,46 @@ describe("ProcurementTrackerStepThree", () => {
             expect(screen.queryByText(/on the street/)).not.toBeInTheDocument();
         });
 
-        it("keeps the checkbox wording on the mod's step", () => {
+        it("uses Clarification & Review's checkbox wording on the mod's step (OPS-6712)", () => {
             renderStep("ACTIVE");
 
-            expect(screen.getByLabelText(/The Solicitation is closed to vendors/)).toBeInTheDocument();
+            expect(
+                screen.getByLabelText(
+                    "The vendor's questions have been answered and any edits to the modification package have been made"
+                )
+            ).toBeInTheDocument();
+            expect(screen.queryByLabelText(/The Solicitation is closed to vendors/)).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("doesn't ask for a solicitation period on the mod's %s step (OPS-6712)", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.queryByText(/Solicitation Period/)).not.toBeInTheDocument();
+        });
+
+        const completeWithoutSolicitationDates = (isContractMod) => {
+            useProcurementTrackerStepThree.mockReturnValue({
+                ...defaultHookReturn,
+                isSolicitationClosed: true,
+                selectedUser: { id: 123 },
+                step3DateCompleted: "01/15/2024",
+                solicitationPeriodStartDate: "",
+                solicitationPeriodEndDate: ""
+            });
+            renderStep("ACTIVE", { isContractMod });
+            return screen.getByRole("button", { name: /complete step 3/i });
+        };
+
+        it("can be completed without solicitation dates on a contract mod (OPS-6712)", () => {
+            expect(completeWithoutSolicitationDates(true)).toBeEnabled();
+        });
+
+        it("still needs solicitation dates to complete an initial award's step", () => {
+            expect(completeWithoutSolicitationDates(false)).toBeDisabled();
         });
 
         it("keeps the initial award's wording without the flag", () => {

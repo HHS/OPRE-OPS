@@ -70,8 +70,9 @@ export const RequestPreAwardApproval = () => {
         awardRecord,
         modificationRecord
     } = useRequestPreAwardApproval(agreementId);
-    // A contract mod's Pre-Award request is the page's modification version (OPS-6513).
-    const pageTitle = isContractMod ? "Request Modification Pre-Award Approval" : "Request Pre-Award Approval";
+    // A contract mod's Pre-Award request is the page's modification version (OPS-6513); a mod calls
+    // the step Pre-Execution (OPS-6712).
+    const pageTitle = isContractMod ? "Request Modification Pre-Execution Approval" : "Request Pre-Award Approval";
 
     const pendingChangeRequests = useChangeRequestsForAgreement(agreementId);
     const [isChangesAlertVisible, setIsChangesAlertVisible] = React.useState(true);
@@ -168,9 +169,9 @@ export const RequestPreAwardApproval = () => {
 
             {isContractMod ? (
                 <p className="margin-y-3">
-                    Review the agreement details to make sure everything looks up to date. Once you receive Pre-Award
-                    approval from the Division Director(s), the Budget Team will add the Requisition # and Requisition
-                    Date. The agreement will be locked from editing until the contract is Awarded.
+                    Review the agreement details to make sure everything looks up to date. Once you receive
+                    Pre-Execution approval from the Division Director(s), the Budget Team will add the Requisition # and
+                    Requisition Date. The agreement will be locked from editing until the contract is Awarded.
                 </p>
             ) : (
                 <p className="margin-y-3">
@@ -186,11 +187,11 @@ export const RequestPreAwardApproval = () => {
                 <SimpleAlert
                     type="warning"
                     heading={
-                        isContractMod ? "Modification Pre-Award Approval In Review" : "Pre-Award Approval In Review"
+                        isContractMod ? "Modification Pre-Execution Approval In Review" : "Pre-Award Approval In Review"
                     }
                     message={
                         isContractMod
-                            ? "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                            ? "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
                             : "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
                     }
                     isClosable={false}

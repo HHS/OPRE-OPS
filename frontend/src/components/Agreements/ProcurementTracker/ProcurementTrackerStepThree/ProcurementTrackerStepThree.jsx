@@ -27,20 +27,27 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
 
+// A contract mod's step 3 is Clarification & Review (OPS-6712): the team's modification spec,
+// pending UX copy. There's no solicitation, so it asks only for who completed it, when, and notes.
 const MOD_INSTRUCTIONS =
-    "Once the Procurement Shop has posted the solicitation, the COR will enter the Solicitation Start and End Dates. After vendor questions have been answered, the solicitation has closed, and all proposals have been received, the COR will check this step as complete.";
+    "The vendor will review the modification package and send back the budget and any edits or questions. The COR and Contracting Officer will answer the questions and make edits if needed, then the COR will check this step as complete.";
 
 const STEP_COPY = {
     award: {
         instructions:
             "Once the Procurement Shop has posted the Solicitation and it’s “on the street”, enter the Solicitation Start and End Dates. After all proposals are received, vendor questions have been answered, and evaluations are starting, check this step as complete.",
         completedInstructions:
-            "The Procurement Shop posts the solicitation on the street for vendors to respond. Track the solicitation period dates and update when the posting is complete. Solicitation documents should be uploaded to the Documents Tab."
+            "The Procurement Shop posts the solicitation on the street for vendors to respond. Track the solicitation period dates and update when the posting is complete. Solicitation documents should be uploaded to the Documents Tab.",
+        checkbox:
+            "The Solicitation is closed to vendors, vendor questions have been answered, and evaluations can start",
+        hasSolicitationPeriod: true
     },
     mod: {
         instructions: MOD_INSTRUCTIONS,
         // Not in the designs: the completed view repeats the active step's instructions.
-        completedInstructions: MOD_INSTRUCTIONS
+        completedInstructions: MOD_INSTRUCTIONS,
+        checkbox: "The vendor's questions have been answered and any edits to the modification package have been made",
+        hasSolicitationPeriod: false
     }
 };
 
@@ -109,7 +116,8 @@ const ProcurementTrackerStepThree = ({
 
     const hasEnteredSolicitationDates = !!solicitationPeriodStartDate && !!solicitationPeriodEndDate;
 
-    const missingSolicitationDates = !hasSavedSolicitationDates && !hasEnteredSolicitationDates;
+    const missingSolicitationDates =
+        copy.hasSolicitationPeriod && !hasSavedSolicitationDates && !hasEnteredSolicitationDates;
 
     const disableStep3Buttons =
         isDisabled ||
@@ -151,24 +159,23 @@ const ProcurementTrackerStepThree = ({
                                 className="margin-right-1 flex-shrink-0 text-primary-darker"
                                 aria-hidden="true"
                             />
-                            <p className="margin-y-0">
-                                The Solicitation is closed to vendors, vendor questions have been answered, and
-                                evaluations can start
-                            </p>
+                            <p className="margin-y-0">{copy.checkbox}</p>
                         </div>
                     )}
                     <dl className="display-flex flex-wrap">
-                        <div>
-                            <TermTag
-                                term="Solicitation Period - Start"
-                                description={solicitationStartDateLabel || "TBD"}
-                                className="margin-right-4"
-                            />
-                            <TermTag
-                                term="Solicitation Period - End"
-                                description={solicitationEndDateLabel || "TBD"}
-                            />
-                        </div>
+                        {copy.hasSolicitationPeriod && (
+                            <div>
+                                <TermTag
+                                    term="Solicitation Period - Start"
+                                    description={solicitationStartDateLabel || "TBD"}
+                                    className="margin-right-4"
+                                />
+                                <TermTag
+                                    term="Solicitation Period - End"
+                                    description={solicitationEndDateLabel || "TBD"}
+                                />
+                            </div>
+                        )}
                         <div>
                             <TermTag
                                 term="Completed By"
@@ -191,76 +198,78 @@ const ProcurementTrackerStepThree = ({
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
                         <p>{copy.instructions}</p>
-                        <div className="display-flex flex-align-end margin-bottom-2">
-                            {stepThreeData?.solicitation_period_start_date &&
-                            stepThreeData?.solicitation_period_end_date ? (
-                                <div className="display-flex">
-                                    <TermTag
-                                        term="Solicitation Period - Start"
-                                        description={solicitationStartDateLabel}
-                                        className="margin-right-4"
-                                    />
-                                    <TermTag
-                                        term="Solicitation Period - End"
-                                        description={solicitationEndDateLabel}
-                                    />
-                                </div>
-                            ) : (
-                                <div className="display-flex flex-align-end width-tablet">
-                                    <MemoizedDatePicker
-                                        id="solicitation-period-start-date"
-                                        name="solicitationPeriodStartDate"
-                                        label="Solicitation Period - Start"
-                                        hint="mm/dd/yyyy"
-                                        value={solicitationPeriodStartDate}
-                                        messages={validatorRes.getErrors("solicitationPeriodStartDate") || []}
-                                        onChange={(/** @type {any} */ e) => {
-                                            const nextStartDate = e.target.value;
-                                            runValidate("solicitationPeriodStartDate", nextStartDate);
-                                            runValidate("solicitationPeriodEndDate", solicitationPeriodEndDate, {
-                                                solicitationPeriodStartDate: nextStartDate
-                                            });
-                                            setSolicitationPeriodStartDate(nextStartDate);
-                                        }}
-                                        isDisabled={isDisabled}
-                                    />
+                        {copy.hasSolicitationPeriod && (
+                            <div className="display-flex flex-align-end margin-bottom-2">
+                                {stepThreeData?.solicitation_period_start_date &&
+                                stepThreeData?.solicitation_period_end_date ? (
+                                    <div className="display-flex">
+                                        <TermTag
+                                            term="Solicitation Period - Start"
+                                            description={solicitationStartDateLabel}
+                                            className="margin-right-4"
+                                        />
+                                        <TermTag
+                                            term="Solicitation Period - End"
+                                            description={solicitationEndDateLabel}
+                                        />
+                                    </div>
+                                ) : (
+                                    <div className="display-flex flex-align-end width-tablet">
+                                        <MemoizedDatePicker
+                                            id="solicitation-period-start-date"
+                                            name="solicitationPeriodStartDate"
+                                            label="Solicitation Period - Start"
+                                            hint="mm/dd/yyyy"
+                                            value={solicitationPeriodStartDate}
+                                            messages={validatorRes.getErrors("solicitationPeriodStartDate") || []}
+                                            onChange={(/** @type {any} */ e) => {
+                                                const nextStartDate = e.target.value;
+                                                runValidate("solicitationPeriodStartDate", nextStartDate);
+                                                runValidate("solicitationPeriodEndDate", solicitationPeriodEndDate, {
+                                                    solicitationPeriodStartDate: nextStartDate
+                                                });
+                                                setSolicitationPeriodStartDate(nextStartDate);
+                                            }}
+                                            isDisabled={isDisabled}
+                                        />
 
-                                    <MemoizedDatePicker
-                                        id="solicitation-period-end-date"
-                                        name="solicitationPeriodEndDate"
-                                        className="margin-left-3"
-                                        label="Solicitation Period - End"
-                                        hint="mm/dd/yyyy"
-                                        value={solicitationPeriodEndDate}
-                                        messages={validatorRes.getErrors("solicitationPeriodEndDate") || []}
-                                        onChange={(/** @type {any} */ e) => {
-                                            const nextEndDate = e.target.value;
-                                            runValidate("solicitationPeriodEndDate", nextEndDate);
-                                            setSolicitationPeriodEndDate(nextEndDate);
-                                        }}
-                                        isDisabled={isDisabled}
-                                    />
+                                        <MemoizedDatePicker
+                                            id="solicitation-period-end-date"
+                                            name="solicitationPeriodEndDate"
+                                            className="margin-left-3"
+                                            label="Solicitation Period - End"
+                                            hint="mm/dd/yyyy"
+                                            value={solicitationPeriodEndDate}
+                                            messages={validatorRes.getErrors("solicitationPeriodEndDate") || []}
+                                            onChange={(/** @type {any} */ e) => {
+                                                const nextEndDate = e.target.value;
+                                                runValidate("solicitationPeriodEndDate", nextEndDate);
+                                                setSolicitationPeriodEndDate(nextEndDate);
+                                            }}
+                                            isDisabled={isDisabled}
+                                        />
 
-                                    <button
-                                        type="button"
-                                        className="usa-button usa-button--unstyled margin-bottom-1 margin-left-2"
-                                        data-cy="solicitation-dates-save-btn"
-                                        disabled={isSolicitationDatesSaveDisabled || !stepThreeData?.id}
-                                        onClick={() => {
-                                            if (!stepThreeData?.id) {
-                                                window.alert(
-                                                    "Unable to save solicitation dates because this tracker step is not initialized."
-                                                );
-                                                return;
-                                            }
-                                            handleSolicitationDatesSubmit(stepThreeData.id);
-                                        }}
-                                    >
-                                        Save
-                                    </button>
-                                </div>
-                            )}
-                        </div>
+                                        <button
+                                            type="button"
+                                            className="usa-button usa-button--unstyled margin-bottom-1 margin-left-2"
+                                            data-cy="solicitation-dates-save-btn"
+                                            disabled={isSolicitationDatesSaveDisabled || !stepThreeData?.id}
+                                            onClick={() => {
+                                                if (!stepThreeData?.id) {
+                                                    window.alert(
+                                                        "Unable to save solicitation dates because this tracker step is not initialized."
+                                                    );
+                                                    return;
+                                                }
+                                                handleSolicitationDatesSubmit(stepThreeData.id);
+                                            }}
+                                        >
+                                            Save
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         <div className="usa-checkbox margin-top-3">
                             <input
@@ -277,8 +286,7 @@ const ProcurementTrackerStepThree = ({
                                 className="usa-checkbox__label"
                                 htmlFor="step-3-checkbox"
                             >
-                                The Solicitation is closed to vendors, vendor questions have been answered, and
-                                evaluations can start
+                                {copy.checkbox}
                             </label>
                         </div>
                         <div className="display-flex flex-align-end">
@@ -365,10 +373,7 @@ const ProcurementTrackerStepThree = ({
                             className="margin-right-1 flex-shrink-0 text-primary-darker"
                             aria-hidden="true"
                         />
-                        <p className="margin-y-0">
-                            The Solicitation is closed to vendors, vendor questions have been answered, and evaluations
-                            can start
-                        </p>
+                        <p className="margin-y-0">{copy.checkbox}</p>
                     </div>
                     <dl
                         style={{
@@ -377,14 +382,18 @@ const ProcurementTrackerStepThree = ({
                             columnGap: "2rem"
                         }}
                     >
-                        <TermTag
-                            term="Solicitation Period - Start"
-                            description={solicitationStartDateLabel ?? undefined}
-                        />
-                        <TermTag
-                            term="Solicitation Period - End"
-                            description={solicitationEndDateLabel ?? undefined}
-                        />
+                        {copy.hasSolicitationPeriod && (
+                            <>
+                                <TermTag
+                                    term="Solicitation Period - Start"
+                                    description={solicitationStartDateLabel ?? undefined}
+                                />
+                                <TermTag
+                                    term="Solicitation Period - End"
+                                    description={solicitationEndDateLabel ?? undefined}
+                                />
+                            </>
+                        )}
                         <TermTag
                             term="Completed By"
                             description={step3CompletedByUserName ?? undefined}

@@ -131,7 +131,7 @@ class NoUpdatingCompletedProcurementStepRule(ValidationRule):
         return "No Updating Completed Procurement Step"
 
     def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
-        # A SKIPPED step (e.g. steps 2-4 of an As-Is contract mod, OPS-6513) isn't part of this
+        # A SKIPPED step (e.g. Evaluation on a contract mod, OPS-6712) isn't part of this
         # procurement cycle, so nothing on it can be filled in.
         if procurement_tracker_step.status == ProcurementTrackerStepStatus.SKIPPED:
             raise ValidationError({"status": "Cannot update a procurement tracker step that is skipped."})
@@ -704,7 +704,7 @@ class Step4CompletionRequiredForApprovalRequestRule(ValidationRule):
                 }
             )
 
-        # Step 4 must be completed, or skipped by this cycle (an As-Is contract mod, OPS-6513)
+        # Step 4 must be completed, or skipped by this cycle (every contract mod skips it, OPS-6712)
         if step_4.status not in (ProcurementTrackerStepStatus.COMPLETED, ProcurementTrackerStepStatus.SKIPPED):
             raise ValidationError(
                 {

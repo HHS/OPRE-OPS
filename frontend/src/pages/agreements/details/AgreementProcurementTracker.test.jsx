@@ -1833,7 +1833,70 @@ describe("AgreementProcurementTracker", () => {
         });
     });
 
-    describe("As-Is contract mod tracker (OPS-6513)", () => {
+    describe("Modified LOE contract mod tracker (OPS-6712)", () => {
+        const step = (id, stepNumber, stepType, status) => ({
+            id,
+            step_number: stepNumber,
+            step_type: stepType,
+            status
+        });
+        const renderLoeTracker = () => {
+            useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                data: {
+                    data: [
+                        {
+                            id: 3,
+                            agreement_id: 13,
+                            status: "ACTIVE",
+                            award_type: "MODIFICATION",
+                            agreement_mod_id: 8,
+                            mod_type: "MODIFIED_LOE",
+                            budget_line_item_ids: [2],
+                            active_step_number: 1,
+                            created_on: "2026-12-01T00:00:00.000Z",
+                            steps: [
+                                step(201, 1, "ACQUISITION_PLANNING", "ACTIVE"),
+                                step(202, 2, "PRE_SOLICITATION", "PENDING"),
+                                step(203, 3, "SOLICITATION", "PENDING"),
+                                step(204, 4, "EVALUATION", "SKIPPED"),
+                                step(205, 5, "PRE_AWARD", "PENDING"),
+                                step(206, 6, "AWARD", "PENDING")
+                            ]
+                        }
+                    ]
+                },
+                isLoading: false,
+                isError: false
+            });
+            renderWithProviders(<AgreementProcurementTracker agreement={mockAgreement} />);
+        };
+
+        it("shows the 5 modification steps in order in the step indicator", () => {
+            renderLoeTracker();
+
+            const indicator = screen.getByTestId("step-indicator");
+            expect(indicator).toHaveAttribute(
+                "data-steps",
+                "Modification Planning|Review & Submit to Vendor|Clarification & Review|Pre-Execution|Execution"
+            );
+            expect(indicator).toHaveTextContent("Step 1 of 5");
+        });
+
+        it("renders one accordion per step, numbered 1-5 of 5, with no Evaluation step", () => {
+            renderLoeTracker();
+
+            const headings = screen.getAllByTestId("accordion-heading").map((heading) => heading.textContent);
+            expect(headings).toHaveLength(5);
+            expect(headings[0]).toMatch(/1\s*of 5\s*Modification Planning/);
+            expect(headings[1]).toMatch(/2\s*of 5\s*Review & Submit to Vendor/);
+            expect(headings[2]).toMatch(/3\s*of 5\s*Clarification & Review/);
+            expect(headings[3]).toMatch(/4\s*of 5\s*Pre-Execution/);
+            expect(headings[4]).toMatch(/5\s*of 5\s*Execution/);
+            expect(screen.queryByTestId("step-builder-heading-204")).not.toBeInTheDocument();
+        });
+    });
+
+    describe("As-Is contract mod tracker (OPS-6513, OPS-6712)", () => {
         const step = (id, stepNumber, stepType, status) => ({
             id,
             step_number: stepNumber,
@@ -1896,22 +1959,22 @@ describe("AgreementProcurementTracker", () => {
             ).toBeInTheDocument();
         });
 
-        it("shows only the three required steps in the step indicator, by name", () => {
+        it("shows only the three required steps in the step indicator, by the mod's step names", () => {
             renderModTracker(1);
 
             const indicator = screen.getByTestId("step-indicator");
-            expect(indicator).toHaveAttribute("data-steps", "Acquisition Planning|Pre-Award|Award");
+            expect(indicator).toHaveAttribute("data-steps", "Modification Planning|Pre-Execution|Execution");
             expect(indicator).toHaveTextContent("Step 1 of 3");
         });
 
-        it("renders one accordion per required step, numbered 1-3 of 3", () => {
+        it("renders one accordion per required step, numbered 1-3 of 3, by the mod's step names", () => {
             renderModTracker(1);
 
             const headings = screen.getAllByTestId("accordion-heading").map((heading) => heading.textContent);
             expect(headings).toHaveLength(3);
-            expect(headings[0]).toMatch(/1\s*of 3/);
-            expect(headings[1]).toMatch(/2\s*of 3/);
-            expect(headings[2]).toMatch(/3\s*of 3/);
+            expect(headings[0]).toMatch(/1\s*of 3\s*Modification Planning/);
+            expect(headings[1]).toMatch(/2\s*of 3\s*Pre-Execution/);
+            expect(headings[2]).toMatch(/3\s*of 3\s*Execution/);
             expect(screen.queryByTestId("step-builder-heading-102")).not.toBeInTheDocument();
             expect(screen.queryByTestId("step-builder-heading-104")).not.toBeInTheDocument();
         });

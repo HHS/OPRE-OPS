@@ -17,7 +17,7 @@ import useUnsavedChangesBlocker from "../../../hooks/useUnsavedChangesBlocker.ho
 import SaveChangesAndExitModal from "../../../components/UI/Modals/SaveChangesAndExitModal";
 import { PROCUREMENT_TRACKER_STATUS } from "../../../components/Agreements/ProcurementTracker/ProcurementTracker.constants";
 import {
-    PROCUREMENT_STEP_LABELS,
+    getProcurementStepLabels,
     PROCUREMENT_STEP_ORDER,
     getRequiredStepTypes,
     getRequiredSteps,
@@ -162,12 +162,14 @@ const AgreementProcurementTracker = ({ agreement }) => {
         status: "PENDING"
     }));
 
-    // Only the steps this cycle needs are shown: an As-Is contract mod skips steps 2-4 (OPS-6513),
-    // so its indicator and accordions list Acquisition Planning, Pre-Award and Award as steps 1-3
-    // of 3. Every other tracker shows all six.
+    // Only the steps this cycle needs are shown, under the cycle's own names (OPS-6712): a Modified
+    // LOE contract mod lists Modification Planning, Review & Submit to Vendor, Clarification &
+    // Review, Pre-Execution and Execution as steps 1-5 of 5; any other mod lists Modification
+    // Planning, Pre-Execution and Execution as 1-3 of 3. An award's tracker shows all six.
     const requiredStepTypes = getRequiredStepTypes(displayTracker);
     const stepsToRender = displayTracker ? getRequiredSteps(displayTracker) : defaultSteps;
-    const stepNames = requiredStepTypes.map((stepType) => PROCUREMENT_STEP_LABELS[stepType]);
+    const stepLabels = getProcurementStepLabels(displayTracker);
+    const stepNames = requiredStepTypes.map((stepType) => stepLabels[stepType]);
     const finalStepNumber = PROCUREMENT_STEP_ORDER.indexOf(requiredStepTypes[requiredStepTypes.length - 1]) + 1;
     /** A step's position among the shown steps (1-based), which is the number users see. */
     const displayNumberOf = (stepNumber) =>
@@ -268,6 +270,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                         ref={isCompletedStep ? completedStepRef : null}
                         step={step}
                         totalSteps={requiredStepTypes.length}
+                        // A mod's steps have their own names; an award's keep the step type's.
+                        label={isContractMod ? stepLabels[step.step_type] : undefined}
                         displayStepNumber={displayNumberOf(step.step_number)}
                         activeStepNumber={hasActiveTracker ? currentStep : undefined}
                         isReadOnly={!hasActiveTracker || isProcurementTeamOnly}
