@@ -69,7 +69,7 @@ describe("getContractModificationEditTerms", () => {
 
     it("describes a Services Component period change by the SC and its dates", () => {
         const edit = {
-            modification_type: "MODIFIED_LOE",
+            modification_type: "AGREEMENT_POP",
             services_component_id: 7,
             budget_line_item_id: null,
             field: "period_end",
@@ -77,7 +77,8 @@ describe("getContractModificationEditTerms", () => {
             new_value: "2027-03-31",
             services_component_display_name: "SC1"
         };
-        expect(pairs(getContractModificationEditTerms(edit)).slice(1)).toEqual([
+        expect(pairs(getContractModificationEditTerms(edit))).toEqual([
+            ["Modification Type", "Agreement PoP"],
             ["SC", "SC1"],
             ["Change To", expect.any(String)],
             ["From", "September 30, 2026"],
@@ -90,14 +91,15 @@ describe("getContractModificationEditTerms", () => {
         ["delete", null, "SC2", "Delete SC"]
     ])("describes a Services Component %s with the SC and no From/To", (field, newValue, oldValue, change) => {
         const edit = {
-            modification_type: "MODIFIED_LOE",
+            modification_type: "AGREEMENT_POP",
             services_component_id: 7,
             budget_line_item_id: null,
             field,
             old_value: oldValue,
             new_value: newValue
         };
-        expect(pairs(getContractModificationEditTerms(edit)).slice(1)).toEqual([
+        expect(pairs(getContractModificationEditTerms(edit))).toEqual([
+            ["Modification Type", "Agreement PoP"],
             ["SC", "SC2"],
             ["Change To", change]
         ]);

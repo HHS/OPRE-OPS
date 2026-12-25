@@ -21,6 +21,10 @@ class ModificationEditType(Enum):
     # types, nothing is applied when this is saved: the real BudgetLineItem.amount is never
     # touched, and the request only takes effect once a Division Director approves it (OPS-6489).
     DE_OBLIGATION = auto()
+    # A Services Component added, deleted or re-dated on an Awarded agreement (OPS-6714). It
+    # changes the agreement's period of performance, not an amount. Applied on save, like
+    # ADMIN_CHANGE; the row tracks that the contract still needs a modification for it.
+    AGREEMENT_POP = auto()
 
 
 # The field an ADMIN_CHANGE row records for a COR change (OPS-3153).

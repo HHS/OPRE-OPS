@@ -13,7 +13,7 @@ import styles from "./ContractModificationEditCard.module.scss";
 /**
  * @typedef {Object} ContractModificationEdit
  * @property {number} id
- * @property {string} [modification_type] - "MODIFIED_LOE" or "ADMIN_CHANGE". Omitted for a budget
+ * @property {string} [modification_type] - "MODIFIED_LOE", "AGREEMENT_POP", "ADMIN_CHANGE" or "DE_OBLIGATION". Omitted for a budget
  *   line selected to execute (Planned -> Executing): that's the approval action itself, not a
  *   tracked edit, so there's no modification type to show.
  * @property {number | null} budget_line_item_id

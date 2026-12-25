@@ -96,6 +96,9 @@ class ModType(Enum):
     # A modification whose edits are only de-obligation (OPS-6489). Not rendered in the frontend
     # today; added so a pure de-obligation request isn't mis-classified as AS_IS.
     DE_OBLIGATION = auto()
+    # A modification that only changes the agreement's period of performance -- adding, deleting
+    # or re-dating a Services Component -- with no budget line change (OPS-6714).
+    AGREEMENT_POP = auto()
 
 
 class AgreementClassification(Enum):

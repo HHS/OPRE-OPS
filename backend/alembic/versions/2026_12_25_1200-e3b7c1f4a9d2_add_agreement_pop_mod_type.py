@@ -1,0 +1,101 @@
+"""add agreement pop mod type
+
+OPS-6714: a Services Component added, deleted or re-dated on an Awarded agreement changes only the
+agreement's period of performance, so it becomes an Agreement PoP modification instead of a
+Modified Level of Effort one. Adds AGREEMENT_POP to both the modificationedittype enum (the edit's
+own type, shown on its card) and the modtype enum (the mod's type, which picks its tracker steps).
+
+Pending Services Component edits -- not yet in a modification -- were recorded as MODIFIED_LOE, so
+they are retyped to AGREEMENT_POP here. Edits already in a modification, and the modification's own
+mod_type, are left as they are: that request was made, and reviewed, as Modified LOE.
+
+Revision ID: e3b7c1f4a9d2
+Revises: 7a1e5c9d3b20
+Create Date: 2026-12-25 12:00:00.000000+00:00
+
+"""
+
+from typing import Sequence, Union
+
+from alembic import op
+from alembic_postgresql_enum import TableReference
+from alembic_postgresql_enum.sql_commands.indexes import TableIndex
+
+# revision identifiers, used by Alembic.
+revision: str = "e3b7c1f4a9d2"
+down_revision: Union[str, None] = "7a1e5c9d3b20"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+OLD_MOD_TYPES = ["NEW", "ADMIN", "AMOUNT_TBD", "AS_IS", "REPLACEMENT_AMOUNT_FINAL", "MODIFIED_LOE", "DE_OBLIGATION"]
+NEW_MOD_TYPES = OLD_MOD_TYPES + ["AGREEMENT_POP"]
+
+OLD_MODIFICATION_EDIT_TYPES = ["MODIFIED_LOE", "ADMIN_CHANGE", "DE_OBLIGATION"]
+NEW_MODIFICATION_EDIT_TYPES = OLD_MODIFICATION_EDIT_TYPES + ["AGREEMENT_POP"]
+
+# This index's WHERE clause compares against the modificationedittype enum, so syncing that
+# enum's values must recreate it (see 2026_11_18_1200-ceb87e4d5c89_add_de_obligation_support.py).
+PENDING_COR_INDEX = TableIndex(
+    name="ix_contract_modification_edit_one_pending_cor_change",
+    definition=(
+        "CREATE UNIQUE INDEX ix_contract_modification_edit_one_pending_cor_change "
+        "ON ops.contract_modification_edit USING btree (agreement_id) "
+        "WHERE ((modification_type = 'ADMIN_CHANGE'::modificationedittype) "
+        "AND ((field)::text = 'project_officer_id'::text) AND (agreement_mod_id IS NULL))"
+    ),
+)
+
+# A Services Component's own edit: an "Add SC", a delete, or a period-of-performance date.
+PENDING_SC_EDIT = "agreement_mod_id IS NULL AND services_component_id IS NOT NULL AND budget_line_item_id IS NULL"
+
+
+def _sync_mod_types(values) -> None:
+    op.sync_enum_values(
+        enum_schema="ops",
+        enum_name="modtype",
+        new_values=values,
+        affected_columns=[
+            TableReference(table_schema="ops", table_name="agreement_mod", column_name="mod_type"),
+            TableReference(table_schema="ops", table_name="agreement_mod_version", column_name="mod_type"),
+        ],
+        enum_values_to_rename=[],
+    )
+
+
+def _sync_modification_edit_types(values) -> None:
+    op.sync_enum_values(
+        enum_schema="ops",
+        enum_name="modificationedittype",
+        new_values=values,
+        affected_columns=[
+            TableReference(
+                table_schema="ops", table_name="contract_modification_edit", column_name="modification_type"
+            ),
+            TableReference(
+                table_schema="ops", table_name="contract_modification_edit_version", column_name="modification_type"
+            ),
+        ],
+        enum_values_to_rename=[],
+        indexes_to_recreate=[PENDING_COR_INDEX],
+    )
+
+
+def upgrade() -> None:
+    _sync_mod_types(NEW_MOD_TYPES)
+    _sync_modification_edit_types(NEW_MODIFICATION_EDIT_TYPES)
+    op.execute(
+        "UPDATE ops.contract_modification_edit SET modification_type = 'AGREEMENT_POP' "
+        f"WHERE modification_type = 'MODIFIED_LOE' AND {PENDING_SC_EDIT}"
+    )
+
+
+def downgrade() -> None:
+    # Everything that is AGREEMENT_POP was Modified LOE before this revision.
+    for table in ("contract_modification_edit", "contract_modification_edit_version"):
+        op.execute(
+            f"UPDATE ops.{table} SET modification_type = 'MODIFIED_LOE' WHERE modification_type = 'AGREEMENT_POP'"
+        )
+    for table in ("agreement_mod", "agreement_mod_version"):
+        op.execute(f"UPDATE ops.{table} SET mod_type = 'MODIFIED_LOE' WHERE mod_type = 'AGREEMENT_POP'")
+    _sync_modification_edit_types(OLD_MODIFICATION_EDIT_TYPES)
+    _sync_mod_types(OLD_MOD_TYPES)

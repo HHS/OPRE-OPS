@@ -6,7 +6,7 @@ vi.mock("../../../hooks/lookup.hooks", () => ({ useGetNameForCanId: () => "" }))
 
 const periodEdit = (field, oldValue, newValue) => ({
     id: 1,
-    modification_type: "MODIFIED_LOE",
+    modification_type: "AGREEMENT_POP",
     budget_line_item_id: null,
     services_component_id: 7,
     services_component_display_name: "SC2",
@@ -24,11 +24,16 @@ describe("ContractModificationEditCard — Services Component period of performa
     ])("shows a %s edit as its own card: SC, %s, From/To dates", (field, changeTo, oldValue, newValue, from, to) => {
         render(<ContractModificationEditCard edit={periodEdit(field, oldValue, newValue)} />);
 
+        expect(screen.getByText("Requested by")).toBeInTheDocument();
+        expect(screen.getByText("Basic User")).toBeInTheDocument();
+        expect(screen.getByText("Modification Type")).toBeInTheDocument();
+        // An SC change only moves the period of performance (OPS-6714).
+        expect(screen.getByText("Agreement PoP")).toBeInTheDocument();
+        expect(screen.queryByText("Modified Level of Effort")).not.toBeInTheDocument();
         expect(screen.getByText("SC2")).toBeInTheDocument();
         expect(screen.getByText(changeTo)).toBeInTheDocument();
         expect(screen.getByText(from)).toBeInTheDocument();
         expect(screen.getByText(to)).toBeInTheDocument();
-        expect(screen.getByText("Modified Level of Effort")).toBeInTheDocument();
         expect(screen.queryByText("BL ID")).not.toBeInTheDocument();
     });
 

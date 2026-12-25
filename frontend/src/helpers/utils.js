@@ -253,6 +253,7 @@ export const codesToDisplayText = {
     },
     modificationEditType: {
         MODIFIED_LOE: "Modified Level of Effort",
+        AGREEMENT_POP: "Agreement PoP",
         ADMIN_CHANGE: "Admin Change",
         DE_OBLIGATION: "De-obligation"
     },

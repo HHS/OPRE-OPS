@@ -1171,6 +1171,10 @@ def test_mod_type_follows_the_bundled_edits(edit_types, budget_line_items, expec
         ([ModificationEditType.ADMIN_CHANGE], [object()], 3),
         ([ModificationEditType.ADMIN_CHANGE, ModificationEditType.DE_OBLIGATION], [], 3),
         ([ModificationEditType.DE_OBLIGATION], [object()], 3),
+        # Agreement PoP skips the vendor steps unless a Modified LOE edit rides along (OPS-6714).
+        ([ModificationEditType.AGREEMENT_POP], [], 3),
+        ([ModificationEditType.AGREEMENT_POP, ModificationEditType.ADMIN_CHANGE], [object()], 3),
+        ([ModificationEditType.AGREEMENT_POP, ModificationEditType.MODIFIED_LOE], [], 5),
     ],
 )
 def test_a_combined_mod_goes_through_the_most_steps_its_types_need(edit_types, budget_line_items, expected_step_count):
@@ -1185,6 +1189,32 @@ def test_a_combined_mod_goes_through_the_most_steps_its_types_need(edit_types, b
     )
     skipped = skipped_step_types_for_mod(mod_type(request))
     assert len(set(ProcurementTrackerStepType) - skipped) == expected_step_count
+
+
+@pytest.mark.parametrize(
+    "edit_types, budget_line_items, expected",
+    [
+        ([ModificationEditType.AGREEMENT_POP], [], ModType.AGREEMENT_POP),
+        ([ModificationEditType.AGREEMENT_POP], [object()], ModType.AGREEMENT_POP),
+        # A Modified LOE edit, e.g. a budget line moved from Draft to Planned, needs the vendor steps.
+        ([ModificationEditType.AGREEMENT_POP, ModificationEditType.MODIFIED_LOE], [], ModType.MODIFIED_LOE),
+        ([ModificationEditType.MODIFIED_LOE, ModificationEditType.AGREEMENT_POP], [], ModType.MODIFIED_LOE),
+        # Admin and de-obligation edits don't relabel an Agreement PoP mod.
+        ([ModificationEditType.ADMIN_CHANGE, ModificationEditType.AGREEMENT_POP], [], ModType.AGREEMENT_POP),
+        ([ModificationEditType.AGREEMENT_POP, ModificationEditType.DE_OBLIGATION], [], ModType.AGREEMENT_POP),
+    ],
+)
+def test_agreement_pop_mod_type_is_outranked_only_by_modified_loe(edit_types, budget_line_items, expected):
+    """OPS-6714: Services Component changes make an Agreement PoP mod unless a Modified LOE edit
+    rides along."""
+    from types import SimpleNamespace
+
+    from ops_api.ops.services.contract_modification_requests import mod_type
+
+    request = SimpleNamespace(
+        edits=[SimpleNamespace(modification_type=t) for t in edit_types], budget_line_items=budget_line_items
+    )
+    assert mod_type(request) == expected
 
 
 def test_agreement_meta_says_why_the_cor_is_locked_while_its_change_is_in_review(
