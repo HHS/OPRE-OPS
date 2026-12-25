@@ -9,7 +9,7 @@ class PreAwardNotificationTitle:
     REQUISITION_APPROVED = "Pre-Award Requisition Approved"
     BUDGET_TEAM_REVIEW_REQUIRED = "Budget Team Requisition Review Required"
     # A contract mod's versions of the requester's outcome alerts (OPS-6513, per Figma).
-    MOD_APPROVAL_DECLINED = "Modification Pre-Award Declined"
+    MOD_APPROVAL_DECLINED = "Modification Pre-Execution Declined"
     MOD_REQUISITION_APPROVED = "Modification Pre-Execution Approved"
 
 

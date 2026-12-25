@@ -764,7 +764,7 @@ class ProcurementTrackerStepService:
             if self._is_contract_mod_step(step):
                 title = PreAwardNotificationTitle.MOD_APPROVAL_DECLINED
                 message = (
-                    "This agreement modification has been declined for Pre-Award. "
+                    "This agreement modification has been declined for Pre-Execution. "
                     "Please make any necessary changes and resubmit for approval."
                 )
             else:

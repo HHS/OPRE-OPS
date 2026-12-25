@@ -846,10 +846,10 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
             steps: [preAwardInReview]
         });
 
-        expect(screen.getByText("Modification Pre-Award Approval In Review")).toBeInTheDocument();
+        expect(screen.getByText("Modification Pre-Execution Approval In Review")).toBeInTheDocument();
         expect(
             screen.getByText(
-                "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
             )
         ).toBeInTheDocument();
     });
@@ -858,7 +858,7 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
         await renderWithTracker({ status: "ACTIVE", award_type: "NEW_AWARD", steps: [preAwardInReview] });
 
         expect(screen.getByText("Pre-Award Approval In Review")).toBeInTheDocument();
-        expect(screen.queryByText("Modification Pre-Award Approval In Review")).not.toBeInTheDocument();
+        expect(screen.queryByText("Modification Pre-Execution Approval In Review")).not.toBeInTheDocument();
     });
 });
 

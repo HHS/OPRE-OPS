@@ -204,7 +204,7 @@ export const RequestPreAwardApproval = () => {
                     changeRequests={pendingChangeRequests}
                     isAlertVisible={isChangesAlertVisible}
                     setIsAlertVisible={setIsChangesAlertVisible}
-                    message="There are changes pending approval from your Division Director. After they are approved, you can continue your request for Pre-Award Approval."
+                    message={`There are changes pending approval from your Division Director. After they are approved, you can continue your request for ${isContractMod ? "Pre-Execution" : "Pre-Award"} Approval.`}
                 />
             )}
 
@@ -408,7 +408,7 @@ export const RequestPreAwardApproval = () => {
                             !isStep4Completed
                                 ? "Step 4 (Evaluation) must be completed before requesting pre-award approval"
                                 : hasApprovalBeenRequested
-                                  ? "Pre-Award approval has already been requested"
+                                  ? `${isContractMod ? "Pre-Execution" : "Pre-Award"} approval has already been requested`
                                   : ""
                         }
                     >

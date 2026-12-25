@@ -295,7 +295,7 @@ export default function useRequestPreAwardApproval(agreementId) {
                 type: "success",
                 // A contract mod's copy comes from the Figma "COR Request Submitted" frame (OPS-6513).
                 heading: isContractMod
-                    ? "Agreement Modification Sent to Pre-Award Approval"
+                    ? "Agreement Modification Sent to Pre-Execution Approval"
                     : "Agreement Sent to Pre-Award Approval",
                 message: isContractMod
                     ? "This agreement has been successfully sent to your Division Director to review. After it's approved, you can continue your progress in the Procurement Tracker."

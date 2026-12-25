@@ -640,5 +640,37 @@ describe("RequestPreAwardApproval", () => {
                 )
             ).toBeInTheDocument();
         });
+
+        it("names Pre-Execution in the changes-in-review alert (OPS-6712)", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                hasBLIInReview: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(
+                screen.getByText(/After they are approved, you can continue your request for Pre-Execution Approval/)
+            ).toBeInTheDocument();
+        });
+
+        it("names Pre-Execution on Send to Approval once approval was requested (OPS-6712)", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                isApprovalPending: true,
+                hasApprovalBeenRequested: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toHaveAttribute(
+                "title",
+                "Pre-Execution approval has already been requested"
+            );
+        });
     });
 });

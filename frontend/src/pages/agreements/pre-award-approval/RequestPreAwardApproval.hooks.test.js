@@ -570,7 +570,7 @@ describe("useRequestPreAwardApproval — success alert (OPS-6513)", () => {
             ]
         });
 
-        expect(alert.heading).toBe("Agreement Modification Sent to Pre-Award Approval");
+        expect(alert.heading).toBe("Agreement Modification Sent to Pre-Execution Approval");
         expect(alert.message).toBe(
             "This agreement has been successfully sent to your Division Director to review. After it's approved, you can continue your progress in the Procurement Tracker."
         );
