@@ -404,6 +404,7 @@ const Agreement = () => {
                                 isAgreementNotDeveloped={isAgreementNotDeveloped}
                                 isAgreementAwarded={isAgreementAwarded ?? false}
                                 isPreAwardInReview={isPreAwardInReview}
+                                isContractMod={isActiveContractMod}
                                 isAwardInReview={isAwardInReview}
                                 isPostPreAwardLocked={isAgreementPostPreAwardLocked}
                                 isAgreementFetching={isFetchingAgreement}
@@ -420,6 +421,7 @@ const Agreement = () => {
                                 isAgreementNotDeveloped={isAgreementNotDeveloped}
                                 isAgreementAwarded={isAgreementAwarded ?? false}
                                 isPreAwardInReview={isPreAwardInReview}
+                                isContractMod={isActiveContractMod}
                                 isAwardInReview={isAwardInReview}
                                 isPostPreAwardLocked={isPostPreAwardLocked}
                                 isAgreementFetching={isFetchingAgreement}

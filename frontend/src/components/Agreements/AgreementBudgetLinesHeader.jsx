@@ -17,6 +17,7 @@ import DisabledEditButton from "./DisabledEditButton";
  * @param {boolean} [props.isEditMode] - Whether the edit mode is on.
  * @param {Function} [props.setIsEditMode] - The function to set the edit mode.
  * @param {boolean} [props.isPreAwardInReview] - Whether pre-award approval is in review.
+ * @param {boolean} [props.isContractMod] - Whether the active tracker is a contract mod's.
  * @param {boolean} [props.isAwardInReview] - Whether award approval is in review.
  * @param {boolean} [props.isPostPreAwardLocked] - Whether the agreement is permanently locked after full pre-award approval.
  * @param {boolean} [props.showEditButton] - Whether to render the Edit button at all. Set to false in
@@ -36,6 +37,7 @@ export const AgreementBudgetLinesHeader = ({
     isEditMode = false,
     setIsEditMode = () => {},
     isPreAwardInReview = false,
+    isContractMod = false,
     isAwardInReview = false,
     isPostPreAwardLocked = false,
     showEditButton = true
@@ -46,6 +48,7 @@ export const AgreementBudgetLinesHeader = ({
         canUserEdit,
         isAgreementNotDeveloped,
         isPreAwardInReview,
+        isContractMod,
         isAwardInReview,
         isPostPreAwardLocked,
         allBudgetLinesInReview

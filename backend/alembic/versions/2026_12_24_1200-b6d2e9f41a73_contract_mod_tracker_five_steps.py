@@ -8,8 +8,9 @@ A Modified LOE mod goes through all 5; every other type goes through steps 1, 5 
 Under OPS-6513 only an As-Is mod skipped steps (2-4), so an active Admin, De-obligation or
 Modified LOE mod has steps this rule now skips. This marks those steps SKIPPED on every ACTIVE
 contract-mod tracker and, if the tracker sits on one of them, moves it on to the next step it
-still goes through. Only status and the active step change: whatever was entered on a newly
-skipped step stays in its columns. Award trackers and completed mod trackers aren't touched.
+still goes through, which then starts today. A newly skipped step only changes status: whatever
+was entered on it, its start date included, stays in its columns. Award trackers and completed mod
+trackers aren't touched.
 
 Revision ID: b6d2e9f41a73
 Revises: 7a1e5c9d3b20
@@ -17,6 +18,7 @@ Create Date: 2026-12-24 12:00:00.000000+00:00
 
 """
 
+import datetime
 from typing import Sequence, Union
 
 import sqlalchemy as sa
@@ -58,8 +60,7 @@ def upgrade() -> None:
 
     connection.execute(
         sa.text(
-            "UPDATE ops.procurement_tracker_step SET status = 'SKIPPED', step_start_date = NULL "
-            "WHERE id = ANY(:step_ids)"
+            "UPDATE ops.procurement_tracker_step SET status = 'SKIPPED' WHERE id = ANY(:step_ids)"
         ),
         {"step_ids": step_ids},
     )
@@ -84,16 +85,18 @@ def upgrade() -> None:
             """),
         {"tracker_ids": tracker_ids},
     ).all()
+    # The app dates a step's start in Python (date.today()), not the database's time zone.
+    today = datetime.date.today()
     moved_step_ids = []
     for tracker_id, active_step_number in moved:
         moved_step_ids += (
             connection.execute(
                 sa.text(
-                    "UPDATE ops.procurement_tracker_step SET status = 'ACTIVE', step_start_date = current_date "
+                    "UPDATE ops.procurement_tracker_step SET status = 'ACTIVE', step_start_date = :today "
                     "WHERE procurement_tracker_id = :tracker_id AND step_number = :step_number AND status = 'PENDING' "
                     "RETURNING id"
                 ),
-                {"tracker_id": tracker_id, "step_number": active_step_number},
+                {"tracker_id": tracker_id, "step_number": active_step_number, "today": today},
             )
             .scalars()
             .all()

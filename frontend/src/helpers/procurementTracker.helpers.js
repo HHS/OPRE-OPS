@@ -124,14 +124,6 @@ export const getCurrentTrackerPerAgreement = (trackers) => {
 };
 
 /**
- * The step names for a tracker, by step type: a contract mod's own names, or the award's.
- * @param {ProcurementTracker | undefined | null} tracker
- * @returns {Readonly<Record<string, string>>}
- */
-export const getProcurementStepLabels = (tracker) =>
-    isContractModTracker(tracker) ? MOD_PROCUREMENT_STEP_LABELS : PROCUREMENT_STEP_LABELS;
-
-/**
  * The steps this tracker's procurement cycle needs, in order. A contract mod skips step 4, and
  * steps 2-3 too unless it's Modified LOE, so it has five or three (OPS-6712); an award has all six.
  * @param {ProcurementTracker | undefined | null} tracker

@@ -67,6 +67,7 @@ import icons from "../../../uswds/img/sprite.svg";
  * @param {boolean} props.isAgreementNotDeveloped - Whether the agreement is not yet developed.
  * @param {boolean} props.isAgreementAwarded - Whether the agreement is awarded.
  * @param {boolean} [props.isPreAwardInReview] - if the agreement is in review for pre-award approval
+ * @param {boolean} [props.isContractMod] - if the active tracker is a contract mod's
  * @param {boolean} [props.isAwardInReview] - if the agreement is in review for award approval
  * @param {boolean} [props.isPostPreAwardLocked] - if the agreement is permanently locked after full pre-award approval
  * @param {boolean} [props.isAgreementFetching] - Whether the agreement query is (re)fetching, e.g. right after a save.
@@ -80,6 +81,7 @@ const AgreementBudgetLines = ({
     isAgreementNotDeveloped,
     isAgreementAwarded,
     isPreAwardInReview = false,
+    isContractMod = false,
     isAwardInReview = false,
     isPostPreAwardLocked = false,
     isAgreementFetching = false
@@ -167,7 +169,9 @@ const AgreementBudgetLines = ({
             case isAgreementNotDeveloped:
                 return EDIT_DISABLED_TOOLTIPS.notDeveloped;
             case isPreAwardInReview:
-                return EDIT_DISABLED_TOOLTIPS.preAwardInReview;
+                return isContractMod
+                    ? EDIT_DISABLED_TOOLTIPS.modPreExecutionInReview
+                    : EDIT_DISABLED_TOOLTIPS.preAwardInReview;
             case isAwardInReview:
                 return EDIT_DISABLED_TOOLTIPS.awardInReview;
             case isPostPreAwardLocked:
@@ -291,6 +295,7 @@ const AgreementBudgetLines = ({
                         isAgreementNotDeveloped={isAgreementNotDeveloped}
                         allBudgetLinesInReview={allBudgetLinesInReview}
                         isPreAwardInReview={isPreAwardInReview}
+                        isContractMod={isContractMod}
                         isAwardInReview={isAwardInReview}
                         isPostPreAwardLocked={isPostPreAwardLocked}
                         showEditButton={canEditByRole}

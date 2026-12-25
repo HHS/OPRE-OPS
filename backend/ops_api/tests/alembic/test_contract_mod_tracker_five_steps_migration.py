@@ -170,6 +170,7 @@ def test_upgrade_keeps_what_was_entered_on_a_step_it_skips(loaded_db):
         tracker = _tracker(loaded_db, ModType.MODIFIED_LOE, active_step=4)
         evaluation = tracker.get_step(Step.EVALUATION)
         evaluation.evaluation_notes = "Vendor answered every question"
+        evaluation.step_start_date = datetime.date(2026, 12, 10)
         evaluation.evaluation_target_completion_date = datetime.date(2027, 1, 15)
         pre_solicitation = tracker.get_step(Step.PRE_SOLICITATION)
         pre_solicitation.pre_solicitation_notes = "Sent to the vendor"
@@ -181,6 +182,7 @@ def test_upgrade_keeps_what_was_entered_on_a_step_it_skips(loaded_db):
         assert evaluation.status == Status.SKIPPED
         assert evaluation.evaluation_notes == "Vendor answered every question"
         assert evaluation.evaluation_target_completion_date == datetime.date(2027, 1, 15)
+        assert evaluation.step_start_date == datetime.date(2026, 12, 10)
         assert tracker.get_step(Step.PRE_SOLICITATION).pre_solicitation_notes == "Sent to the vendor"
         assert tracker.get_step(Step.PRE_AWARD).step_start_date == datetime.date.today()
     finally:

@@ -19,6 +19,7 @@ import AgreementDetailsView from "./AgreementDetailsView";
  * @param {boolean} [props.isAgreementAwarded] - if the agreement is awarded
  * @param {boolean} [props.hasAgreementChanged] - if the agreement properties has changed
  * @param {boolean} [props.isPreAwardInReview] - if the agreement is in review for pre-award approval
+ * @param {boolean} [props.isContractMod] - if the active tracker is a contract mod's
  * @param {boolean} [props.isAwardInReview] - if the agreement is in review for award approval
  * @param {boolean} [props.isPostPreAwardLocked] - if the agreement is permanently locked after full pre-award approval
  * @param {boolean} [props.isAgreementFetching] - Whether the agreement query is (re)fetching, e.g. right after a save.
@@ -35,6 +36,7 @@ const AgreementDetails = ({
     isAgreementAwarded = false,
     hasAgreementChanged = false,
     isPreAwardInReview = false,
+    isContractMod = false,
     isAwardInReview = false,
     isPostPreAwardLocked = false,
     isAgreementFetching = false
@@ -95,6 +97,7 @@ const AgreementDetails = ({
                 isAgreementNotDeveloped={isAgreementNotDeveloped}
                 hasUnsavedChanges={hasAgreementChanged}
                 isPreAwardInReview={isPreAwardInReview}
+                isContractMod={isContractMod}
                 isAwardInReview={isAwardInReview}
                 isPostPreAwardLocked={isPostPreAwardLocked}
                 showEditButton={canEditByRole}

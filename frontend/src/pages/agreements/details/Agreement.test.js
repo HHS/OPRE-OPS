@@ -27,6 +27,7 @@ vi.mock("./AgreementDetails", () => ({
     default: (props) => (
         <div
             data-testid="agreement-details-mock"
+            data-contract-mod={String(props.isContractMod)}
             data-post-pre-award-locked={String(props.isPostPreAwardLocked)}
             data-agreement-fetching={String(props.isAgreementFetching)}
         />
@@ -852,6 +853,8 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
                 "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
             )
         ).toBeInTheDocument();
+        // The Details tab gets told it's a mod, so its Edit tooltip says Pre-Execution too.
+        expect(screen.getByTestId("agreement-details-mock")).toHaveAttribute("data-contract-mod", "true");
     });
 
     it("keeps the initial award's wording", async () => {
@@ -859,6 +862,7 @@ describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () 
 
         expect(screen.getByText("Pre-Award Approval In Review")).toBeInTheDocument();
         expect(screen.queryByText("Modification Pre-Execution Approval In Review")).not.toBeInTheDocument();
+        expect(screen.getByTestId("agreement-details-mock")).toHaveAttribute("data-contract-mod", "false");
     });
 });
 

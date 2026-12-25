@@ -106,7 +106,8 @@ The ACs name the steps and their order only. These are calls we made that UX has
   - the step 5 button, alerts and tooltips
   - the request page: its title, instructions, In Review alert, changes-in-review alert and the Send to Approval tooltip
   - the success alert after sending ("Agreement Modification Sent to Pre-Execution Approval")
-  - the agreement page's In Review banner
+  - the agreement page's In Review banner, and the disabled Edit button's tooltip while it's in review
+  - the request page's cancel and leave-without-saving modal ("cancel your pre-execution request?", "Cancel Pre-Execution")
   - the requester's notifications ("Modification Pre-Execution Approved" / "Modification Pre-Execution Declined" and their messages)
 
   Award trackers keep Pre-Award.
@@ -122,6 +123,8 @@ Left as award wording (not changed here, worth asking UX about):
 - Agreement history titles and the Procurement Dashboard
 - Modification Planning's instructions and checkbox, which still describe the initial acquisition package and HCAS
 - The "Procurement Tracker For Modifications Is Coming Soon" banner, which still shows above a working mod tracker
+- Execution (step 6) still says "Request Award Approval", "Award Approval Status" and "signed award", like the OPS-6513 mod copy and the "Modification Award Approval In Review" banner. We didn't invent "Execution Approval" wording.
+- The locked Edit tooltip after approval ("completed Pre-Award Approval"), which shows for mods too and was already there before this story
 
 ## Verification Plan
 

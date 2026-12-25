@@ -69,6 +69,9 @@ export default function useRequestPreAwardApproval(agreementId) {
         modificationRecord
     } = usePreAwardApprovalData(agreementId);
 
+    // A contract mod calls this step Pre-Execution (OPS-6712).
+    const approvalName = isContractMod ? "Pre-Execution" : "Pre-Award";
+
     // Check if approval is pending (requested but not yet approved or declined)
     // This is used for both the banner and disabling buttons
     const isApprovalPending =
@@ -87,7 +90,7 @@ export default function useRequestPreAwardApproval(agreementId) {
     const hasBLIInReview = agreement?.budget_line_items?.some((/** @type {any} */ bli) => bli.in_review) ?? false;
 
     // Check if Step 4 (Evaluation) is done: completed, or skipped because this cycle doesn't need it
-    // (an As-Is contract mod skips steps 2-4, OPS-6513). Mirrors the backend's
+    // (every contract mod skips it, OPS-6712). Mirrors the backend's
     // Step4CompletionRequiredForApprovalRequestRule.
     const isStep4Completed =
         step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
@@ -189,8 +192,8 @@ export default function useRequestPreAwardApproval(agreementId) {
         if (blocker.state === "blocked") {
             setShowModal(true);
             setModalProps({
-                heading: "Are you sure you want to cancel your pre-award request? Your progress will not be saved.",
-                actionButtonText: "Cancel Pre-Award",
+                heading: `Are you sure you want to cancel your ${approvalName.toLowerCase()} request? Your progress will not be saved.`,
+                actionButtonText: `Cancel ${approvalName}`,
                 secondaryButtonText: "Continue editing",
                 handleConfirm: () => {
                     setShowModal(false);
@@ -205,7 +208,7 @@ export default function useRequestPreAwardApproval(agreementId) {
                 }
             });
         }
-    }, [blocker.state, blocker]);
+    }, [blocker.state, blocker, approvalName]);
 
     const handleFileChange = (/** @type {any} */ e) => {
         const file = e.target.files[0];
@@ -311,8 +314,8 @@ export default function useRequestPreAwardApproval(agreementId) {
     const handleCancel = () => {
         setShowModal(true);
         setModalProps({
-            heading: "Are you sure you want to cancel your pre-award request? Your progress will not be saved.",
-            actionButtonText: "Cancel Pre-Award",
+            heading: `Are you sure you want to cancel your ${approvalName.toLowerCase()} request? Your progress will not be saved.`,
+            actionButtonText: `Cancel ${approvalName}`,
             secondaryButtonText: "Continue editing",
             handleConfirm: () => {
                 setShowModal(false);

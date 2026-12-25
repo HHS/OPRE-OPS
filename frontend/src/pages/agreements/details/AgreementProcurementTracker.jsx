@@ -17,7 +17,8 @@ import useUnsavedChangesBlocker from "../../../hooks/useUnsavedChangesBlocker.ho
 import SaveChangesAndExitModal from "../../../components/UI/Modals/SaveChangesAndExitModal";
 import { PROCUREMENT_TRACKER_STATUS } from "../../../components/Agreements/ProcurementTracker/ProcurementTracker.constants";
 import {
-    getProcurementStepLabels,
+    MOD_PROCUREMENT_STEP_LABELS,
+    PROCUREMENT_STEP_LABELS,
     PROCUREMENT_STEP_ORDER,
     getRequiredStepTypes,
     getRequiredSteps,
@@ -168,7 +169,7 @@ const AgreementProcurementTracker = ({ agreement }) => {
     // Planning, Pre-Execution and Execution as 1-3 of 3. An award's tracker shows all six.
     const requiredStepTypes = getRequiredStepTypes(displayTracker);
     const stepsToRender = displayTracker ? getRequiredSteps(displayTracker) : defaultSteps;
-    const stepLabels = getProcurementStepLabels(displayTracker);
+    const stepLabels = isContractMod ? MOD_PROCUREMENT_STEP_LABELS : PROCUREMENT_STEP_LABELS;
     const stepNames = requiredStepTypes.map((stepType) => stepLabels[stepType]);
     const finalStepNumber = PROCUREMENT_STEP_ORDER.indexOf(requiredStepTypes[requiredStepTypes.length - 1]) + 1;
     /** A step's position among the shown steps (1-based), which is the number users see. */

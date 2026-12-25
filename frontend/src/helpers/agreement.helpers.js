@@ -534,6 +534,8 @@ export const EDIT_DISABLED_TOOLTIPS = {
         "Agreements that are grants, other partner agreements (IAAs, IPAs, IDDAs), \nor direct obligations have not been developed yet, but are coming soon",
     preAwardInReview:
         "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time",
+    modPreExecutionInReview:
+        "This agreement is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time",
     awardInReview: "This agreement is In Review for Award Approval. Edits or changes cannot be made at this time",
     postPreAwardLocked: "This agreement has completed Pre-Award Approval and is locked from further edits",
     allBudgetLinesInReview: "Budget lines In Review Status cannot be sent for status changes",
@@ -591,6 +593,7 @@ export const isCorChangeTrackedAsContractModification = ({
  * @param {boolean} params.canUserEdit - Whether the user has base edit permission (superuser or team member).
  * @param {boolean} [params.isAgreementNotDeveloped] - Whether the agreement type is not developed yet.
  * @param {boolean} [params.isPreAwardInReview] - Whether pre-award approval is in review.
+ * @param {boolean} [params.isContractMod] - Whether that approval is a contract mod's, which calls it Pre-Execution.
  * @param {boolean} [params.isAwardInReview] - Whether award approval is in review.
  * @param {boolean} [params.isPostPreAwardLocked] - Whether the agreement is permanently locked after full pre-award approval.
  * @param {boolean} [params.allBudgetLinesInReview] - Whether all budget lines are in review (Budget Lines tab only).
@@ -600,6 +603,7 @@ export const getEditDisabledTooltip = ({
     canUserEdit = false,
     isAgreementNotDeveloped = false,
     isPreAwardInReview = false,
+    isContractMod = false,
     isAwardInReview = false,
     isPostPreAwardLocked = false,
     allBudgetLinesInReview = false
@@ -610,7 +614,9 @@ export const getEditDisabledTooltip = ({
         case isAgreementNotDeveloped:
             return EDIT_DISABLED_TOOLTIPS.notDeveloped;
         case isPreAwardInReview:
-            return EDIT_DISABLED_TOOLTIPS.preAwardInReview;
+            return isContractMod
+                ? EDIT_DISABLED_TOOLTIPS.modPreExecutionInReview
+                : EDIT_DISABLED_TOOLTIPS.preAwardInReview;
         case isAwardInReview:
             return EDIT_DISABLED_TOOLTIPS.awardInReview;
         case isPostPreAwardLocked:

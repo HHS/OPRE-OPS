@@ -22,7 +22,7 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {Function} handleSetCompletedStepNumber - Callback to update completed step state
  * @property {boolean} isActiveStep - Whether this is the currently active step
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
- * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the modification wording, and no solicitation period
  * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
  * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
@@ -39,15 +39,13 @@ const STEP_COPY = {
         completedInstructions:
             "The Procurement Shop posts the solicitation on the street for vendors to respond. Track the solicitation period dates and update when the posting is complete. Solicitation documents should be uploaded to the Documents Tab.",
         checkbox:
-            "The Solicitation is closed to vendors, vendor questions have been answered, and evaluations can start",
-        hasSolicitationPeriod: true
+            "The Solicitation is closed to vendors, vendor questions have been answered, and evaluations can start"
     },
     mod: {
         instructions: MOD_INSTRUCTIONS,
         // Not in the designs: the completed view repeats the active step's instructions.
         completedInstructions: MOD_INSTRUCTIONS,
-        checkbox: "The vendor's questions have been answered and any edits to the modification package have been made",
-        hasSolicitationPeriod: false
+        checkbox: "The vendor's questions have been answered and any edits to the modification package have been made"
     }
 };
 
@@ -70,6 +68,8 @@ const ProcurementTrackerStepThree = ({
     isContractMod = false
 }) => {
     const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
+    // A contract mod isn't posted for vendors, so it has no solicitation period (OPS-6712).
+    const hasSolicitationPeriod = !isContractMod;
     const {
         selectedUser,
         setSelectedUser,
@@ -117,7 +117,7 @@ const ProcurementTrackerStepThree = ({
     const hasEnteredSolicitationDates = !!solicitationPeriodStartDate && !!solicitationPeriodEndDate;
 
     const missingSolicitationDates =
-        copy.hasSolicitationPeriod && !hasSavedSolicitationDates && !hasEnteredSolicitationDates;
+        hasSolicitationPeriod && !hasSavedSolicitationDates && !hasEnteredSolicitationDates;
 
     const disableStep3Buttons =
         isDisabled ||
@@ -163,7 +163,7 @@ const ProcurementTrackerStepThree = ({
                         </div>
                     )}
                     <dl className="display-flex flex-wrap">
-                        {copy.hasSolicitationPeriod && (
+                        {hasSolicitationPeriod && (
                             <div>
                                 <TermTag
                                     term="Solicitation Period - Start"
@@ -198,7 +198,7 @@ const ProcurementTrackerStepThree = ({
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
                         <p>{copy.instructions}</p>
-                        {copy.hasSolicitationPeriod && (
+                        {hasSolicitationPeriod && (
                             <div className="display-flex flex-align-end margin-bottom-2">
                                 {stepThreeData?.solicitation_period_start_date &&
                                 stepThreeData?.solicitation_period_end_date ? (
@@ -382,7 +382,7 @@ const ProcurementTrackerStepThree = ({
                             columnGap: "2rem"
                         }}
                     >
-                        {copy.hasSolicitationPeriod && (
+                        {hasSolicitationPeriod && (
                             <>
                                 <TermTag
                                     term="Solicitation Period - Start"

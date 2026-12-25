@@ -582,4 +582,37 @@ describe("useRequestPreAwardApproval — success alert (OPS-6513)", () => {
         expect(alert.heading).toBe("Agreement Sent to Pre-Award Approval");
         expect(alert.message).toContain("Final Consensus Memo");
     });
+
+    it("asks a COR leaving a contract mod's request to cancel it in the Pre-Execution wording", async () => {
+        useGetVersionQuery.mockReturnValue({ data: undefined });
+        useGetAgreementByIdQuery.mockReturnValue({ data: buildAgreement(), isLoading: false });
+        useGetServicesComponentsListQuery.mockReturnValue({ data: [] });
+        useGetDocumentsByAgreementIdQuery.mockReturnValue({ data: { documents: [] } });
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: {
+                data: [
+                    {
+                        id: 2,
+                        status: "ACTIVE",
+                        award_type: "MODIFICATION",
+                        agreement_mod_id: 9,
+                        budget_line_item_ids: [],
+                        steps: [{ step_number: 5, id: 5, approval_requested: false, approval_status: null }]
+                    }
+                ]
+            }
+        });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([vi.fn(), {}]);
+        useAddDocumentMutation.mockReturnValue([vi.fn(), {}]);
+        useUpdateDocumentStatusMutation.mockReturnValue([vi.fn(), {}]);
+        const store = setupStore({ auth: { activeUser: null } });
+        const { result } = renderHook(() => useRequestPreAwardApproval(1), { wrapper: wrapperFor(store) });
+
+        act(() => result.current.handleCancel());
+
+        expect(result.current.modalProps.heading).toBe(
+            "Are you sure you want to cancel your pre-execution request? Your progress will not be saved."
+        );
+        expect(result.current.modalProps.actionButtonText).toBe("Cancel Pre-Execution");
+    });
 });

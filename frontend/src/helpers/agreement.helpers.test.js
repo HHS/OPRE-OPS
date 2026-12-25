@@ -817,6 +817,12 @@ describe("getEditDisabledTooltip", () => {
         );
     });
 
+    it("returns the Pre-Execution message when a contract mod's approval is in review", () => {
+        expect(getEditDisabledTooltip({ canUserEdit: true, isPreAwardInReview: true, isContractMod: true })).toBe(
+            "This agreement is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time"
+        );
+    });
+
     it("returns the award message when award is in review", () => {
         expect(getEditDisabledTooltip({ canUserEdit: true, isAwardInReview: true })).toBe(
             EDIT_DISABLED_TOOLTIPS.awardInReview

@@ -30,6 +30,9 @@ export default function useProcurementTrackerStepThree(
     React.useEffect(() => {
         if (defaultCompletedBy) setSelectedUser(defaultCompletedBy);
     }, [defaultCompletedBy]);
+    // The suite is shared by every tracker; clear it on unmount so an error left on one
+    // agreement can't disable Complete on the next, where its field may be hidden.
+    React.useEffect(() => () => suite.reset(), []);
     const [step3DateCompleted, setStep3DateCompleted] = React.useState(defaultDateCompleted);
     React.useEffect(() => {
         if (defaultDateCompleted) setStep3DateCompleted(defaultDateCompleted);

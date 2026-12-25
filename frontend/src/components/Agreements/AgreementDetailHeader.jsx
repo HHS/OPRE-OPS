@@ -16,6 +16,7 @@ import DisabledEditButton from "./DisabledEditButton";
  * @param {boolean} [props.isAgreementNotDeveloped] - Whether the agreement type is not developed yet.
  * @param {boolean} props.hasUnsavedChanges - Whether there are unsaved changes.
  * @param {boolean} [props.isPreAwardInReview] - Whether pre-award approval is in review.
+ * @param {boolean} [props.isContractMod] - Whether the active tracker is a contract mod's.
  * @param {boolean} [props.isAwardInReview] - Whether award approval is in review.
  * @param {boolean} [props.isPostPreAwardLocked] - Whether the agreement is permanently locked after full pre-award approval.
  * @param {boolean} [props.showEditButton] - Whether to render the Edit button at all. Set to false for
@@ -33,6 +34,7 @@ export const AgreementDetailHeader = ({
     isAgreementNotDeveloped = false,
     hasUnsavedChanges = false,
     isPreAwardInReview = false,
+    isContractMod = false,
     isAwardInReview = false,
     isPostPreAwardLocked = false,
     showEditButton = true
@@ -43,6 +45,7 @@ export const AgreementDetailHeader = ({
         canUserEdit,
         isAgreementNotDeveloped,
         isPreAwardInReview,
+        isContractMod,
         isAwardInReview,
         isPostPreAwardLocked
     });

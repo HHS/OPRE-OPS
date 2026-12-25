@@ -48,6 +48,11 @@ const expectSteps = (names) => {
         expect([...$labels].map((label) => label.textContent.trim())).to.deep.eq(names);
     });
     cy.get('[data-cy^="step-builder-accordion-"]').should("have.length", names.length);
+    cy.get(".step-builder-accordion__step-number").should(($numbers) => {
+        expect([...$numbers].map((number) => number.textContent.trim())).to.deep.eq(
+            names.map((_, index) => String(index + 1))
+        );
+    });
     cy.get(".step-builder-accordion__step-total").each(($total) => {
         expect($total.text().trim()).to.eq(`of ${names.length}`);
     });
@@ -110,9 +115,6 @@ describe("Procurement Tracker for a contract mod (OPS-6513)", () => {
         });
         visitTracker();
         expectSteps(SHORT_MOD_STEPS);
-        cy.get(".step-builder-accordion__step-number").then(($numbers) => {
-            expect([...$numbers].map((number) => number.textContent.trim())).to.deep.eq(["1", "2", "3"]);
-        });
         cy.contains('[data-cy^="step-builder-accordion-"]', "Review & Submit to Vendor").should("not.exist");
 
         // Completing step 1 moves the tracker straight to Pre-Execution, shown as step 2 of 3.
