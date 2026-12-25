@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
+from sqlalchemy import text
 
 from models import AgreementMod, ModType, ProcurementAction, ProcurementTrackerStepStatus
 from models.procurement_action import AwardType, ProcurementActionStatus
@@ -85,6 +86,33 @@ def _statuses(loaded_db, tracker):
     return tracker.active_step_number, {step.step_type: step.status for step in tracker.steps}
 
 
+def _open_versions_match_live_rows(loaded_db, tracker_id):
+    """The migration updates each row's current *_version row too, so it must still match the row."""
+    connection = loaded_db.connection()
+    step_columns = "id, status, step_start_date"
+    steps = connection.execute(
+        text(f"SELECT {step_columns} FROM ops.procurement_tracker_step WHERE procurement_tracker_id = :id ORDER BY id"),
+        {"id": tracker_id},
+    ).all()
+    step_versions = connection.execute(
+        text(
+            f"SELECT {step_columns} FROM ops.procurement_tracker_step_version "
+            "WHERE procurement_tracker_id = :id AND end_transaction_id IS NULL ORDER BY id"
+        ),
+        {"id": tracker_id},
+    ).all()
+    tracker_query = "SELECT active_step_number FROM ops.{table} WHERE id = :id{open_only}"
+    tracker_row = connection.execute(
+        text(tracker_query.format(table="procurement_tracker", open_only="")), {"id": tracker_id}
+    ).all()
+    tracker_versions = connection.execute(
+        text(tracker_query.format(table="procurement_tracker_version", open_only=" AND end_transaction_id IS NULL")),
+        {"id": tracker_id},
+    ).all()
+    assert step_versions and tracker_versions, "the fixture should have written version rows"
+    return steps == step_versions and tracker_row == tracker_versions
+
+
 @pytest.mark.parametrize(
     "mod_type, active_step, expected_active, expected",
     [
@@ -132,6 +160,7 @@ def test_upgrade_gives_an_active_mod_tracker_the_new_steps(loaded_db, mod_type, 
         active_step_number, statuses = _statuses(loaded_db, tracker)
         assert active_step_number == expected_active
         assert [statuses[step_type] for step_type in Step] == expected
+        assert _open_versions_match_live_rows(loaded_db, tracker.id)
     finally:
         loaded_db.rollback()
 
