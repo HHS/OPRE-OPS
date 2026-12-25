@@ -98,6 +98,31 @@ Keep the 6 step rows and the `ProcurementTrackerStepType` enum. Change which row
 - Agreement PoP has no `ModType` yet (OPS-6714). The "not Modified LOE → 3 steps" rule covers it once it lands. Don't add the type here.
 - NEW, AMOUNT_TBD and REPLACEMENT_AMOUNT_FINAL are never produced by `mod_type_for_edits`, so they need no rule.
 
+## Beyond the ACs (confirm with UX, then document)
+
+The ACs name the steps and their order only. These are calls we made that UX hasn't signed off on:
+
+- **Pre-Award is called Pre-Execution everywhere a COR sees a mod's step.** That covers:
+  - the step 5 button, alerts and tooltips
+  - the request page: its title, instructions, In Review alert, changes-in-review alert and the Send to Approval tooltip
+  - the success alert after sending ("Agreement Modification Sent to Pre-Execution Approval")
+  - the agreement page's In Review banner
+  - the requester's notifications ("Modification Pre-Execution Approved" / "Modification Pre-Execution Declined" and their messages)
+
+  Award trackers keep Pre-Award.
+- **Mod instructions for Review & Submit to Vendor and Clarification & Review** are our wording of the issue's step descriptions. The two checkbox labels are ours too:
+  - "The modification package has been reviewed and sent to the vendor"
+  - "The vendor's questions have been answered and any edits to the modification package have been made"
+- **Fields hidden on mods.** Review & Submit to Vendor has no Draft Solicitation Date, and Clarification & Review has no Solicitation Period dates, so a mod can complete that step without dates. Both steps keep who completed it, the date completed and notes, per the issue's open question.
+- **Mod accordion headings use the hyphenated labels** ("Pre-Execution"). Award headings keep their old unhyphenated form ("Pre Award").
+
+Left as award wording (not changed here, worth asking UX about):
+- The Division Director's review page ("Approval for Pre-Award", its checkbox and the Approve Pre-Award button)
+- The Division Director's "Pre-Award Approval Request" notification
+- Agreement history titles and the Procurement Dashboard
+- Modification Planning's instructions and checkbox, which still describe the initial acquisition package and HCAS
+- The "Procurement Tracker For Modifications Is Coming Soon" banner, which still shows above a working mod tracker
+
 ## Verification Plan
 
 One row per AC, in AC order. `/finish-story` walks this table to capture proof for the PR. All UI rows start on a fresh seed.

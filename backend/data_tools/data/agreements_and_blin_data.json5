@@ -1216,7 +1216,7 @@
     // CONTRACT #533 (OPS-6712): an Awarded contract whose Modified LOE contract mod is in
     // procurement, for manual testing of the 5-step mod tracker. Its tracker shows Modification
     // Planning, Review & Submit to Vendor, Clarification & Review, Pre-Execution and Execution.
-    // Keep it free of E2E use.
+    // contractModProcurementTracker.cy.js reads it but changes nothing.
     {
       id: 533,
       name: "CONTRACT #533: Modified LOE Mod Tracker Test Contract (OPS-6712)",
@@ -19822,6 +19822,25 @@
       on_hold: false,
       certified: false,
       closed: false,
+    },
+  ],
+  contract_modification_edit: [
+    {
+      // The approved Modified LOE edit that CONTRACT #533's mod (agreement_mod 2) took into
+      // procurement (OPS-6712): BL 90019 raised from $450,000 to $500,000. Without it, any edit
+      // that joins the mod (a COR change, a de-obligation) re-derives the mod's type from its
+      // edits alone and drops it to Admin or De-obligation.
+      agreement_id: 533,
+      agreement_mod_id: 2,
+      modification_type: "MODIFIED_LOE",
+      budget_line_item_id: 90019,
+      field: "amount",
+      old_value: 450000.0,
+      new_value: 500000.0,
+      requested_by_id: 520,
+      requested_on: "2026-11-20T14:00:00",
+      approved_by_id: 522,
+      approved_on: "2026-11-24T14:00:00",
     },
   ],
   direct_obligation_budget_line_item: [
