@@ -5,9 +5,11 @@ agreement's period of performance, so it becomes an Agreement PoP modification i
 Modified Level of Effort one. Adds AGREEMENT_POP to both the modificationedittype enum (the edit's
 own type, shown on its card) and the modtype enum (the mod's type, which picks its tracker steps).
 
-Pending Services Component edits -- not yet in a modification -- were recorded as MODIFIED_LOE, so
-they are retyped to AGREEMENT_POP here. Edits already in a modification, and the modification's own
-mod_type, are left as they are: that request was made, and reviewed, as Modified LOE.
+Pending Services Component edits were recorded as MODIFIED_LOE, so they are retyped to
+AGREEMENT_POP here. That includes edits in a request still in review, which have no agreement_mod_id
+until approval: the Division Director then sees, and approves, the type the new code would assign.
+Edits already attached to a modification, and the modification's own mod_type, are left as they
+are: that modification was approved, and started procurement, as Modified LOE.
 
 Revision ID: e3b7c1f4a9d2
 Revises: 7a1e5c9d3b20
@@ -86,6 +88,14 @@ def upgrade() -> None:
     op.execute(
         "UPDATE ops.contract_modification_edit SET modification_type = 'AGREEMENT_POP' "
         f"WHERE modification_type = 'MODIFIED_LOE' AND {PENDING_SC_EDIT}"
+    )
+    # Raw SQL skips the ORM's versioning: keep each retyped edit's current version row in step.
+    op.execute(
+        "UPDATE ops.contract_modification_edit_version AS version "
+        "SET modification_type = edit.modification_type "
+        "FROM ops.contract_modification_edit AS edit "
+        "WHERE version.id = edit.id AND version.end_transaction_id IS NULL "
+        "AND version.modification_type IS DISTINCT FROM edit.modification_type"
     )
 
 

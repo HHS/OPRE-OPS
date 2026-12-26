@@ -866,6 +866,32 @@ def test_a_cor_change_while_a_mod_is_in_procurement_makes_an_as_is_mod_admin(
     } == SKIPPED_FOR_SHORT_MOD
 
 
+@pytest.mark.parametrize("cor_change_first", [False, True])
+def test_an_sc_added_while_a_mod_is_in_procurement_makes_it_an_agreement_pop_mod(
+    approved_as_is, cor_change_first, basic_user_auth_client, loaded_db, app_ctx
+):
+    """OPS-6714: a Services Component change joining the mod retypes it Agreement PoP, from As-Is
+    (bringing back the steps As-Is skipped) or from Admin (an Agreement PoP edit outranks it)."""
+    agreement, _, _, tracker = approved_as_is
+    if cor_change_first:
+        response = basic_user_auth_client.patch(f"/api/v1/agreements/{agreement.id}", json={"project_officer_id": 512})
+        assert response.status_code == 200, response.json
+        assert _mod_of(loaded_db, tracker).mod_type == ModType.ADMIN
+
+    response = basic_user_auth_client.post(
+        "/api/v1/services-components/", json={"agreement_id": agreement.id, "number": 2, "optional": False}
+    )
+
+    assert response.status_code == 201, response.json
+    mod = _mod_of(loaded_db, tracker)
+    (edit,) = [e for e in _edits_of(loaded_db, agreement.id) if e.field == "services_component_create"]
+    assert edit.modification_type == ModificationEditType.AGREEMENT_POP
+    assert edit.agreement_mod_id == mod.id
+    assert mod.mod_type == ModType.AGREEMENT_POP
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+
+
 @pytest.mark.parametrize("pre_award_status", ["PENDING", "APPROVED"])
 def test_once_pre_award_is_requested_nothing_more_joins_the_mod(approved_as_is, pre_award_status, loaded_db, app_ctx):
     """The agreement is locked from the Pre-Award request; anything still recorded after that (a

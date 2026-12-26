@@ -66,8 +66,8 @@ SC_IN_REVIEW_MODIFICATION_MESSAGE = (
     "changed until the modification is approved or declined."
 )
 
-# Services Component fields whose direct edits on an Awarded agreement are tracked as Modified LOE
-# edits (OPS-3268): its period of performance, one card per field (PoP-Start / PoP-End).
+# Services Component fields whose direct edits on an Awarded agreement are tracked (OPS-3268), as
+# Agreement PoP edits (OPS-6714): its period of performance, one card per field (PoP-Start / PoP-End).
 SERVICES_COMPONENT_TRACKED_FIELDS = ("period_start", "period_end")
 
 BLI_IN_REVIEW_MODIFICATION_MESSAGE = (

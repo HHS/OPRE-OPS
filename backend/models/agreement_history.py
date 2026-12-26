@@ -1759,7 +1759,6 @@ def fix_stringified_enum_values(value: str) -> str:
         "AMOUNT_TBD": "Amount TBD",
         "AS_IS": "As Is",
         "REPLACEMENT_AMOUNT_FINAL": "Replacement Amount Final",
-        "AGREEMENT_POP": "Agreement PoP",
         # Agreement Reason
         "NEW_REQ": "New Requirement",
         "RECOMPETE": "Recompete",

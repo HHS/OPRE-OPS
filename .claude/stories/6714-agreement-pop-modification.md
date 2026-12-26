@@ -39,7 +39,6 @@ OPS has two type levels. The edit type (`ModificationEditType`) is what the card
    - `frontend/src/helpers/utils.js`: `modificationEditType` map gets `AGREEMENT_POP: "Agreement PoP"`. This feeds the edit card's Modification Type through `contractModificationEdits.helpers.js`.
    - `ContractModificationReviewCard.jsx`: `EDIT_TYPE_LABEL` gets the entry after MODIFIED_LOE (the list also sets tag order).
    - The card layout itself doesn't change.
-   - `backend/models/agreement_history.py`: add the value to the mod types block in `expected_enum_dict`.
 7. **API docs.** Add the value to the `modification_type`, edit type and `ModType` enums in `backend/openapi.yml`, and to the `resources/contract_modification_edits.py` docstring.
 
 ### Key Files
@@ -48,7 +47,6 @@ OPS has two type levels. The edit type (`ModificationEditType`) is what the card
 - `backend/models/contract_modification_edits.py`: `ModificationEditType` enum
 - `backend/ops_api/ops/services/contract_modification_edits.py`: SC record methods, change-request approval path, `mod_type_for_edits`
 - `backend/alembic/versions/<new>`: enum sync and pending SC edit retype
-- `backend/models/agreement_history.py`: enum dict
 - `backend/openapi.yml`: enum values and descriptions
 - `backend/ops_api/ops/resources/contract_modification_edits.py`: docstring
 - `frontend/src/helpers/utils.js`: `modificationEditType` label map

@@ -181,7 +181,7 @@ class ServicesComponentService:
 
         try:
             # Period-of-performance edits on an Awarded agreement apply directly and are tracked
-            # as Modified LOE edits for the next contract modification (OPS-3268).
+            # as Agreement PoP edits for the next contract modification (OPS-3268, OPS-6714).
             edit_service = ContractModificationEditService(self.db_session)
             for field, (old_value, new_value) in tracked_changes.items():
                 edit_service.record_services_component_edit(
@@ -279,7 +279,7 @@ class ServicesComponentService:
     ) -> dict[str, tuple[Any, Any]]:
         """On an Awarded, tracked agreement: for a non-superuser, reject a change to the SC's
         number, Optional flag or sub-component, and return its period-of-performance changes as
-        ``{field: (old, new)}`` to record as Modified LOE edits (OPS-3268). For a superuser, return
+        ``{field: (old, new)}`` to record as Agreement PoP edits (OPS-3268, OPS-6714). For a superuser, return
         only the changes to a field that already has a pending edit (so that edit stays current).
         Empty otherwise. Any change is rejected for every user while the SC's edits are in review."""
 

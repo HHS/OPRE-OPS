@@ -1,6 +1,6 @@
 """Migration test for e3b7c1f4a9d2 (Agreement PoP mod type, OPS-6714): pending Services Component
-edits recorded as Modified LOE become Agreement PoP, and nothing else is retyped. Downgrade turns
-every Agreement PoP edit and mod back into Modified LOE.
+edits recorded as Modified LOE become Agreement PoP, with their current version rows kept in step,
+and nothing else is retyped. Downgrade turns every Agreement PoP edit and mod back into Modified LOE.
 """
 
 import importlib.util
@@ -50,6 +50,40 @@ def _insert(connection, agreement_id, field, *, sc_id=None, bli_id=None, agreeme
     ).scalar_one()
 
 
+def _add_open_edit_version(connection, edit_id):
+    """The edit's current sqlalchemy-continuum version row, as an ORM save would have written it."""
+    columns = [
+        name
+        for (name,) in connection.execute(
+            text(
+                "SELECT v.column_name FROM information_schema.columns AS v "
+                "JOIN information_schema.columns AS t ON t.table_schema = 'ops' "
+                "  AND t.table_name = 'contract_modification_edit' AND t.column_name = v.column_name "
+                "WHERE v.table_schema = 'ops' AND v.table_name = 'contract_modification_edit_version'"
+            )
+        )
+    ]
+    listed = ", ".join(columns)
+    connection.execute(
+        text(
+            f"INSERT INTO ops.contract_modification_edit_version ({listed}, transaction_id, operation_type) "
+            f"SELECT {listed}, (SELECT coalesce(max(id), 0) + 1 FROM ops.transaction), 0 "
+            "FROM ops.contract_modification_edit WHERE id = :id"
+        ),
+        {"id": edit_id},
+    )
+
+
+def _open_version_type(connection, edit_id):
+    return connection.execute(
+        text(
+            "SELECT modification_type::text FROM ops.contract_modification_edit_version "
+            "WHERE id = :id AND end_transaction_id IS NULL"
+        ),
+        {"id": edit_id},
+    ).scalar_one()
+
+
 def _types(connection, ids):
     rows = connection.execute(
         text("SELECT id, modification_type::text FROM ops.contract_modification_edit WHERE id = ANY(:ids)"),
@@ -85,6 +119,8 @@ def rows(loaded_db):
 
 def test_upgrade_retypes_only_pending_services_component_edits(rows):
     connection, ids, _ = rows
+    for name in ("sc_period", "budget_line"):
+        _add_open_edit_version(connection, ids[name])
 
     _run(connection, _load_migration_module().upgrade)
 
@@ -96,6 +132,9 @@ def test_upgrade_retypes_only_pending_services_component_edits(rows):
         # Already requested and reviewed as Modified LOE.
         "sc_in_a_mod": "MODIFIED_LOE",
     }
+    # Raw SQL skips the ORM's versioning, so the migration keeps the current version row in step.
+    assert _open_version_type(connection, ids["sc_period"]) == "AGREEMENT_POP"
+    assert _open_version_type(connection, ids["budget_line"]) == "MODIFIED_LOE"
 
 
 def test_downgrade_turns_agreement_pop_back_into_modified_loe(rows):
