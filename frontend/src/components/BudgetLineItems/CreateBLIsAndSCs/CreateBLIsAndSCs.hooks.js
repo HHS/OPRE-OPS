@@ -942,7 +942,7 @@ const useCreateBLIsAndSCs = (
             heading:
                 "Editing an obligated budget line can only be completed for de-obligations. Do you need to de-obligate funding from this budget line?",
             description:
-                "De-obligating funding will update the total for this budget line and the agreement, but will not immediately impact the CAN balance. All de-obligations require a contract modification in order to process.",
+                "De-obligating funding will update the total for this budget line and the agreement, but will not immediately impact the CAN's available funding. All de-obligations require a contract modification in order to process.",
             actionButtonText: "Yes, De-obligate Funding",
             secondaryButtonText: "Go back",
             handleConfirm: () => {
