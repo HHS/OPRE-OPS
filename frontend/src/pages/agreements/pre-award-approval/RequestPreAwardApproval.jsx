@@ -110,9 +110,7 @@ export const RequestPreAwardApproval = () => {
         uploadDisabledReason =
             "Documents tab is coming soon! For now, please upload to the OPRE preferred tool to share documents";
     } else if (!isStep4Completed) {
-        uploadDisabledReason = isContractMod
-            ? "Please complete the earlier Procurement Tracker steps before uploading documents"
-            : "Please complete Step 4 (Evaluation) before uploading documents";
+        uploadDisabledReason = "Please complete Step 4 (Evaluation) before uploading documents";
     } else if (hasApprovalBeenRequested) {
         uploadDisabledReason = "Cannot upload documents after approval has been requested";
     } else if (hasBLIInReview) {
@@ -304,11 +302,9 @@ export const RequestPreAwardApproval = () => {
                                     !ENABLE_UPLOAD_CONSENSUS_MEMO
                                         ? "Document upload functionality is currently unavailable"
                                         : !isStep4Completed
-                                          ? isContractMod
-                                              ? "The earlier Procurement Tracker steps must be completed before uploading documents"
-                                              : "Step 4 (Evaluation) must be completed before uploading documents"
+                                          ? "Step 4 (Evaluation) must be completed before uploading documents"
                                           : hasApprovalBeenRequested
-                                            ? `${isContractMod ? "Pre-Execution" : "Pre-Award"} approval has already been requested`
+                                            ? "Pre-Award approval has already been requested"
                                             : hasBLIInReview
                                               ? "Cannot upload documents while budget lines have pending change requests"
                                               : ""
