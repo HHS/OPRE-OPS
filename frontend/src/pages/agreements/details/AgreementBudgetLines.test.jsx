@@ -891,6 +891,20 @@ describe("AgreementBudgetLines", () => {
             );
         });
 
+        test("Change BL Status says Pre-Execution once a contract mod's approval locks it", () => {
+            renderWith(regularUserStore, { isContractMod: true });
+            expect(screen.getByText("Change BL Status")).toHaveAccessibleDescription(
+                "This agreement has completed Pre-Execution Approval and is locked from further edits"
+            );
+        });
+
+        test("Change BL Status keeps Pre-Award once an initial award's approval locks it", () => {
+            renderWith(regularUserStore);
+            expect(screen.getByText("Change BL Status")).toHaveAccessibleDescription(
+                "This agreement has completed Pre-Award Approval and is locked from further edits"
+            );
+        });
+
         test("Change BL Status keeps Pre-Award while an initial award's approval is in review", () => {
             renderWith(regularUserStore, { isPostPreAwardLocked: false, isPreAwardInReview: true });
             const requestButton = screen.getByText("Change BL Status");

@@ -50,6 +50,7 @@ Keep the 6 step rows and the `ProcurementTrackerStepType` enum. Change which row
 4. **Alembic data migration** for active contract-mod trackers (a MODIFICATION action with a non-null `agreement_mod_id`):
    - Set EVALUATION to SKIPPED.
    - For mods that aren't MODIFIED_LOE, also set PRE_SOLICITATION and SOLICITATION to SKIPPED.
+   - A step that's already COMPLETED stays COMPLETED (PR review), so the tracker still shows that work was done.
    - If the active step becomes skipped, move it to the next step that isn't skipped.
    - Change status only. Field data stays.
 5. **Seed data.** Update the mod tracker in `backend/data_tools/data/agreements_and_blin_data.json5`; the As-Is mod on agreement 523 is used by the E2E and seed tests.
@@ -106,7 +107,8 @@ The ACs name the steps and their order only. These are calls we made that UX has
   - the step 5 button, alerts and tooltips
   - the request page: its title, instructions, In Review alert, changes-in-review alert and the Send to Approval tooltip
   - the success alert after sending ("Agreement Modification Sent to Pre-Execution Approval")
-  - the agreement page's In Review banner, and the disabled Edit button's tooltip while it's in review
+  - the agreement page's In Review banner, and the disabled Edit button's tooltip while it's in review and once approval locks it
+  - the Request Award Approval page's "not completed" alert, which names Pre-Execution instead of "Step 5"
   - the request page's cancel and leave-without-saving modal ("cancel your pre-execution request?", "Cancel Pre-Execution")
   - the requester's notifications ("Modification Pre-Execution Approved" / "Modification Pre-Execution Declined" and their messages)
 
@@ -124,7 +126,7 @@ Left as award wording (not changed here, worth asking UX about):
 - Modification Planning's instructions and checkbox, which still describe the initial acquisition package and HCAS
 - The "Procurement Tracker For Modifications Is Coming Soon" banner, which still shows above a working mod tracker
 - Execution (step 6) still says "Request Award Approval", "Award Approval Status" and "signed award", like the OPS-6513 mod copy and the "Modification Award Approval In Review" banner. We didn't invent "Execution Approval" wording.
-- The locked Edit tooltip after approval ("completed Pre-Award Approval"), which shows for mods too and was already there before this story
+- The agreements list's locked Edit tooltip ("completed Pre-Award Approval"): the list doesn't know which rows are contract mods
 
 ## Verification Plan
 

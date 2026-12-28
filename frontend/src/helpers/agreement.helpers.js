@@ -538,6 +538,7 @@ export const EDIT_DISABLED_TOOLTIPS = {
         "This agreement is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time",
     awardInReview: "This agreement is In Review for Award Approval. Edits or changes cannot be made at this time",
     postPreAwardLocked: "This agreement has completed Pre-Award Approval and is locked from further edits",
+    modPostPreExecutionLocked: "This agreement has completed Pre-Execution Approval and is locked from further edits",
     allBudgetLinesInReview: "Budget lines In Review Status cannot be sent for status changes",
     awardedNoDraftBLIs: "Awarded agreements require a Contract Modification to execute Planned Budget Lines"
 };
@@ -620,7 +621,9 @@ export const getEditDisabledTooltip = ({
         case isAwardInReview:
             return EDIT_DISABLED_TOOLTIPS.awardInReview;
         case isPostPreAwardLocked:
-            return EDIT_DISABLED_TOOLTIPS.postPreAwardLocked;
+            return isContractMod
+                ? EDIT_DISABLED_TOOLTIPS.modPostPreExecutionLocked
+                : EDIT_DISABLED_TOOLTIPS.postPreAwardLocked;
         case allBudgetLinesInReview:
             return EDIT_DISABLED_TOOLTIPS.allBudgetLinesInReview;
         default:

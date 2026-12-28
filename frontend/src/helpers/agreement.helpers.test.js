@@ -829,6 +829,12 @@ describe("getEditDisabledTooltip", () => {
         );
     });
 
+    it("returns the Pre-Execution locked message when a contract mod is post-approval locked", () => {
+        expect(getEditDisabledTooltip({ canUserEdit: true, isPostPreAwardLocked: true, isContractMod: true })).toBe(
+            "This agreement has completed Pre-Execution Approval and is locked from further edits"
+        );
+    });
+
     it("returns the locked message when post-pre-award locked", () => {
         expect(getEditDisabledTooltip({ canUserEdit: true, isPostPreAwardLocked: true })).toBe(
             EDIT_DISABLED_TOOLTIPS.postPreAwardLocked

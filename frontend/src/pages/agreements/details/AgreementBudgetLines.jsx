@@ -175,7 +175,9 @@ const AgreementBudgetLines = ({
             case isAwardInReview:
                 return EDIT_DISABLED_TOOLTIPS.awardInReview;
             case isPostPreAwardLocked:
-                return EDIT_DISABLED_TOOLTIPS.postPreAwardLocked;
+                return isContractMod
+                    ? EDIT_DISABLED_TOOLTIPS.modPostPreExecutionLocked
+                    : EDIT_DISABLED_TOOLTIPS.postPreAwardLocked;
             case allBudgetLinesInReview:
                 return EDIT_DISABLED_TOOLTIPS.allBudgetLinesInReview;
             case blocksPlannedToExecuting && !hasDraftBLI:

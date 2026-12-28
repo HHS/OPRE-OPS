@@ -164,6 +164,13 @@ describe("RequestAwardApproval", () => {
         expect(screen.getByText("Step 5 Not Completed")).toBeInTheDocument();
     });
 
+    it("names Pre-Execution, not Step 5, when a contract mod hasn't completed it", () => {
+        renderPage({ isStep5Completed: false, isContractModAward: true });
+        expect(screen.getByRole("heading", { name: "Pre-Execution Not Completed" })).toBeInTheDocument();
+        expect(screen.getByText(/The Pre-Execution step must be completed/)).toBeInTheDocument();
+        expect(screen.queryByText(/Step 5/)).not.toBeInTheDocument();
+    });
+
     it("shows the Budget Line Items In Review alert when hasBLIInReview is true", () => {
         renderPage({ hasBLIInReview: true });
         expect(screen.getByText("Budget Line Items In Review")).toBeInTheDocument();

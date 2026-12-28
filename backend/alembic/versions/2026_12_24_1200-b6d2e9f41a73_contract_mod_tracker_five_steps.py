@@ -7,10 +7,11 @@ A Modified LOE mod goes through all 5; every other type goes through steps 1, 5 
 
 Under OPS-6513 only an As-Is mod skipped steps (2-4), so an active Admin, De-obligation or
 Modified LOE mod has steps this rule now skips. This marks those steps SKIPPED on every ACTIVE
-contract-mod tracker and, if the tracker sits on one of them, moves it on to the next step it
-still goes through, which then starts today. A newly skipped step only changes status: whatever
-was entered on it, its start date included, stays in its columns. Award trackers and completed mod
-trackers aren't touched.
+contract-mod tracker, unless they're already COMPLETED, and, if the tracker sits on one of them,
+moves it on to the next step it still goes through, which then starts today. A completed step stays
+COMPLETED, so the tracker still shows that work was done. A newly skipped step only changes status:
+whatever was entered on it, its start date included, stays in its columns. Award trackers and
+completed mod trackers aren't touched.
 
 Revision ID: b6d2e9f41a73
 Revises: 7a1e5c9d3b20
@@ -39,7 +40,7 @@ _MOD_STEPS_TO_SKIP = """
     JOIN ops.agreement_mod AS mod ON mod.id = action.agreement_mod_id
     JOIN ops.procurement_tracker_step AS step ON step.procurement_tracker_id = tracker.id
     WHERE tracker.status = 'ACTIVE'
-      AND step.status <> 'SKIPPED'
+      AND step.status NOT IN ('SKIPPED', 'COMPLETED')
       AND (
         step.step_type = 'EVALUATION'
         OR (

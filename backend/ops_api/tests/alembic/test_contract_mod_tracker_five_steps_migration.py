@@ -143,11 +143,18 @@ def _open_versions_match_live_rows(loaded_db, tracker_id):
             5,
             [Status.COMPLETED, Status.SKIPPED, Status.SKIPPED, Status.SKIPPED, Status.ACTIVE, Status.PENDING],
         ),
+        # Steps it already completed stay COMPLETED, so the tracker still shows that work.
         (
             ModType.ADMIN,
             5,
             5,
-            [Status.COMPLETED, Status.SKIPPED, Status.SKIPPED, Status.SKIPPED, Status.ACTIVE, Status.PENDING],
+            [Status.COMPLETED, Status.COMPLETED, Status.COMPLETED, Status.COMPLETED, Status.ACTIVE, Status.PENDING],
+        ),
+        (
+            ModType.DE_OBLIGATION,
+            3,
+            5,
+            [Status.COMPLETED, Status.COMPLETED, Status.SKIPPED, Status.SKIPPED, Status.ACTIVE, Status.PENDING],
         ),
     ],
 )
