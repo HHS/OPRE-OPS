@@ -351,6 +351,20 @@ describe("RequestPreAwardApproval", () => {
         ).toBeInTheDocument();
     });
 
+    it("asks a contract mod to finish its earlier steps, since it has no Evaluation step", () => {
+        requestPreAwardApprovalHookMock.mockReturnValue({
+            ...baseHookResult(),
+            isStep4Completed: false,
+            isContractMod: true
+        });
+
+        render(<RequestPreAwardApproval />);
+
+        expect(screen.getByRole("heading", { name: "Earlier Steps Not Completed" })).toBeInTheDocument();
+        expect(screen.getByText(/You must complete the earlier steps in the Procurement Tracker/)).toBeInTheDocument();
+        expect(screen.queryByText(/Step 4/)).not.toBeInTheDocument();
+    });
+
     it("enables submit button when approval is declined", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),

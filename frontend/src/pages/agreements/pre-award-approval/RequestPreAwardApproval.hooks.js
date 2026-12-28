@@ -62,6 +62,7 @@ export default function useRequestPreAwardApproval(agreementId) {
         grantNumbers,
         groupedBudgetLinesByServicesComponent,
         preAwardMemoDocuments,
+        activeTracker,
         step4,
         step5,
         isContractMod,
@@ -92,8 +93,13 @@ export default function useRequestPreAwardApproval(agreementId) {
     // Check if Step 4 (Evaluation) is done: completed, or skipped because this cycle doesn't need it
     // (every contract mod skips it, OPS-6712). Mirrors the backend's
     // Step4CompletionRequiredForApprovalRequestRule.
+    // A skipped Step 4 says nothing about the steps before it, so then those must be done too.
+    const isDone = (/** @type {any} */ step) =>
+        step?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
     const isStep4Completed =
-        step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
+        step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED ||
+        (step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED &&
+            (activeTracker?.steps ?? []).every((/** @type {any} */ step) => step.step_number >= 4 || isDone(step)));
 
     // Only PLANNED and IN_EXECUTION budget lines require pre-award validation.
     // DRAFT lines aren't yet committed for approval; OBLIGATED lines have already

@@ -110,7 +110,9 @@ export const RequestPreAwardApproval = () => {
         uploadDisabledReason =
             "Documents tab is coming soon! For now, please upload to the OPRE preferred tool to share documents";
     } else if (!isStep4Completed) {
-        uploadDisabledReason = "Please complete Step 4 (Evaluation) before uploading documents";
+        uploadDisabledReason = isContractMod
+            ? "Please complete the earlier Procurement Tracker steps before uploading documents"
+            : "Please complete Step 4 (Evaluation) before uploading documents";
     } else if (hasApprovalBeenRequested) {
         uploadDisabledReason = "Cannot upload documents after approval has been requested";
     } else if (hasBLIInReview) {
@@ -211,8 +213,13 @@ export const RequestPreAwardApproval = () => {
             {!isStep4Completed && (
                 <SimpleAlert
                     type="warning"
-                    heading="Step 4 Not Completed"
-                    message="You must complete Step 4 (Evaluation) in the Procurement Tracker before requesting pre-award approval."
+                    heading={isContractMod ? "Earlier Steps Not Completed" : "Step 4 Not Completed"}
+                    message={
+                        // A contract mod has no Evaluation step (OPS-6712).
+                        isContractMod
+                            ? "You must complete the earlier steps in the Procurement Tracker before requesting pre-execution approval."
+                            : "You must complete Step 4 (Evaluation) in the Procurement Tracker before requesting pre-award approval."
+                    }
                     isClosable={false}
                     headingLevel={2}
                 />

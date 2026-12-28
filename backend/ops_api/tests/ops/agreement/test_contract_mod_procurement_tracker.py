@@ -41,6 +41,7 @@ from models.procurement_workflow import create_procurement_records_for_contract_
 from models.utils.fiscal_year import get_current_fiscal_year
 from ops_api.ops.services.agreement_award_history import AgreementAwardHistoryService
 from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
+from ops_api.ops.services.ops_service import ValidationError
 from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerStepService
 from ops_api.ops.utils.budget_line_items_helpers import PreAwardLock, compute_bli_editable, get_pre_award_lock
 from ops_api.ops.utils.contract_modification_edits_helpers import net_mod_edits
@@ -327,14 +328,82 @@ def test_a_skipped_step_cannot_be_updated(approved_as_is, basic_user_auth_client
     assert loaded_db.get(type(step_3), step_3.id).status == ProcurementTrackerStepStatus.SKIPPED
 
 
-def test_pre_award_request_allowed_when_step_4_was_skipped(approved_as_is, loaded_db, app_ctx):
-    _, _, _, tracker = approved_as_is
-    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
-    context = ValidationContext(
+def _complete_step(client, step):
+    response = client.patch(
+        f"/api/v1/procurement-tracker-steps/{step.id}",
+        json={
+            "status": "COMPLETED",
+            "date_completed": datetime.date.today().isoformat(),
+            "task_completed_by": BASIC_USER_ID,
+        },
+    )
+    assert response.status_code == 200, response.json
+
+
+def _pre_award_request_context(loaded_db):
+    return ValidationContext(
         user=loaded_db.get(User, BASIC_USER_ID), updated_fields={"approval_requested": True}, db_session=loaded_db
     )
 
-    Step4CompletionRequiredForApprovalRequestRule().validate(step_5, context)  # does not raise
+
+def test_pre_award_request_allowed_when_step_4_was_skipped(approved_as_is, basic_user_auth_client, loaded_db, app_ctx):
+    _, _, _, tracker = approved_as_is
+    _complete_step(basic_user_auth_client, tracker.get_step(ProcurementTrackerStepType.ACQUISITION_PLANNING))
+    loaded_db.expire_all()
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+
+    rule = Step4CompletionRequiredForApprovalRequestRule()
+    rule.validate(tracker.get_step(ProcurementTrackerStepType.PRE_AWARD), _pre_award_request_context(loaded_db))
+
+
+def test_pre_award_request_needs_the_steps_before_a_skipped_step_4(approved_as_is, loaded_db, app_ctx):
+    """Step 4 is skipped from the start on a mod, so it doesn't show that step 1 was done."""
+    _, _, _, tracker = approved_as_is
+    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+
+    with pytest.raises(ValidationError) as error:
+        Step4CompletionRequiredForApprovalRequestRule().validate(step_5, _pre_award_request_context(loaded_db))
+    assert "complete step 1 first" in str(error.value.validation_errors)
+
+
+def test_a_modified_loe_mod_completes_steps_1_to_3_without_dates_then_requests_pre_execution(
+    awarded_with_edit,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    app_ctx,
+):
+    """Review & Submit to Vendor and Clarification & Review have no dates on a mod: completing them
+    without any moves the tracker past the skipped Evaluation step to Pre-Execution."""
+    agreement, _, executable = awarded_with_edit
+    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [executable.id])
+    loaded_db.expire_all()
+    tracker = _tracker_for(loaded_db, _mod_action(loaded_db, agreement.id))
+    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+    rule = Step4CompletionRequiredForApprovalRequestRule()
+
+    for step_type in (
+        ProcurementTrackerStepType.ACQUISITION_PLANNING,
+        ProcurementTrackerStepType.PRE_SOLICITATION,
+        ProcurementTrackerStepType.SOLICITATION,
+    ):
+        with pytest.raises(ValidationError):
+            rule.validate(step_5, _pre_award_request_context(loaded_db))
+        _complete_step(basic_user_auth_client, tracker.get_step(step_type))
+        loaded_db.expire_all()
+        tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+        step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+
+    assert tracker.active_step_number == 5
+    statuses = _statuses(tracker)
+    assert statuses[ProcurementTrackerStepType.PRE_AWARD] == ProcurementTrackerStepStatus.ACTIVE
+    assert statuses[ProcurementTrackerStepType.EVALUATION] == ProcurementTrackerStepStatus.SKIPPED
+    pre_solicitation = tracker.get_step(ProcurementTrackerStepType.PRE_SOLICITATION)
+    solicitation = tracker.get_step(ProcurementTrackerStepType.SOLICITATION)
+    assert pre_solicitation.status == solicitation.status == ProcurementTrackerStepStatus.COMPLETED
+    assert pre_solicitation.pre_solicitation_draft_solicitation_date is None
+    assert solicitation.solicitation_period_start_date is None
+    rule.validate(step_5, _pre_award_request_context(loaded_db))  # does not raise
 
 
 def test_awarding_a_mod_obligates_only_its_budget_lines_and_records_its_number(

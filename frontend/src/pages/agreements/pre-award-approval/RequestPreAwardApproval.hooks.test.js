@@ -88,11 +88,12 @@ const buildAgreement = (overrides = {}) => ({
     ...overrides
 });
 
-const buildTrackerData = (step4Status = "COMPLETED") => ({
+const buildTrackerData = (step4Status = "COMPLETED", step1Status = "COMPLETED") => ({
     data: [
         {
             status: "ACTIVE",
             steps: [
+                { step_number: 1, status: step1Status },
                 { step_number: 4, status: step4Status },
                 { step_number: 5, id: 5, approval_requested: false, approval_status: null }
             ]
@@ -465,6 +466,12 @@ describe("useRequestPreAwardApproval — Step 4 prerequisite", () => {
         const { result } = setup(buildAgreement(), buildTrackerData("SKIPPED"));
         await waitFor(() => expect(result.current).toBeDefined());
         expect(result.current.isStep4Completed).toBe(true);
+    });
+
+    it("blocks the request when Step 4 is skipped but an earlier step isn't done, as on a new contract mod (OPS-6712)", async () => {
+        const { result } = setup(buildAgreement(), buildTrackerData("SKIPPED", "ACTIVE"));
+        await waitFor(() => expect(result.current).toBeDefined());
+        expect(result.current.isStep4Completed).toBe(false);
     });
 
     it.each(["PENDING", "ACTIVE"])("blocks the request while Step 4 is %s", async (status) => {
