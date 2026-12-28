@@ -11338,7 +11338,7 @@ components:
           description: Budget line item amount in dollars
         can_id:
           type: integer
-          description: CAN (Contract Account Number) ID
+          description: CAN (Common Accounting Number) ID
         status:
           type: string
           enum: [DRAFT, PLANNED, IN_EXECUTION, OBLIGATED]
