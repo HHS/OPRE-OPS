@@ -363,6 +363,10 @@ describe("RequestPreAwardApproval", () => {
         expect(screen.getByRole("heading", { name: "Earlier Steps Not Completed" })).toBeInTheDocument();
         expect(screen.getByText(/You must complete the earlier steps in the Procurement Tracker/)).toBeInTheDocument();
         expect(screen.queryByText(/Step 4/)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send to Approval" })).toHaveAttribute(
+            "title",
+            "The earlier Procurement Tracker steps must be completed before requesting pre-execution approval"
+        );
     });
 
     it("enables submit button when approval is declined", () => {

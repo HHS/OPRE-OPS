@@ -304,9 +304,11 @@ export const RequestPreAwardApproval = () => {
                                     !ENABLE_UPLOAD_CONSENSUS_MEMO
                                         ? "Document upload functionality is currently unavailable"
                                         : !isStep4Completed
-                                          ? "Step 4 (Evaluation) must be completed before uploading documents"
+                                          ? isContractMod
+                                              ? "The earlier Procurement Tracker steps must be completed before uploading documents"
+                                              : "Step 4 (Evaluation) must be completed before uploading documents"
                                           : hasApprovalBeenRequested
-                                            ? "Pre-Award approval has already been requested"
+                                            ? `${isContractMod ? "Pre-Execution" : "Pre-Award"} approval has already been requested`
                                             : hasBLIInReview
                                               ? "Cannot upload documents while budget lines have pending change requests"
                                               : ""
@@ -413,7 +415,9 @@ export const RequestPreAwardApproval = () => {
                         disabled={isSubmitting || hasApprovalBeenRequested || !isStep4Completed}
                         title={
                             !isStep4Completed
-                                ? "Step 4 (Evaluation) must be completed before requesting pre-award approval"
+                                ? isContractMod
+                                    ? "The earlier Procurement Tracker steps must be completed before requesting pre-execution approval"
+                                    : "Step 4 (Evaluation) must be completed before requesting pre-award approval"
                                 : hasApprovalBeenRequested
                                   ? `${isContractMod ? "Pre-Execution" : "Pre-Award"} approval has already been requested`
                                   : ""
