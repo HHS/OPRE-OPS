@@ -161,7 +161,7 @@ def test_approving_a_modified_loe_mod_starts_a_five_step_tracker(
 def test_a_contract_mods_tracker_skips_the_steps_its_type_does_not_need(
     mod_type, skipped, loaded_db, test_can, make_agreement, app_ctx  # noqa: F811
 ):
-    """Modified LOE goes through all 5 mod steps; As-Is, Admin and De-obligation go through 3
+    """Modified LOE goes through all 5 mod steps; As-Is, Admin, De-obligation and Agreement PoP go through 3
     (Modification Planning, Pre-Execution, Execution). Every mod skips step 4 (Evaluation)."""
     agreement, _ = make_agreement(test_can)
     agreement_mod = AgreementMod(agreement_id=agreement.id, mod_type=mod_type, mod_date=datetime.date.today())
@@ -893,6 +893,38 @@ def test_an_sc_added_while_a_mod_is_in_procurement_makes_it_an_agreement_pop_mod
     tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
     statuses = _statuses(tracker)
     assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_SHORT_MOD
+
+
+def test_a_budget_line_edit_on_an_agreement_pop_mod_in_procurement_brings_back_the_vendor_steps(
+    approved_as_is, basic_user_auth_client, loaded_db, app_ctx
+):
+    """OPS-6714: an Agreement PoP mod in procurement that gains a Modified LOE edit becomes Modified
+    LOE, so steps 2-3 come back. Step 4 stays skipped."""
+    agreement, _, _, tracker = approved_as_is
+    response = basic_user_auth_client.post(
+        "/api/v1/services-components/", json={"agreement_id": agreement.id, "number": 2, "optional": False}
+    )
+    assert response.status_code == 201, response.json
+    assert _mod_of(loaded_db, tracker).mod_type == ModType.AGREEMENT_POP
+    seeded = loaded_db.scalars(
+        select(ContractBudgetLineItem)
+        .where(ContractBudgetLineItem.agreement_id == agreement.id)
+        .order_by(ContractBudgetLineItem.id)
+    ).first()
+
+    response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{seeded.id}", json={"amount": 550000.0})
+
+    assert response.status_code == 200, response.json
+    loaded_db.expire_all()
+    mod = _mod_of(loaded_db, tracker)
+    (edit,) = [e for e in _edits_of(loaded_db, agreement.id) if e.budget_line_item_id == seeded.id]
+    assert edit.modification_type == ModificationEditType.MODIFIED_LOE
+    assert edit.agreement_mod_id == mod.id
+    assert mod.mod_type == ModType.MODIFIED_LOE
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+    statuses = _statuses(tracker)
+    assert {statuses[step] for step in REVIEW_AND_CLARIFICATION} == {ProcurementTrackerStepStatus.PENDING}
+    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_MODIFIED_LOE
 
 
 @pytest.mark.parametrize("pre_award_status", ["PENDING", "APPROVED"])

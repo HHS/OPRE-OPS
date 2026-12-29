@@ -50,28 +50,37 @@ def _insert(connection, agreement_id, field, *, sc_id=None, bli_id=None, agreeme
     ).scalar_one()
 
 
-def _add_open_edit_version(connection, edit_id):
-    """The edit's current sqlalchemy-continuum version row, as an ORM save would have written it."""
+VERSIONED_TABLES = {"contract_modification_edit", "agreement_mod"}
+
+
+def _add_open_version(connection, table, row_id):
+    """The row's current sqlalchemy-continuum version row, as an ORM save would have written it."""
+    assert table in VERSIONED_TABLES
     columns = [
         name
         for (name,) in connection.execute(
             text(
                 "SELECT v.column_name FROM information_schema.columns AS v "
                 "JOIN information_schema.columns AS t ON t.table_schema = 'ops' "
-                "  AND t.table_name = 'contract_modification_edit' AND t.column_name = v.column_name "
-                "WHERE v.table_schema = 'ops' AND v.table_name = 'contract_modification_edit_version'"
-            )
+                "  AND t.table_name = :table AND t.column_name = v.column_name "
+                "WHERE v.table_schema = 'ops' AND v.table_name = :table || '_version'"
+            ),
+            {"table": table},
         )
     ]
     listed = ", ".join(columns)
     connection.execute(
         text(
-            f"INSERT INTO ops.contract_modification_edit_version ({listed}, transaction_id, operation_type) "
+            f"INSERT INTO ops.{table}_version ({listed}, transaction_id, operation_type) "
             f"SELECT {listed}, (SELECT coalesce(max(id), 0) + 1 FROM ops.transaction), 0 "
-            "FROM ops.contract_modification_edit WHERE id = :id"
+            f"FROM ops.{table} WHERE id = :id"
         ),
-        {"id": edit_id},
+        {"id": row_id},
     )
+
+
+def _add_open_edit_version(connection, edit_id):
+    _add_open_version(connection, "contract_modification_edit", edit_id)
 
 
 def _open_version_type(connection, edit_id):
@@ -81,6 +90,13 @@ def _open_version_type(connection, edit_id):
             "WHERE id = :id AND end_transaction_id IS NULL"
         ),
         {"id": edit_id},
+    ).scalar_one()
+
+
+def _open_mod_version_type(connection, mod_id):
+    return connection.execute(
+        text("SELECT mod_type::text FROM ops.agreement_mod_version " "WHERE id = :id AND end_transaction_id IS NULL"),
+        {"id": mod_id},
     ).scalar_one()
 
 
@@ -144,7 +160,9 @@ def _enum_values(connection, enum_name):
 def test_downgrade_turns_agreement_pop_back_into_modified_loe(rows):
     connection, ids, agreement_mod_id = rows
     migration = _load_migration_module()
+    _add_open_edit_version(connection, ids["sc_period"])
     _run(connection, migration.upgrade)
+    assert _open_version_type(connection, ids["sc_period"]) == "AGREEMENT_POP"
     # A mod with no tracker in procurement, so the downgrade's guard lets it through.
     pop_mod_id = connection.execute(
         text(
@@ -153,6 +171,8 @@ def test_downgrade_turns_agreement_pop_back_into_modified_loe(rows):
         ),
         {"id": agreement_mod_id},
     ).scalar_one()
+    _add_open_version(connection, "agreement_mod", pop_mod_id)
+    assert _open_mod_version_type(connection, pop_mod_id) == "AGREEMENT_POP"
 
     _run(connection, migration.downgrade)
 
@@ -163,6 +183,9 @@ def test_downgrade_turns_agreement_pop_back_into_modified_loe(rows):
         ).scalar_one()
         == "MODIFIED_LOE"
     )
+    # The version tables are retyped too, or the enum couldn't drop the value.
+    assert _open_version_type(connection, ids["sc_period"]) == "MODIFIED_LOE"
+    assert _open_mod_version_type(connection, pop_mod_id) == "MODIFIED_LOE"
     assert "AGREEMENT_POP" not in _enum_values(connection, "modificationedittype")
     assert "AGREEMENT_POP" not in _enum_values(connection, "modtype")
 
