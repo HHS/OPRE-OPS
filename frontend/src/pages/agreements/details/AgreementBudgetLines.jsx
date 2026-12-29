@@ -165,7 +165,8 @@ const AgreementBudgetLines = ({
     const currentFiscalYear = getCurrentFiscalYear();
 
     // Share the Edit button's reasons (getEditDisabledTooltip) so the two stay in sync; only the
-    // Budget Lines tab's own reasons are handled here.
+    // Budget Lines tab's own reasons are handled here. The condition below must list every reason
+    // flag the helper checks: a reason added there but not here would show this tab's fallback.
     const toolTipLabel = () => {
         if (
             isAgreementNotDeveloped ||
