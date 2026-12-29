@@ -69,8 +69,7 @@ OPS has two type levels. The edit type (`ModificationEditType`) is what the card
 
 ### Constraints
 
-- **Depends on 6712, which is not merged.** It is in progress in session "6712 - Mod tracker 5 steps", on local branch `OPS-6712/mod-tracker-five-steps`, not pushed yet. AC 2 and 4 rely on its step rule, and several tests above extend tests it adds. Rebase onto main once 6712 merges, then add those tracker test rows.
-- **Alembic chain.** 6712's migration `b6d2e9f41a73` revises the current head `7a1e5c9d3b20`. Set this story's `down_revision` to `b6d2e9f41a73` after the rebase, or a second head appears.
+- **Depends on 6712: merged** (PR 6719, 2026-12-29). The branch is rebased onto it. The migration follows `b6d2e9f41a73`, and the tracker tests have Agreement PoP rows.
 - **Files 6712 owns. Don't edit them here:**
   - `procurement_workflow.py` (`skipped_step_types_for_mod`). Its comment already names Agreement PoP.
   - `agreements_and_blin_data.json5`: no seed changes in this story.
@@ -82,15 +81,31 @@ OPS has two type levels. The edit type (`ModificationEditType`) is what the card
 
 ## Verification Plan
 
-All UI rows need `ENABLE_MODIFIED_LOE_EDITS=true`, a fresh seed, and 6712 merged (for the step counts). System Owner isn't a superuser, so its edits are tracked. Power User's aren't. Don't use agreement 523: its seeded LOE mod would absorb new edits.
+All UI rows need `ENABLE_MODIFIED_LOE_EDITS=true` and a fresh seed. Capture in this order, since the rows build on each other: AC 1 → 6 → 2 up to Send to Approval → 5 → 2's approval → 3. System Owner isn't a superuser, so its edits are tracked. Power User's aren't. Don't use agreement 523: its seeded LOE mod would absorb new edits.
 
 | AC | Proof | Role | Starting record | Steps → expected result |
 |----|-------|------|-----------------|-------------------------|
 | 1 | UI | System Owner | agreement ID 532 (SC 77, no pending edits); agreement ID 524 (empty SC 63) | `/agreements/532` → SCs & Budget Lines → Edit → change SC 77's PoP end date → Save → Award & Modifications tab → card shows Modification Type "Agreement PoP". Then add an SC with no budget lines → "Agreement PoP" card. On `/agreements/524`, delete empty SC 63 → "Agreement PoP" card |
 | 2 | UI | System Owner, then Division Director | agreement ID 532 after AC 1's date edit | Start Modification → Send to Approval → as Division Director, `/agreements/532/review-modification` → Approve → as System Owner, Procurement Tracker tab shows Modification Planning, Pre-Execution, Execution, numbered 1–3 "of 3" |
-| 3 | UI | System Owner, then Division Director | agreement ID 532 (fresh seed) | Add an SC with a Draft budget line → change the line to Planned → Save → Award & Modifications shows an SC-add card ("Agreement PoP") and a Status card ("Modified Level of Effort") → Start Modification → DD approves → tracker shows all 5 steps. Backed by `test_draft_to_planned_on_pending_sc_applies_the_sc_addition_too` |
-| 4 | Test only | — | — | The PoP + LOE → MODIFIED_LOE row in the new ranking test in `test_cor_change_awarded.py`, and PoP + LOE → 5 steps in 6712's combined-type test in `test_contract_mod_procurement_tracker.py` |
+| 3 | UI | System Owner, then Division Director | agreement ID 524 after AC 1's SC 63 delete (532 has a mod in procurement by then) | Add an SC with a Draft budget line → change the line to Planned → Save → Award & Modifications shows an SC-add card ("Agreement PoP") and a Status card ("Modified Level of Effort") → Start Modification → DD approves → tracker shows all 5 steps. Backed by `test_draft_to_planned_on_pending_sc_applies_the_sc_addition_too` |
+| 4 | Test only | — | — | In `backend/ops_api/tests/ops/agreement/test_cor_change_awarded.py`: the PoP + LOE → MODIFIED_LOE rows of `test_agreement_pop_mod_type_is_outranked_only_by_modified_loe`, and the PoP + LOE → 5 steps row of `test_a_combined_mod_goes_through_the_most_steps_its_types_need` |
 | 5 | UI | System Owner, then Division Director | agreement ID 532 after AC 1, sent to approval | "Agreement PoP" shows on the Award & Modifications cards, the Start Modification preview, the DD's `/agreements/532/review-modification` cards, and the For Review card tag at `/agreements?filter=change-requests` |
 | 6 | UI | System Owner | agreement ID 532 after AC 1 | Award & Modifications tab → the SC 77 card reads Requested by, Modification Type "Agreement PoP", SC, Change To "PoP-End", From, To, laid out the same as today. Test: `ContractModificationEditCard.test.jsx` |
 
 **Seed data to add:** None. Existing seed data covers every UI row (agreements 532 and 524). Deleting SC 63 uses up 524's empty-SC scenario until the next reseed. If a seeded PoP mod is wanted later, use IDs above 6712's: agreement ≥534, SC ≥79, agreement_mod ≥3, procurement action ≥129, BLI ≥90020.
+
+## Proof
+
+Review: `/ops-pr-review` → NOT BLOCKING after 0 fix rounds (2026-12-29)
+Tested at: b55e5e4f4
+Plan fingerprint: 12d915595473c7c9b00499b588596d4c83abbf87
+Captures: /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ (git-ignored, not committed)
+
+| AC | Result | Evidence |
+|----|--------|----------|
+| 1 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-after-pop-edit.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-after-sc-add.png: on 532, the SC 77 PoP-End edit and the Option Period 2 add each show Modification Type "Agreement PoP". /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-before-524.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-after-sc-delete-524.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-sc-delete-524-snapshot.yml: on 524, the SC 63 delete shows "Agreement PoP" / "Delete SC" |
+| 2 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac2-after-tracker.png: after DD approval, 532's tracker shows Modification Planning, Pre-Execution, Execution as "1 of 3" to "3 of 3" |
+| 3 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac3-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac3-cards.png: on 524, Option Period 9 add shows "Agreement PoP" and BL 16109 Draft → Planned shows "Modified Level of Effort". /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac3-after-tracker.png: after DD approval, the tracker shows all 5 steps ("1 of 5" to "5 of 5"). `test_draft_to_planned_on_pending_sc_applies_the_sc_addition_too` passed |
+| 4 | PASS | `test_agreement_pop_mod_type_is_outranked_only_by_modified_loe` and `test_a_combined_mod_goes_through_the_most_steps_its_types_need` in `test_cor_change_awarded.py`: 14 passed |
+| 5 | PASS | "Agreement PoP" on the Award & Modifications cards (/Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-after-pop-edit.png), the Start Modification preview (/Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac5-start-mod-preview.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac5-start-mod-preview-snapshot.yml), the DD review page (/Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac5-dd-review.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac5-dd-review-snapshot.yml) and the For Review tag (/Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac5-for-review-tag.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac5-for-review-snapshot.yml) |
+| 6 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-after-pop-edit.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/story-6714-init-b65632/.playwright-mcp/finish-story-6714/ac1-ac6-pop-edit-snapshot.yml: the card reads Requested by System Owner, Modification Type "Agreement PoP", SC Base Period 1, Change To PoP-End, From June 13, 2045, To September 30, 2045. `ContractModificationEditCard.test.jsx`: 6 passed |
