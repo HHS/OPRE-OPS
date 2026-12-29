@@ -121,11 +121,15 @@ def downgrade() -> None:
             "procurement. As Modified LOE they would need the vendor steps their trackers skip."
         )
     # Everything that is AGREEMENT_POP was Modified LOE before this revision.
-    for table in ("contract_modification_edit", "contract_modification_edit_version"):
-        op.execute(
-            f"UPDATE ops.{table} SET modification_type = 'MODIFIED_LOE' WHERE modification_type = 'AGREEMENT_POP'"
-        )
-    for table in ("agreement_mod", "agreement_mod_version"):
-        op.execute(f"UPDATE ops.{table} SET mod_type = 'MODIFIED_LOE' WHERE mod_type = 'AGREEMENT_POP'")
+    op.execute(
+        "UPDATE ops.contract_modification_edit SET modification_type = 'MODIFIED_LOE' "
+        "WHERE modification_type = 'AGREEMENT_POP'"
+    )
+    op.execute(
+        "UPDATE ops.contract_modification_edit_version SET modification_type = 'MODIFIED_LOE' "
+        "WHERE modification_type = 'AGREEMENT_POP'"
+    )
+    op.execute("UPDATE ops.agreement_mod SET mod_type = 'MODIFIED_LOE' WHERE mod_type = 'AGREEMENT_POP'")
+    op.execute("UPDATE ops.agreement_mod_version SET mod_type = 'MODIFIED_LOE' WHERE mod_type = 'AGREEMENT_POP'")
     _sync_modification_edit_types(OLD_MODIFICATION_EDIT_TYPES)
     _sync_mod_types(OLD_MOD_TYPES)
