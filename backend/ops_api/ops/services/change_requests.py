@@ -103,6 +103,11 @@ class ChangeRequestService(OpsService[ChangeRequest]):
             self.db_session.commit()
             self.notify_division_reviewers(change_request)
         else:
+            # handle_create_update_by_attrs only sets created_by for objects still in
+            # session.new at the caller's eventual commit; flushing here early (to assign
+            # the id) moves this object out of session.new first, so it would otherwise stay
+            # NULL forever and the submitter could never be notified of the review outcome.
+            change_request.created_by = current_user.id
             self.db_session.flush()  # assigns the DB-sequence id without committing
 
         return change_request
