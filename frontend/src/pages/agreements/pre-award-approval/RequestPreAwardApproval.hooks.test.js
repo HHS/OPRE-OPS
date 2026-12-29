@@ -459,25 +459,25 @@ describe("useRequestPreAwardApproval — Step 4 prerequisite", () => {
     it("allows the request once Step 4 (Evaluation) is completed", async () => {
         const { result } = setup(buildAgreement(), buildTrackerData("COMPLETED"));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(true);
+        expect(result.current.arePrerequisiteStepsDone).toBe(true);
     });
 
     it("allows the request when Step 4 is skipped, as on an As-Is contract mod's tracker (OPS-6513)", async () => {
         const { result } = setup(buildAgreement(), buildTrackerData("SKIPPED"));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(true);
+        expect(result.current.arePrerequisiteStepsDone).toBe(true);
     });
 
     it("blocks the request when Step 4 is skipped but an earlier step isn't done, as on a new contract mod (OPS-6712)", async () => {
         const { result } = setup(buildAgreement(), buildTrackerData("SKIPPED", "ACTIVE"));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(false);
+        expect(result.current.arePrerequisiteStepsDone).toBe(false);
     });
 
     it.each(["PENDING", "ACTIVE"])("blocks the request while Step 4 is %s", async (status) => {
         const { result } = setup(buildAgreement(), buildTrackerData(status));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(false);
+        expect(result.current.arePrerequisiteStepsDone).toBe(false);
     });
 });
 
@@ -521,7 +521,7 @@ describe("useRequestPreAwardApproval — contract mod budget lines (OPS-6513)", 
         expect(result.current.validatableBudgetLines.map((bli) => bli.id)).toEqual([modLine.id, pastPlannedLine.id]);
         expect(result.current.hasBLIError).toBe(true);
         expect(result.current.pageErrors).toHaveProperty("date_needed");
-        expect(result.current.isStep4Completed).toBe(true);
+        expect(result.current.arePrerequisiteStepsDone).toBe(true);
     });
 
     it("still flags a problem on one of the mod's own lines", () => {

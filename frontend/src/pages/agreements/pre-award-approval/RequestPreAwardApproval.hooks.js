@@ -90,13 +90,12 @@ export default function useRequestPreAwardApproval(agreementId) {
     // True when ANY BLI has a pending change request — blocks submission and shows the alert.
     const hasBLIInReview = agreement?.budget_line_items?.some((/** @type {any} */ bli) => bli.in_review) ?? false;
 
-    // Check if Step 4 (Evaluation) is done: completed, or skipped because this cycle doesn't need it
-    // (every contract mod skips it, OPS-6712). Mirrors the backend's
-    // Step4CompletionRequiredForApprovalRequestRule.
-    // A skipped Step 4 says nothing about the steps before it, so then those must be done too.
+    // The steps before Pre-Award are done: Step 4 (Evaluation) is completed, or it's skipped (every
+    // contract mod skips it, OPS-6712) and each earlier step is completed or skipped. Mirrors the
+    // backend's Step4CompletionRequiredForApprovalRequestRule.
     const isDone = (/** @type {any} */ step) =>
         step?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
-    const isStep4Completed =
+    const arePrerequisiteStepsDone =
         step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED ||
         (step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED &&
             (activeTracker?.steps ?? []).every((/** @type {any} */ step) => step.step_number >= 4 || isDone(step)));
@@ -372,7 +371,7 @@ export default function useRequestPreAwardApproval(agreementId) {
         isApprovalPending,
         hasApprovalBeenRequested,
         hasBLIInReview,
-        isStep4Completed,
+        arePrerequisiteStepsDone,
         showModal,
         setShowModal,
         modalProps,

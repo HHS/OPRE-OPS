@@ -57,7 +57,7 @@ export const RequestPreAwardApproval = () => {
         isApprovalPending,
         hasApprovalBeenRequested,
         hasBLIInReview,
-        isStep4Completed,
+        arePrerequisiteStepsDone,
         showModal,
         setShowModal,
         modalProps,
@@ -84,7 +84,7 @@ export const RequestPreAwardApproval = () => {
 
     const isAgreementEditable = agreement?._meta?.isEditable;
     const hasValidationErrors =
-        isAlertActive && Object.keys(pageErrors).length > 0 && isStep4Completed && !hasBLIInReview;
+        isAlertActive && Object.keys(pageErrors).length > 0 && arePrerequisiteStepsDone && !hasBLIInReview;
     const isAgreementInvalid = Boolean(agreementValidationResults && !agreementValidationResults.isValid());
     const cn = agreementValidationResults
         ? classnames(agreementValidationResults, {
@@ -102,14 +102,18 @@ export const RequestPreAwardApproval = () => {
 
     // Calculate upload disabled state
     const isUploadDisabled =
-        !ENABLE_UPLOAD_CONSENSUS_MEMO || !isStep4Completed || isUploading || hasApprovalBeenRequested || hasBLIInReview;
+        !ENABLE_UPLOAD_CONSENSUS_MEMO ||
+        !arePrerequisiteStepsDone ||
+        isUploading ||
+        hasApprovalBeenRequested ||
+        hasBLIInReview;
 
     // Determine tooltip message for disabled state
     let uploadDisabledReason;
     if (!ENABLE_UPLOAD_CONSENSUS_MEMO) {
         uploadDisabledReason =
             "Documents tab is coming soon! For now, please upload to the OPRE preferred tool to share documents";
-    } else if (!isStep4Completed) {
+    } else if (!arePrerequisiteStepsDone) {
         uploadDisabledReason = "Please complete Step 4 (Evaluation) before uploading documents";
     } else if (hasApprovalBeenRequested) {
         uploadDisabledReason = "Cannot upload documents after approval has been requested";
@@ -208,7 +212,7 @@ export const RequestPreAwardApproval = () => {
                 />
             )}
 
-            {!isStep4Completed && (
+            {!arePrerequisiteStepsDone && (
                 <SimpleAlert
                     type="warning"
                     heading={isContractMod ? "Earlier Steps Not Completed" : "Step 4 Not Completed"}
@@ -292,7 +296,7 @@ export const RequestPreAwardApproval = () => {
                                 onClick={handleFileUpload}
                                 disabled={
                                     !ENABLE_UPLOAD_CONSENSUS_MEMO ||
-                                    !isStep4Completed ||
+                                    !arePrerequisiteStepsDone ||
                                     isUploading ||
                                     isSubmitting ||
                                     hasApprovalBeenRequested ||
@@ -301,7 +305,7 @@ export const RequestPreAwardApproval = () => {
                                 title={
                                     !ENABLE_UPLOAD_CONSENSUS_MEMO
                                         ? "Document upload functionality is currently unavailable"
-                                        : !isStep4Completed
+                                        : !arePrerequisiteStepsDone
                                           ? "Step 4 (Evaluation) must be completed before uploading documents"
                                           : hasApprovalBeenRequested
                                             ? "Pre-Award approval has already been requested"
@@ -362,7 +366,7 @@ export const RequestPreAwardApproval = () => {
                     maxLength={150}
                     value={notes}
                     onChange={(_name, value) => setNotes(value)}
-                    isDisabled={!isStep4Completed || hasApprovalBeenRequested || hasBLIInReview}
+                    isDisabled={!arePrerequisiteStepsDone || hasApprovalBeenRequested || hasBLIInReview}
                 />
             </div>
 
@@ -386,7 +390,7 @@ export const RequestPreAwardApproval = () => {
                 >
                     Edit
                 </button>
-                {isStep4Completed && !hasBLIInReview && (isAgreementInvalid || hasBLIError) ? (
+                {arePrerequisiteStepsDone && !hasBLIInReview && (isAgreementInvalid || hasBLIError) ? (
                     <DisabledButtonWithTooltip
                         label="Errors must be resolved before you can send to approval"
                         tooltipPosition="top"
@@ -408,9 +412,9 @@ export const RequestPreAwardApproval = () => {
                         className="usa-button"
                         data-cy="send-to-approval-btn"
                         onClick={handleSubmit}
-                        disabled={isSubmitting || hasApprovalBeenRequested || !isStep4Completed}
+                        disabled={isSubmitting || hasApprovalBeenRequested || !arePrerequisiteStepsDone}
                         title={
-                            !isStep4Completed
+                            !arePrerequisiteStepsDone
                                 ? isContractMod
                                     ? "The earlier Procurement Tracker steps must be completed before requesting pre-execution approval"
                                     : "Step 4 (Evaluation) must be completed before requesting pre-award approval"

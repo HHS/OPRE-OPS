@@ -714,6 +714,7 @@ class Step4CompletionRequiredForApprovalRequestRule(ValidationRule):
 
         # A skipped Step 4 says nothing about the steps before it: a contract mod skips it from the
         # start. So every earlier step this cycle goes through must be completed too (OPS-6712).
+        # Only contract mods skip Step 4, so the message uses their name for the step.
         if step_4.status == ProcurementTrackerStepStatus.SKIPPED:
             unfinished = sorted(
                 step.step_number
@@ -724,7 +725,7 @@ class Step4CompletionRequiredForApprovalRequestRule(ValidationRule):
             if unfinished:
                 raise ValidationError(
                     {
-                        "approval_requested": "Cannot request pre-award approval: complete step "
+                        "approval_requested": "Cannot request pre-execution approval: complete step "
                         f"{', '.join(str(number) for number in unfinished)} first."
                     }
                 )

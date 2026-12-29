@@ -363,7 +363,9 @@ def test_pre_award_request_needs_the_steps_before_a_skipped_step_4(approved_as_i
 
     with pytest.raises(ValidationError) as error:
         Step4CompletionRequiredForApprovalRequestRule().validate(step_5, _pre_award_request_context(loaded_db))
-    assert "complete step 1 first" in str(error.value.validation_errors)
+    assert error.value.validation_errors == {
+        "approval_requested": "Cannot request pre-execution approval: complete step 1 first."
+    }
 
 
 def test_a_modified_loe_mod_completes_steps_1_to_3_without_dates_then_requests_pre_execution(

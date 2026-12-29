@@ -130,7 +130,7 @@ const baseHookResult = () => ({
     uploadError: "",
     submitError: "",
     preAwardMemoDocuments: [],
-    isStep4Completed: true,
+    arePrerequisiteStepsDone: true,
     showModal: false,
     setShowModal: vi.fn(),
     modalProps: {},
@@ -316,7 +316,7 @@ describe("RequestPreAwardApproval", () => {
             hasApprovalBeenRequested: false,
             hasBLIInReview: false,
             isSubmitting: false,
-            isStep4Completed: true
+            arePrerequisiteStepsDone: true
         });
 
         render(<RequestPreAwardApproval />);
@@ -328,7 +328,7 @@ describe("RequestPreAwardApproval", () => {
     it("disables submit button when step 4 is not completed", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false
+            arePrerequisiteStepsDone: false
         });
 
         render(<RequestPreAwardApproval />);
@@ -340,7 +340,7 @@ describe("RequestPreAwardApproval", () => {
     it("shows alert when step 4 is not completed", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false
+            arePrerequisiteStepsDone: false
         });
 
         render(<RequestPreAwardApproval />);
@@ -354,7 +354,7 @@ describe("RequestPreAwardApproval", () => {
     it("asks a contract mod to finish its earlier steps, since it has no Evaluation step", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false,
+            arePrerequisiteStepsDone: false,
             isContractMod: true
         });
 
@@ -375,7 +375,7 @@ describe("RequestPreAwardApproval", () => {
             hasApprovalBeenRequested: false, // Should be false when declined
             hasBLIInReview: false,
             isSubmitting: false,
-            isStep4Completed: true
+            arePrerequisiteStepsDone: true
         });
 
         render(<RequestPreAwardApproval />);
@@ -402,7 +402,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -416,7 +416,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -431,7 +431,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: false
+                arePrerequisiteStepsDone: false
             });
 
             render(<RequestPreAwardApproval />);
@@ -444,7 +444,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: false,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -457,7 +457,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["required"], can: ["required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -486,7 +486,7 @@ describe("RequestPreAwardApproval", () => {
             // The button should be a plain disabled button (not tooltip-wrapped).
             requestPreAwardApprovalHookMock.mockReturnValue({
                 ...baseHookResult(),
-                isStep4Completed: false,
+                arePrerequisiteStepsDone: false,
                 hasBLIError: true
             });
 

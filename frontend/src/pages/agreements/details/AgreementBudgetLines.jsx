@@ -25,6 +25,7 @@ import Tooltip from "../../../components/UI/USWDS/Tooltip";
 import {
     calculateAgreementTotal,
     EDIT_DISABLED_TOOLTIPS,
+    getEditDisabledTooltip,
     getAgreementFeesFromBackend,
     getAgreementSubTotal
 } from "../../../helpers/agreement.helpers";
@@ -163,28 +164,30 @@ const AgreementBudgetLines = ({
     const filteredBlis = includeDrafts ? blis : blis.filter((bli) => !draftBudgetLineStatuses.includes(bli.status));
     const currentFiscalYear = getCurrentFiscalYear();
 
-    // Reuse the centralized tooltip strings so this button stays in sync with the Edit button.
+    // Share the Edit button's reasons (getEditDisabledTooltip) so the two stay in sync; only the
+    // Budget Lines tab's own reasons are handled here.
     const toolTipLabel = () => {
-        switch (true) {
-            case isAgreementNotDeveloped:
-                return EDIT_DISABLED_TOOLTIPS.notDeveloped;
-            case isPreAwardInReview:
-                return isContractMod
-                    ? EDIT_DISABLED_TOOLTIPS.modPreExecutionInReview
-                    : EDIT_DISABLED_TOOLTIPS.preAwardInReview;
-            case isAwardInReview:
-                return EDIT_DISABLED_TOOLTIPS.awardInReview;
-            case isPostPreAwardLocked:
-                return isContractMod
-                    ? EDIT_DISABLED_TOOLTIPS.modPostPreExecutionLocked
-                    : EDIT_DISABLED_TOOLTIPS.postPreAwardLocked;
-            case allBudgetLinesInReview:
-                return EDIT_DISABLED_TOOLTIPS.allBudgetLinesInReview;
-            case blocksPlannedToExecuting && !hasDraftBLI:
-                return EDIT_DISABLED_TOOLTIPS.awardedNoDraftBLIs;
-            default:
-                return EDIT_DISABLED_TOOLTIPS.notTeamMemberBLStatus;
+        if (
+            isAgreementNotDeveloped ||
+            isPreAwardInReview ||
+            isAwardInReview ||
+            isPostPreAwardLocked ||
+            allBudgetLinesInReview
+        ) {
+            return getEditDisabledTooltip({
+                canUserEdit: true,
+                isAgreementNotDeveloped,
+                isPreAwardInReview,
+                isContractMod,
+                isAwardInReview,
+                isPostPreAwardLocked,
+                allBudgetLinesInReview
+            });
         }
+        if (blocksPlannedToExecuting && !hasDraftBLI) {
+            return EDIT_DISABLED_TOOLTIPS.awardedNoDraftBLIs;
+        }
+        return EDIT_DISABLED_TOOLTIPS.notTeamMemberBLStatus;
     };
 
     const totals = {
