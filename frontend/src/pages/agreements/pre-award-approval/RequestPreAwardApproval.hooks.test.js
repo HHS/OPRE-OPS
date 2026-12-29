@@ -88,11 +88,12 @@ const buildAgreement = (overrides = {}) => ({
     ...overrides
 });
 
-const buildTrackerData = (step4Status = "COMPLETED") => ({
+const buildTrackerData = (step4Status = "COMPLETED", step1Status = "COMPLETED") => ({
     data: [
         {
             status: "ACTIVE",
             steps: [
+                { step_number: 1, status: step1Status },
                 { step_number: 4, status: step4Status },
                 { step_number: 5, id: 5, approval_requested: false, approval_status: null }
             ]
@@ -458,19 +459,25 @@ describe("useRequestPreAwardApproval — Step 4 prerequisite", () => {
     it("allows the request once Step 4 (Evaluation) is completed", async () => {
         const { result } = setup(buildAgreement(), buildTrackerData("COMPLETED"));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(true);
+        expect(result.current.arePrerequisiteStepsDone).toBe(true);
     });
 
     it("allows the request when Step 4 is skipped, as on an As-Is contract mod's tracker (OPS-6513)", async () => {
         const { result } = setup(buildAgreement(), buildTrackerData("SKIPPED"));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(true);
+        expect(result.current.arePrerequisiteStepsDone).toBe(true);
+    });
+
+    it("blocks the request when Step 4 is skipped but an earlier step isn't done, as on a new contract mod (OPS-6712)", async () => {
+        const { result } = setup(buildAgreement(), buildTrackerData("SKIPPED", "ACTIVE"));
+        await waitFor(() => expect(result.current).toBeDefined());
+        expect(result.current.arePrerequisiteStepsDone).toBe(false);
     });
 
     it.each(["PENDING", "ACTIVE"])("blocks the request while Step 4 is %s", async (status) => {
         const { result } = setup(buildAgreement(), buildTrackerData(status));
         await waitFor(() => expect(result.current).toBeDefined());
-        expect(result.current.isStep4Completed).toBe(false);
+        expect(result.current.arePrerequisiteStepsDone).toBe(false);
     });
 });
 
@@ -514,7 +521,7 @@ describe("useRequestPreAwardApproval — contract mod budget lines (OPS-6513)", 
         expect(result.current.validatableBudgetLines.map((bli) => bli.id)).toEqual([modLine.id, pastPlannedLine.id]);
         expect(result.current.hasBLIError).toBe(true);
         expect(result.current.pageErrors).toHaveProperty("date_needed");
-        expect(result.current.isStep4Completed).toBe(true);
+        expect(result.current.arePrerequisiteStepsDone).toBe(true);
     });
 
     it("still flags a problem on one of the mod's own lines", () => {
@@ -570,7 +577,7 @@ describe("useRequestPreAwardApproval — success alert (OPS-6513)", () => {
             ]
         });
 
-        expect(alert.heading).toBe("Agreement Modification Sent to Pre-Award Approval");
+        expect(alert.heading).toBe("Agreement Modification Sent to Pre-Execution Approval");
         expect(alert.message).toBe(
             "This agreement has been successfully sent to your Division Director to review. After it's approved, you can continue your progress in the Procurement Tracker."
         );
@@ -581,5 +588,38 @@ describe("useRequestPreAwardApproval — success alert (OPS-6513)", () => {
 
         expect(alert.heading).toBe("Agreement Sent to Pre-Award Approval");
         expect(alert.message).toContain("Final Consensus Memo");
+    });
+
+    it("asks a COR leaving a contract mod's request to cancel it in the Pre-Execution wording", async () => {
+        useGetVersionQuery.mockReturnValue({ data: undefined });
+        useGetAgreementByIdQuery.mockReturnValue({ data: buildAgreement(), isLoading: false });
+        useGetServicesComponentsListQuery.mockReturnValue({ data: [] });
+        useGetDocumentsByAgreementIdQuery.mockReturnValue({ data: { documents: [] } });
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: {
+                data: [
+                    {
+                        id: 2,
+                        status: "ACTIVE",
+                        award_type: "MODIFICATION",
+                        agreement_mod_id: 9,
+                        budget_line_item_ids: [],
+                        steps: [{ step_number: 5, id: 5, approval_requested: false, approval_status: null }]
+                    }
+                ]
+            }
+        });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([vi.fn(), {}]);
+        useAddDocumentMutation.mockReturnValue([vi.fn(), {}]);
+        useUpdateDocumentStatusMutation.mockReturnValue([vi.fn(), {}]);
+        const store = setupStore({ auth: { activeUser: null } });
+        const { result } = renderHook(() => useRequestPreAwardApproval(1), { wrapper: wrapperFor(store) });
+
+        act(() => result.current.handleCancel());
+
+        expect(result.current.modalProps.heading).toBe(
+            "Are you sure you want to cancel your pre-execution request? Your progress will not be saved."
+        );
+        expect(result.current.modalProps.actionButtonText).toBe("Cancel Pre-Execution");
     });
 });

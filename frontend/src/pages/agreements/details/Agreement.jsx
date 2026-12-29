@@ -289,13 +289,13 @@ const Agreement = () => {
                     type="warning"
                     heading={
                         isActiveContractMod
-                            ? "Modification Pre-Award Approval In Review"
+                            ? "Modification Pre-Execution Approval In Review"
                             : "Pre-Award Approval In Review"
                     }
                     isClosable={true}
                     message={
                         isActiveContractMod
-                            ? "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                            ? "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
                             : "This agreement is In Review for Pre-Award Approval. This includes an approval from the Division Director, as well as a requisition from the Budget Team. Edits or changes cannot be made at this time."
                     }
                     setIsAlertVisible={setIsPreAwardInReviewAlertVisible}
@@ -404,6 +404,7 @@ const Agreement = () => {
                                 isAgreementNotDeveloped={isAgreementNotDeveloped}
                                 isAgreementAwarded={isAgreementAwarded ?? false}
                                 isPreAwardInReview={isPreAwardInReview}
+                                isContractMod={isActiveContractMod}
                                 isAwardInReview={isAwardInReview}
                                 isPostPreAwardLocked={isAgreementPostPreAwardLocked}
                                 isAgreementFetching={isFetchingAgreement}
@@ -420,6 +421,7 @@ const Agreement = () => {
                                 isAgreementNotDeveloped={isAgreementNotDeveloped}
                                 isAgreementAwarded={isAgreementAwarded ?? false}
                                 isPreAwardInReview={isPreAwardInReview}
+                                isContractMod={isActiveContractMod}
                                 isAwardInReview={isAwardInReview}
                                 isPostPreAwardLocked={isPostPreAwardLocked}
                                 isAgreementFetching={isFetchingAgreement}

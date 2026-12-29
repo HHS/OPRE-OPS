@@ -751,6 +751,32 @@ describe("useProcurementTrackerStepTwo", () => {
                 })
             );
         });
+
+        it("leaves out an empty draft_solicitation_date, so completing doesn't clear a saved one", async () => {
+            const mockUnwrap = vi.fn().mockResolvedValue({ success: true });
+            mockPatchStepTwo.mockReturnValue({ unwrap: mockUnwrap });
+            useUpdateProcurementTrackerStepMutation.mockReturnValue([mockPatchStepTwo, { isLoading: false }]);
+
+            const { result } = renderHook(() =>
+                useProcurementTrackerStepTwo(
+                    { ...mockStepTwoData, draft_solicitation_date: "2024-05-01" },
+                    mockHandleSetCompletedStepNumber
+                )
+            );
+
+            act(() => {
+                result.current.setIsPreSolicitationPackageFinalized(true);
+                result.current.setSelectedUser({ id: 456, full_name: "Jane Smith" });
+                result.current.setStep2DateCompleted("03/20/2024");
+            });
+
+            await act(async () => {
+                await result.current.handleStepTwoComplete(1);
+            });
+
+            expect(mockPatchStepTwo).toHaveBeenCalledTimes(1);
+            expect(mockPatchStepTwo.mock.calls[0][0].data).not.toHaveProperty("draft_solicitation_date");
+        });
     });
 
     describe("Additional Edge Cases", () => {

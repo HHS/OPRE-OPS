@@ -130,7 +130,7 @@ const baseHookResult = () => ({
     uploadError: "",
     submitError: "",
     preAwardMemoDocuments: [],
-    isStep4Completed: true,
+    arePrerequisiteStepsDone: true,
     showModal: false,
     setShowModal: vi.fn(),
     modalProps: {},
@@ -316,7 +316,7 @@ describe("RequestPreAwardApproval", () => {
             hasApprovalBeenRequested: false,
             hasBLIInReview: false,
             isSubmitting: false,
-            isStep4Completed: true
+            arePrerequisiteStepsDone: true
         });
 
         render(<RequestPreAwardApproval />);
@@ -328,7 +328,7 @@ describe("RequestPreAwardApproval", () => {
     it("disables submit button when step 4 is not completed", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false
+            arePrerequisiteStepsDone: false
         });
 
         render(<RequestPreAwardApproval />);
@@ -340,7 +340,7 @@ describe("RequestPreAwardApproval", () => {
     it("shows alert when step 4 is not completed", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false
+            arePrerequisiteStepsDone: false
         });
 
         render(<RequestPreAwardApproval />);
@@ -351,13 +351,31 @@ describe("RequestPreAwardApproval", () => {
         ).toBeInTheDocument();
     });
 
+    it("asks a contract mod to finish its earlier steps, since it has no Evaluation step", () => {
+        requestPreAwardApprovalHookMock.mockReturnValue({
+            ...baseHookResult(),
+            arePrerequisiteStepsDone: false,
+            isContractMod: true
+        });
+
+        render(<RequestPreAwardApproval />);
+
+        expect(screen.getByRole("heading", { name: "Earlier Steps Not Completed" })).toBeInTheDocument();
+        expect(screen.getByText(/You must complete the earlier steps in the Procurement Tracker/)).toBeInTheDocument();
+        expect(screen.queryByText(/Step 4/)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send to Approval" })).toHaveAttribute(
+            "title",
+            "The earlier Procurement Tracker steps must be completed before requesting pre-execution approval"
+        );
+    });
+
     it("enables submit button when approval is declined", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
             hasApprovalBeenRequested: false, // Should be false when declined
             hasBLIInReview: false,
             isSubmitting: false,
-            isStep4Completed: true
+            arePrerequisiteStepsDone: true
         });
 
         render(<RequestPreAwardApproval />);
@@ -384,7 +402,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -398,7 +416,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -413,7 +431,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: false
+                arePrerequisiteStepsDone: false
             });
 
             render(<RequestPreAwardApproval />);
@@ -426,7 +444,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: false,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -439,7 +457,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["required"], can: ["required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -468,7 +486,7 @@ describe("RequestPreAwardApproval", () => {
             // The button should be a plain disabled button (not tooltip-wrapped).
             requestPreAwardApprovalHookMock.mockReturnValue({
                 ...baseHookResult(),
-                isStep4Completed: false,
+                arePrerequisiteStepsDone: false,
                 hasBLIError: true
             });
 
@@ -606,7 +624,7 @@ describe("RequestPreAwardApproval", () => {
             render(<RequestPreAwardApproval />);
 
             expect(
-                screen.getByRole("heading", { level: 1, name: "Request Modification Pre-Award Approval" })
+                screen.getByRole("heading", { level: 1, name: "Request Modification Pre-Execution Approval" })
             ).toBeInTheDocument();
             expect(
                 screen.getByText(/Review the agreement details to make sure everything looks up to date\./)
@@ -633,12 +651,44 @@ describe("RequestPreAwardApproval", () => {
             });
             render(<RequestPreAwardApproval />);
 
-            expect(screen.getByText("Modification Pre-Award Approval In Review")).toBeInTheDocument();
+            expect(screen.getByText("Modification Pre-Execution Approval In Review")).toBeInTheDocument();
             expect(
                 screen.getByText(
-                    "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
                 )
             ).toBeInTheDocument();
+        });
+
+        it("names Pre-Execution in the changes-in-review alert (OPS-6712)", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                hasBLIInReview: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(
+                screen.getByText(/After they are approved, you can continue your request for Pre-Execution Approval/)
+            ).toBeInTheDocument();
+        });
+
+        it("names Pre-Execution on Send to Approval once approval was requested (OPS-6712)", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                isApprovalPending: true,
+                hasApprovalBeenRequested: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toHaveAttribute(
+                "title",
+                "Pre-Execution approval has already been requested"
+            );
         });
     });
 });

@@ -147,8 +147,14 @@ export const RequestAwardApproval = () => {
             {!isStep5Completed && (
                 <SimpleAlert
                     type="warning"
-                    heading="Step 5 Not Completed"
-                    message="Step 5 (Pre-Award) must be completed before requesting Award Approval. Please complete Step 5 first."
+                    heading={isContractModAward ? "Pre-Execution Not Completed" : "Step 5 Not Completed"}
+                    message={
+                        // A mod's Pre-Execution step is step 2 or 4, depending on its type, so it's named
+                        // rather than numbered.
+                        isContractModAward
+                            ? "The Pre-Execution step must be completed before requesting Modification Award Approval. Please complete Pre-Execution first."
+                            : "Step 5 (Pre-Award) must be completed before requesting Award Approval. Please complete Step 5 first."
+                    }
                     isClosable={false}
                     headingLevel={2}
                 />

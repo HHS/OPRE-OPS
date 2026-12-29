@@ -2105,6 +2105,52 @@ describe("ProcurementTrackerStepFive", () => {
             );
         });
 
+        it.each([
+            {
+                state: "the step before isn't complete",
+                stepFiveData: { id: 5, approval_requested: false },
+                isActiveStep: false,
+                budgetLineItems: [],
+                label: "Complete Step 3 before requesting Pre-Execution Approval"
+            },
+            {
+                state: "approval was already requested",
+                stepFiveData: { id: 5, approval_requested: true, approval_status: null },
+                isActiveStep: true,
+                budgetLineItems: [],
+                label: "Pre-Execution Approval has already been requested"
+            },
+            {
+                state: "a budget line is in review",
+                stepFiveData: { id: 5, approval_requested: false },
+                isActiveStep: true,
+                budgetLineItems: [{ id: 1, in_review: true }],
+                label: "Budget lines In Review Status must be approved or declined before you can request pre-execution approval"
+            }
+        ])(
+            "names Pre-Execution on a contract mod when $state (OPS-6712)",
+            ({ stepFiveData, isActiveStep, budgetLineItems, label }) => {
+                render(
+                    <ProcurementTrackerStepFive
+                        stepStatus="PENDING"
+                        stepFiveData={stepFiveData}
+                        authorizedUsers={mockAllUsers}
+                        isDisabled={false}
+                        isActiveStep={isActiveStep}
+                        handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                        agreementId={13}
+                        budgetLineItems={budgetLineItems}
+                        previousStepNumber={3}
+                        isContractMod={true}
+                    />
+                );
+
+                const tooltip = screen.getByTestId("tooltip");
+                expect(tooltip).toHaveAttribute("data-label", label);
+                expect(within(tooltip).getByRole("button", { name: "Request Pre-Execution Approval" })).toBeDisabled();
+            }
+        );
+
         it("shows tooltip when approval already requested", () => {
             render(
                 <ProcurementTrackerStepFive
@@ -2246,6 +2292,13 @@ describe("ProcurementTrackerStepFive", () => {
             expect(screen.queryByText(/Final Consensus Memo/)).not.toBeInTheDocument();
         });
 
+        it("asks for Pre-Execution Approval instead of Pre-Award Approval (OPS-6712)", () => {
+            renderStep({});
+
+            expect(screen.getByRole("button", { name: "Request Pre-Execution Approval" })).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: /Pre-Award/ })).not.toBeInTheDocument();
+        });
+
         it("shows the mod's Target Completion Date hint", () => {
             renderStep({ target_completion_date: null });
 
@@ -2257,7 +2310,7 @@ describe("ProcurementTrackerStepFive", () => {
 
             expect(
                 screen.getByText(
-                    "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time."
+                    "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
                 )
             ).toBeInTheDocument();
         });
@@ -2267,7 +2320,7 @@ describe("ProcurementTrackerStepFive", () => {
 
             expect(
                 screen.getByText(
-                    "This agreement modification has been declined for Pre-Award. Please make any necessary changes and resubmit for approval above."
+                    "This agreement modification has been declined for Pre-Execution. Please make any necessary changes and resubmit for approval above."
                 )
             ).toBeInTheDocument();
         });
@@ -2277,7 +2330,7 @@ describe("ProcurementTrackerStepFive", () => {
 
             expect(
                 screen.getByText(
-                    "This agreement modification has been approved for Pre-Award. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker."
+                    "This agreement modification has been approved for Pre-Execution. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker."
                 )
             ).toBeInTheDocument();
         });

@@ -385,8 +385,8 @@ class ProcurementTrackerStepService:
 
             all_steps = sorted(procurement_tracker.steps, key=lambda s: s.step_number)
 
-            # The next step this cycle needs: SKIPPED steps (e.g. 2-4 on an As-Is contract mod,
-            # OPS-6513) are jumped over, so completing step 1 there activates step 5.
+            # The next step this cycle needs: SKIPPED steps (e.g. 2-4 on any contract mod but a
+            # Modified LOE one, OPS-6712) are jumped over, so completing step 1 there activates step 5.
             next_step = next(
                 (
                     s
@@ -727,7 +727,7 @@ class ProcurementTrackerStepService:
         if self._is_contract_mod_step(step):
             return (
                 PreAwardNotificationTitle.MOD_REQUISITION_APPROVED,
-                "This agreement modification has been approved for Pre-Award. The Division Director has "
+                "This agreement modification has been approved for Pre-Execution. The Division Director has "
                 "approved and the Budget Team has submitted the requisition. Please continue your progress "
                 "in the Procurement Tracker.",
             )
@@ -764,7 +764,7 @@ class ProcurementTrackerStepService:
             if self._is_contract_mod_step(step):
                 title = PreAwardNotificationTitle.MOD_APPROVAL_DECLINED
                 message = (
-                    "This agreement modification has been declined for Pre-Award. "
+                    "This agreement modification has been declined for Pre-Execution. "
                     "Please make any necessary changes and resubmit for approval."
                 )
             else:

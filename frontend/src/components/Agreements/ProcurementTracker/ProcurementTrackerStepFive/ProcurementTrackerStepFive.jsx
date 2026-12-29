@@ -51,7 +51,8 @@ const STEP_COPY = {
             "This agreement has been declined for Pre-Award. Please do not upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS) until changes have been made and re-submitted for approval above.",
         inReview: "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time.",
         approved:
-            "This agreement has been approved for Pre-Award. Please upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and continue your progress in the Procurement Tracker."
+            "This agreement has been approved for Pre-Award. Please upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and continue your progress in the Procurement Tracker.",
+        approvalName: "Pre-Award Approval"
     },
     mod: {
         targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
@@ -64,11 +65,13 @@ const STEP_COPY = {
         checkbox:
             "I made any needed edits or budget line status changes in OPS and sent the requisition request to my Division Director. The Budget Team has submitted the funded requisition to the Procurement Shop.",
         declined:
-            "This agreement modification has been declined for Pre-Award. Please make any necessary changes and resubmit for approval above.",
+            "This agreement modification has been declined for Pre-Execution. Please make any necessary changes and resubmit for approval above.",
         inReview:
-            "This agreement modification is In Review for Pre-Award Approval. Edits or changes cannot be made at this time.",
+            "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time.",
         approved:
-            "This agreement modification has been approved for Pre-Award. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker."
+            "This agreement modification has been approved for Pre-Execution. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker.",
+        // A contract mod's step 5 is Pre-Execution (OPS-6712).
+        approvalName: "Pre-Execution Approval"
     }
 };
 
@@ -173,19 +176,19 @@ const ProcurementTrackerStepFive = ({
     const getPreAwardTooltipMessage = () => {
         // Most actionable: user can resolve BLI reviews immediately
         if (hasBLIInReview) {
-            return "Budget lines In Review Status must be approved or declined before you can request pre-award approval";
+            return `Budget lines In Review Status must be approved or declined before you can request ${copy.approvalName.toLowerCase()}`;
         }
         // Less actionable: user typically waits for reviewer (but can be explicit about the state)
         if (stepFiveData?.approval_requested && stepFiveData?.approval_status !== "DECLINED") {
-            return "Pre-Award Approval has already been requested";
+            return `${copy.approvalName} has already been requested`;
         }
         // Requires completing prior step, usually obvious from UI
         if (!isActiveStep) {
-            return `Complete Step ${previousStepNumber} before requesting Pre-Award Approval`;
+            return `Complete Step ${previousStepNumber} before requesting ${copy.approvalName}`;
         }
         // Generic fallback for global disabled state (no tracker, agreement not editable, etc.)
         if (isDisabled) {
-            return "Pre-Award Approval cannot be requested at this time";
+            return `${copy.approvalName} cannot be requested at this time`;
         }
         return ""; // No tooltip when button is enabled
     };
@@ -301,7 +304,7 @@ const ProcurementTrackerStepFive = ({
                                         disabled={isRequestBtnDisabled}
                                         data-cy="request-pre-award-approval-btn"
                                     >
-                                        Request Pre-Award Approval
+                                        Request {copy.approvalName}
                                     </button>
                                 </Tooltip>
                                 {isApprovalDeclined && (

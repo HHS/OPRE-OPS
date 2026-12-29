@@ -55,6 +55,8 @@ const getStepState = (step, activeStepNumber) => {
  * @typedef {Object} StepBuilderAccordionProps
  * @property {ProcurementStep} step
  * @property {number} totalSteps
+ * @property {string} [label] - The step's name; defaults to its title-cased step type. A contract
+ *   mod's steps have their own names (OPS-6712), e.g. "Review & Submit to Vendor"
  * @property {number} [displayStepNumber] - The number shown in the heading, when it differs from the
  *   step's own number (an As-Is contract mod shows its steps 1, 5 and 6 as 1, 2 and 3 of 3)
  * @property {number} [activeStepNumber]
@@ -74,6 +76,7 @@ const StepBuilderAccordion = React.forwardRef(
         {
             step,
             totalSteps,
+            label,
             displayStepNumber,
             activeStepNumber,
             children,
@@ -97,7 +100,7 @@ const StepBuilderAccordion = React.forwardRef(
                     </span>{" "}
                     <span className="step-builder-accordion__step-total">of {totalSteps}</span>
                 </span>{" "}
-                <span className="step-builder-accordion__step-label">{formatStepLabel(step?.step_type)}</span>
+                <span className="step-builder-accordion__step-label">{label ?? formatStepLabel(step?.step_type)}</span>
             </div>
         );
 

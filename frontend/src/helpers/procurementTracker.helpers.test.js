@@ -10,7 +10,8 @@ import {
     getRequiredSteps,
     getTrackerAwardRecords,
     getTrackerBudgetLines,
-    isContractModTracker
+    isContractModTracker,
+    MOD_PROCUREMENT_STEP_LABELS
 } from "./procurementTracker.helpers";
 
 const initialAward = { id: 1, status: "COMPLETED", award_type: "NEW_AWARD", created_on: "2025-01-01T00:00:00" };
@@ -227,5 +228,21 @@ describe("getTrackerModificationLabel", () => {
 
     it("uses an awarded mod's number", () => {
         expect(getTrackerModificationLabel(mod({ mod_number: "P00003" }))).toBe("P00003");
+    });
+});
+
+describe("MOD_PROCUREMENT_STEP_LABELS", () => {
+    it("names a contract mod's 5 steps (OPS-6712)", () => {
+        expect(
+            ["ACQUISITION_PLANNING", "PRE_SOLICITATION", "SOLICITATION", "PRE_AWARD", "AWARD"].map(
+                (stepType) => MOD_PROCUREMENT_STEP_LABELS[stepType]
+            )
+        ).toEqual([
+            "Modification Planning",
+            "Review & Submit to Vendor",
+            "Clarification & Review",
+            "Pre-Execution",
+            "Execution"
+        ]);
     });
 });

@@ -878,6 +878,41 @@ describe("AgreementBudgetLines", () => {
             expect(requestButton).toHaveAttribute("data-cy", "bli-continue-btn-disabled");
         });
 
+        test("Change BL Status says Pre-Execution while a contract mod's approval is in review", () => {
+            renderWith(regularUserStore, {
+                isPostPreAwardLocked: false,
+                isPreAwardInReview: true,
+                isContractMod: true
+            });
+            const requestButton = screen.getByText("Change BL Status");
+            expect(requestButton).toHaveAttribute("aria-disabled", "true");
+            expect(requestButton).toHaveAccessibleDescription(
+                "This agreement is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time"
+            );
+        });
+
+        test("Change BL Status says Pre-Execution once a contract mod's approval locks it", () => {
+            renderWith(regularUserStore, { isContractMod: true });
+            expect(screen.getByText("Change BL Status")).toHaveAccessibleDescription(
+                "This agreement has completed Pre-Execution Approval and is locked from further edits"
+            );
+        });
+
+        test("Change BL Status keeps Pre-Award once an initial award's approval locks it", () => {
+            renderWith(regularUserStore);
+            expect(screen.getByText("Change BL Status")).toHaveAccessibleDescription(
+                "This agreement has completed Pre-Award Approval and is locked from further edits"
+            );
+        });
+
+        test("Change BL Status keeps Pre-Award while an initial award's approval is in review", () => {
+            renderWith(regularUserStore, { isPostPreAwardLocked: false, isPreAwardInReview: true });
+            const requestButton = screen.getByText("Change BL Status");
+            expect(requestButton).toHaveAccessibleDescription(
+                "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time"
+            );
+        });
+
         test("super user is also locked (Edit disabled) when isPostPreAwardLocked is true", () => {
             renderWith(superUserStore);
             const editButton = screen.getByRole("button", { name: /edit/i });

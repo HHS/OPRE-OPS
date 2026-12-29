@@ -1,10 +1,10 @@
-"""Integration tests for a contract mod's Procurement Tracker (OPS-6513).
+"""Integration tests for a contract mod's Procurement Tracker (OPS-6513, OPS-6712).
 
 When the Division Director approves a contract modification, the agreement's contract mod starts
 its procurement cycle: a MODIFICATION ProcurementAction linked to the new AgreementMod and the
-budget lines it executes, plus a new tracker. An As-Is mod (budget lines moved from Planned to
-Executing, nothing else) needs only steps 1, 5 and 6, so steps 2-4 are SKIPPED. Every other mod
-needs all six.
+budget lines it executes, plus a new tracker. A mod's tracker has 5 steps, not an award's 6: step 4
+(Evaluation) is always SKIPPED. A Modified LOE mod needs the other five; every other type (As-Is,
+Admin, De-obligation) needs only steps 1, 5 and 6, so steps 2-4 are SKIPPED.
 
 An agreement has one contract mod in procurement at a time, and each mod is exactly the request
 that started it: no new request can be sent or approved until that mod's award is approved.
@@ -41,6 +41,7 @@ from models.procurement_workflow import create_procurement_records_for_contract_
 from models.utils.fiscal_year import get_current_fiscal_year
 from ops_api.ops.services.agreement_award_history import AgreementAwardHistoryService
 from ops_api.ops.services.contract_modification_edits import ContractModificationEditService
+from ops_api.ops.services.ops_service import ValidationError
 from ops_api.ops.services.procurement_tracker_steps import ProcurementTrackerStepService
 from ops_api.ops.utils.budget_line_items_helpers import PreAwardLock, compute_bli_editable, get_pre_award_lock
 from ops_api.ops.utils.contract_modification_edits_helpers import net_mod_edits
@@ -60,11 +61,13 @@ from tests.ops.agreement.test_contract_modification_requests import (  # noqa: F
     awarded_with_edit,
 )
 
-SKIPPED_FOR_AS_IS = {
+SKIPPED_FOR_MODIFIED_LOE = {ProcurementTrackerStepType.EVALUATION}
+SKIPPED_FOR_SHORT_MOD = SKIPPED_FOR_MODIFIED_LOE | {
     ProcurementTrackerStepType.PRE_SOLICITATION,
     ProcurementTrackerStepType.SOLICITATION,
-    ProcurementTrackerStepType.EVALUATION,
 }
+# The steps a short mod skips that a Modified LOE mod needs: they come back when one becomes the other.
+REVIEW_AND_CLARIFICATION = SKIPPED_FOR_SHORT_MOD - SKIPPED_FOR_MODIFIED_LOE
 
 
 def _mod_action(loaded_db, agreement_id):
@@ -106,7 +109,7 @@ def approved_as_is(
     return agreement, executable, action, _tracker_for(loaded_db, action)
 
 
-def test_approving_a_modified_loe_mod_starts_a_full_tracker(
+def test_approving_a_modified_loe_mod_starts_a_five_step_tracker(
     awarded_with_edit,  # noqa: F811
     basic_user_auth_client,
     division_director_auth_client,
@@ -133,6 +136,7 @@ def test_approving_a_modified_loe_mod_starts_a_full_tracker(
     assert tracker.active_step_number == 1
     statuses = _statuses(tracker)
     assert statuses.pop(ProcurementTrackerStepType.ACQUISITION_PLANNING) == ProcurementTrackerStepStatus.ACTIVE
+    assert statuses.pop(ProcurementTrackerStepType.EVALUATION) == ProcurementTrackerStepStatus.SKIPPED
     assert set(statuses.values()) == {ProcurementTrackerStepStatus.PENDING}
 
     tracker_event = loaded_db.scalars(
@@ -144,12 +148,50 @@ def test_approving_a_modified_loe_mod_starts_a_full_tracker(
     assert tracker_event.event_details["tracker_id"] == tracker.id
 
 
+@pytest.mark.parametrize(
+    "mod_type, skipped",
+    [
+        (ModType.MODIFIED_LOE, SKIPPED_FOR_MODIFIED_LOE),
+        (ModType.AS_IS, SKIPPED_FOR_SHORT_MOD),
+        (ModType.ADMIN, SKIPPED_FOR_SHORT_MOD),
+        (ModType.DE_OBLIGATION, SKIPPED_FOR_SHORT_MOD),
+    ],
+)
+def test_a_contract_mods_tracker_skips_the_steps_its_type_does_not_need(
+    mod_type, skipped, loaded_db, test_can, make_agreement, app_ctx  # noqa: F811
+):
+    """Modified LOE goes through all 5 mod steps; As-Is, Admin and De-obligation go through 3
+    (Modification Planning, Pre-Execution, Execution). Every mod skips step 4 (Evaluation)."""
+    agreement, _ = make_agreement(test_can)
+    agreement_mod = AgreementMod(agreement_id=agreement.id, mod_type=mod_type, mod_date=datetime.date.today())
+    loaded_db.add(agreement_mod)
+    loaded_db.flush()
+
+    _, tracker = create_procurement_records_for_contract_mod(loaded_db, agreement, agreement_mod, [])
+    loaded_db.commit()
+
+    statuses = _statuses(tracker)
+    assert len(statuses) == 6
+    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == skipped
+    assert statuses[ProcurementTrackerStepType.ACQUISITION_PLANNING] == ProcurementTrackerStepStatus.ACTIVE
+    assert tracker.active_step_number == 1
+
+
+def test_a_new_awards_tracker_keeps_all_six_steps(loaded_db, test_can, make_agreement, app_ctx):  # noqa: F811
+    tracker = DefaultProcurementTracker.create_with_steps(agreement_id=make_agreement(test_can)[0].id)
+
+    assert [step.step_type for step in sorted(tracker.steps, key=lambda step: step.step_number)] == list(
+        ProcurementTrackerStepType
+    )
+    assert ProcurementTrackerStepStatus.SKIPPED not in set(_statuses(tracker).values())
+
+
 def test_approving_an_as_is_mod_skips_steps_2_to_4(approved_as_is, loaded_db, app_ctx):
     _, _, action, tracker = approved_as_is
 
     assert action.agreement_mod.mod_type == ModType.AS_IS
     statuses = _statuses(tracker)
-    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_AS_IS
+    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_SHORT_MOD
     assert statuses[ProcurementTrackerStepType.ACQUISITION_PLANNING] == ProcurementTrackerStepStatus.ACTIVE
     assert statuses[ProcurementTrackerStepType.PRE_AWARD] == ProcurementTrackerStepStatus.PENDING
     assert statuses[ProcurementTrackerStepType.AWARD] == ProcurementTrackerStepStatus.PENDING
@@ -227,7 +269,7 @@ def test_completing_step_1_of_an_as_is_tracker_moves_to_step_5(
     assert tracker.active_step_number == 5
     statuses = _statuses(tracker)
     assert statuses[ProcurementTrackerStepType.PRE_AWARD] == ProcurementTrackerStepStatus.ACTIVE
-    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_AS_IS
+    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_SHORT_MOD
 
 
 def test_a_contract_mod_award_cannot_be_numbered_base(approved_as_is, basic_user_auth_client, loaded_db, app_ctx):
@@ -286,14 +328,84 @@ def test_a_skipped_step_cannot_be_updated(approved_as_is, basic_user_auth_client
     assert loaded_db.get(type(step_3), step_3.id).status == ProcurementTrackerStepStatus.SKIPPED
 
 
-def test_pre_award_request_allowed_when_step_4_was_skipped(approved_as_is, loaded_db, app_ctx):
-    _, _, _, tracker = approved_as_is
-    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
-    context = ValidationContext(
+def _complete_step(client, step):
+    response = client.patch(
+        f"/api/v1/procurement-tracker-steps/{step.id}",
+        json={
+            "status": "COMPLETED",
+            "date_completed": datetime.date.today().isoformat(),
+            "task_completed_by": BASIC_USER_ID,
+        },
+    )
+    assert response.status_code == 200, response.json
+
+
+def _pre_award_request_context(loaded_db):
+    return ValidationContext(
         user=loaded_db.get(User, BASIC_USER_ID), updated_fields={"approval_requested": True}, db_session=loaded_db
     )
 
-    Step4CompletionRequiredForApprovalRequestRule().validate(step_5, context)  # does not raise
+
+def test_pre_award_request_allowed_when_step_4_was_skipped(approved_as_is, basic_user_auth_client, loaded_db, app_ctx):
+    _, _, _, tracker = approved_as_is
+    _complete_step(basic_user_auth_client, tracker.get_step(ProcurementTrackerStepType.ACQUISITION_PLANNING))
+    loaded_db.expire_all()
+    tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+
+    rule = Step4CompletionRequiredForApprovalRequestRule()
+    rule.validate(tracker.get_step(ProcurementTrackerStepType.PRE_AWARD), _pre_award_request_context(loaded_db))
+
+
+def test_pre_award_request_needs_the_steps_before_a_skipped_step_4(approved_as_is, loaded_db, app_ctx):
+    """Step 4 is skipped from the start on a mod, so it doesn't show that step 1 was done."""
+    _, _, _, tracker = approved_as_is
+    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+
+    with pytest.raises(ValidationError) as error:
+        Step4CompletionRequiredForApprovalRequestRule().validate(step_5, _pre_award_request_context(loaded_db))
+    assert error.value.validation_errors == {
+        "approval_requested": "Cannot request pre-execution approval: complete step 1 first."
+    }
+
+
+def test_a_modified_loe_mod_completes_steps_1_to_3_without_dates_then_requests_pre_execution(
+    awarded_with_edit,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    app_ctx,
+):
+    """Review & Submit to Vendor and Clarification & Review have no dates on a mod: completing them
+    without any moves the tracker past the skipped Evaluation step to Pre-Execution."""
+    agreement, _, executable = awarded_with_edit
+    _approve_mod(basic_user_auth_client, division_director_auth_client, agreement.id, [executable.id])
+    loaded_db.expire_all()
+    tracker = _tracker_for(loaded_db, _mod_action(loaded_db, agreement.id))
+    step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+    rule = Step4CompletionRequiredForApprovalRequestRule()
+
+    for step_type in (
+        ProcurementTrackerStepType.ACQUISITION_PLANNING,
+        ProcurementTrackerStepType.PRE_SOLICITATION,
+        ProcurementTrackerStepType.SOLICITATION,
+    ):
+        with pytest.raises(ValidationError):
+            rule.validate(step_5, _pre_award_request_context(loaded_db))
+        _complete_step(basic_user_auth_client, tracker.get_step(step_type))
+        loaded_db.expire_all()
+        tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
+        step_5 = tracker.get_step(ProcurementTrackerStepType.PRE_AWARD)
+
+    assert tracker.active_step_number == 5
+    statuses = _statuses(tracker)
+    assert statuses[ProcurementTrackerStepType.PRE_AWARD] == ProcurementTrackerStepStatus.ACTIVE
+    assert statuses[ProcurementTrackerStepType.EVALUATION] == ProcurementTrackerStepStatus.SKIPPED
+    pre_solicitation = tracker.get_step(ProcurementTrackerStepType.PRE_SOLICITATION)
+    solicitation = tracker.get_step(ProcurementTrackerStepType.SOLICITATION)
+    assert pre_solicitation.status == solicitation.status == ProcurementTrackerStepStatus.COMPLETED
+    assert pre_solicitation.pre_solicitation_draft_solicitation_date is None
+    assert solicitation.solicitation_period_start_date is None
+    rule.validate(step_5, _pre_award_request_context(loaded_db))  # does not raise
 
 
 def test_awarding_a_mod_obligates_only_its_budget_lines_and_records_its_number(
@@ -652,7 +764,7 @@ def test_an_edit_saved_while_a_mod_is_in_procurement_joins_it(
     approved_as_is, basic_user_auth_client, loaded_db, test_can, app_ctx
 ):
     """No Start Modification needed: the edit goes straight into the mod in procurement, the
-    As-Is mod becomes Modified LOE, and steps 2-4 come back."""
+    As-Is mod becomes Modified LOE, and steps 2-3 come back. Step 4 stays skipped."""
     agreement, _, _, tracker = approved_as_is
     seeded = loaded_db.scalars(
         select(ContractBudgetLineItem)
@@ -671,7 +783,8 @@ def test_an_edit_saved_while_a_mod_is_in_procurement_joins_it(
     tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
     assert tracker.status == ProcurementTrackerStatus.ACTIVE
     assert tracker.active_step_number == 1
-    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+    assert {_statuses(tracker)[step] for step in REVIEW_AND_CLARIFICATION} == {ProcurementTrackerStepStatus.PENDING}
+    assert _statuses(tracker)[ProcurementTrackerStepType.EVALUATION] == ProcurementTrackerStepStatus.SKIPPED
     pending = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}/contract-modification-edits/")
     assert pending.json["data"] == []
     agreement_response = basic_user_auth_client.get(f"/api/v1/agreements/{agreement.id}")
@@ -737,6 +850,7 @@ def test_an_edit_on_an_as_is_mod_past_step_1_moves_its_tracker_back_to_step_2(
 def test_a_cor_change_while_a_mod_is_in_procurement_makes_an_as_is_mod_admin(
     approved_as_is, basic_user_auth_client, loaded_db, app_ctx
 ):
+    """As-Is with an Admin change still needs only 3 steps, so nothing comes back."""
     agreement, _, _, tracker = approved_as_is
 
     response = basic_user_auth_client.patch(f"/api/v1/agreements/{agreement.id}", json={"project_officer_id": 512})
@@ -747,7 +861,9 @@ def test_a_cor_change_while_a_mod_is_in_procurement_makes_an_as_is_mod_admin(
     assert edit.agreement_mod_id == mod.id
     assert mod.mod_type == ModType.ADMIN
     tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
-    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+    assert {
+        t for t, s in _statuses(tracker).items() if s == ProcurementTrackerStepStatus.SKIPPED
+    } == SKIPPED_FOR_SHORT_MOD
 
 
 @pytest.mark.parametrize("pre_award_status", ["PENDING", "APPROVED"])
@@ -856,4 +972,5 @@ def test_an_edit_saved_while_the_request_was_in_review_joins_the_mod_on_approval
     assert edit.agreement_mod_id == mod.id
     assert mod.mod_type == ModType.MODIFIED_LOE
     tracker = _tracker_for(loaded_db, _mod_action(loaded_db, agreement.id))
-    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+    assert {_statuses(tracker)[step] for step in REVIEW_AND_CLARIFICATION} == {ProcurementTrackerStepStatus.PENDING}
+    assert _statuses(tracker)[ProcurementTrackerStepType.EVALUATION] == ProcurementTrackerStepStatus.SKIPPED

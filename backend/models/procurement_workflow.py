@@ -460,21 +460,28 @@ def get_or_create_procurement_records_for_modification(
     return action, tracker, action_created, tracker_created
 
 
-# An As-Is mod only moves budget lines from Planned to Executing on the existing award, so it
-# skips the solicitation steps (OPS-6513). Every other mod type, including ones added later,
-# needs the full tracker.
-_AS_IS_SKIPPED_STEP_TYPES = frozenset(
+# A contract mod's tracker has 5 steps, not an award's 6 (OPS-6712). It reuses the award step
+# rows: Modification Planning is ACQUISITION_PLANNING, Review & Submit to Vendor is
+# PRE_SOLICITATION, Clarification & Review is SOLICITATION, Pre-Execution is PRE_AWARD and
+# Execution is AWARD. EVALUATION has no mod step, so every mod skips it.
+_MOD_ALWAYS_SKIPPED_STEP_TYPES = frozenset({ProcurementTrackerStepType.EVALUATION})
+
+# Only a Modified LOE mod goes back to the vendor, so it's the only type that needs Review &
+# Submit to Vendor and Clarification & Review. As-Is, Admin and De-obligation (and any type
+# added later, such as Agreement PoP) go straight from Modification Planning to Pre-Execution.
+# A mod that combines types already has the type with the most steps: mod_type_for_edits puts
+# MODIFIED_LOE first.
+_SHORT_MOD_SKIPPED_STEP_TYPES = _MOD_ALWAYS_SKIPPED_STEP_TYPES | frozenset(
     {
         ProcurementTrackerStepType.PRE_SOLICITATION,
         ProcurementTrackerStepType.SOLICITATION,
-        ProcurementTrackerStepType.EVALUATION,
     }
 )
 
 
 def skipped_step_types_for_mod(mod_type: Optional[ModType]) -> frozenset[ProcurementTrackerStepType]:
     """The tracker steps a contract mod of this type doesn't need."""
-    return _AS_IS_SKIPPED_STEP_TYPES if mod_type == ModType.AS_IS else frozenset()
+    return _MOD_ALWAYS_SKIPPED_STEP_TYPES if mod_type == ModType.MODIFIED_LOE else _SHORT_MOD_SKIPPED_STEP_TYPES
 
 
 def create_procurement_records_for_contract_mod(

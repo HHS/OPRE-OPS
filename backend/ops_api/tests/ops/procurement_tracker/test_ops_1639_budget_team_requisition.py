@@ -902,9 +902,9 @@ class TestContractModPreAwardNotifications:
 
         notification = _latest_notification_for(loaded_db, 500)
         assert notification.procurement_tracker_step_id == mod_pre_award_step.id
-        assert notification.title == "Modification Pre-Award Approved"
+        assert notification.title == "Modification Pre-Execution Approved"
         assert notification.message == (
-            "This agreement modification has been approved for Pre-Award. The Division Director has approved and "
+            "This agreement modification has been approved for Pre-Execution. The Division Director has approved and "
             "the Budget Team has submitted the requisition. Please continue your progress in the Procurement "
             "Tracker.\n\n**Notes:** Looks good\\!"
         )
@@ -920,9 +920,9 @@ class TestContractModPreAwardNotifications:
 
         notification = _latest_notification_for(loaded_db, 500)
         assert notification.procurement_tracker_step_id == mod_pre_award_step.id
-        assert notification.title == "Modification Pre-Award Declined"
+        assert notification.title == "Modification Pre-Execution Declined"
         assert notification.message == (
-            "This agreement modification has been declined for Pre-Award. Please make any necessary changes and "
+            "This agreement modification has been declined for Pre-Execution. Please make any necessary changes and "
             "resubmit for approval.\n\n**Notes:** Need to decrease the amount"
         )
         assert "HCAS" not in notification.message
