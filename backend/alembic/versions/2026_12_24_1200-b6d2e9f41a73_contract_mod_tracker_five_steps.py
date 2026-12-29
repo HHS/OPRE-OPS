@@ -31,15 +31,18 @@ down_revision: Union[str, None] = "7a1e5c9d3b20"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-# The ACTIVE trackers of contract mods (a MODIFICATION action with an agreement_mod), and the
-# step types each one's mod type doesn't need: models.procurement_workflow.skipped_step_types_for_mod.
-_MOD_STEPS_TO_SKIP = """
-    SELECT step.id AS step_id, step.procurement_tracker_id AS tracker_id
+# Skip, on the ACTIVE trackers of contract mods (a MODIFICATION action with an agreement_mod), the
+# steps each one's mod type doesn't need: models.procurement_workflow.skipped_step_types_for_mod.
+# One statement, so a step's status is checked on the row it updates: one completed while this runs
+# stays COMPLETED.
+_SKIP_MOD_STEPS = """
+    UPDATE ops.procurement_tracker_step AS step
+    SET status = 'SKIPPED'
     FROM ops.procurement_tracker AS tracker
     JOIN ops.procurement_action AS action ON action.id = tracker.procurement_action
     JOIN ops.agreement_mod AS mod ON mod.id = action.agreement_mod_id
-    JOIN ops.procurement_tracker_step AS step ON step.procurement_tracker_id = tracker.id
-    WHERE tracker.status = 'ACTIVE'
+    WHERE step.procurement_tracker_id = tracker.id
+      AND tracker.status = 'ACTIVE'
       AND step.status NOT IN ('SKIPPED', 'COMPLETED')
       AND (
         step.step_type = 'EVALUATION'
@@ -48,23 +51,17 @@ _MOD_STEPS_TO_SKIP = """
           AND mod.mod_type IS DISTINCT FROM 'MODIFIED_LOE'
         )
       )
+    RETURNING step.id AS step_id, step.procurement_tracker_id AS tracker_id
 """
 
 
 def upgrade() -> None:
     connection = op.get_bind()
-    rows = connection.execute(sa.text(_MOD_STEPS_TO_SKIP)).all()
+    rows = connection.execute(sa.text(_SKIP_MOD_STEPS)).all()
     if not rows:
         return
     step_ids = [row.step_id for row in rows]
     tracker_ids = sorted({row.tracker_id for row in rows})
-
-    connection.execute(
-        sa.text(
-            "UPDATE ops.procurement_tracker_step SET status = 'SKIPPED' WHERE id = ANY(:step_ids)"
-        ),
-        {"step_ids": step_ids},
-    )
 
     # A tracker on a step that's now skipped moves on to the next step it goes through. Step 6
     # (Execution) is never skipped, so there always is one.
