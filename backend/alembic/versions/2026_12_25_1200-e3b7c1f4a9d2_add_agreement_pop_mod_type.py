@@ -11,6 +11,13 @@ until approval: the Division Director then sees, and approves, the type the new 
 Edits already attached to a modification, and the modification's own mod_type, are left as they
 are: that modification was approved, and started procurement, as Modified LOE.
 
+Downgrade refuses while an Agreement PoP modification is in procurement. Otherwise it retypes every
+AGREEMENT_POP row, including version rows, to MODIFIED_LOE, and the change is not reversible: which
+rows were Agreement PoP is not recorded, and upgrading again only retypes pending edits. A completed
+Agreement PoP modification then reads Modified LOE while its tracker keeps the vendor steps
+(Review & Submit to Vendor, Clarification & Review) skipped. Nothing shows a modification's
+mod_type, and the tracker is read by each step's status, so what users see does not change.
+
 Revision ID: e3b7c1f4a9d2
 Revises: b6d2e9f41a73
 Create Date: 2026-12-25 12:00:00.000000+00:00
@@ -90,7 +97,8 @@ def upgrade() -> None:
         "UPDATE ops.contract_modification_edit SET modification_type = 'AGREEMENT_POP' "
         f"WHERE modification_type = 'MODIFIED_LOE' AND {PENDING_SC_EDIT}"
     )
-    # Raw SQL skips the ORM's versioning: keep each retyped edit's current version row in step.
+    # Raw SQL skips the ORM's versioning: bring every edit's current version row back in step with
+    # the edit (in practice, the rows retyped above).
     op.execute(
         "UPDATE ops.contract_modification_edit_version AS version "
         "SET modification_type = edit.modification_type "
