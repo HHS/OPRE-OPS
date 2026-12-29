@@ -279,9 +279,10 @@ class ServicesComponentService:
     ) -> dict[str, tuple[Any, Any]]:
         """On an Awarded, tracked agreement: for a non-superuser, reject a change to the SC's
         number, Optional flag or sub-component, and return its period-of-performance changes as
-        ``{field: (old, new)}`` to record as Agreement PoP edits (OPS-3268, OPS-6714). For a superuser, return
-        only the changes to a field that already has a pending edit (so that edit stays current).
-        Empty otherwise. Any change is rejected for every user while the SC's edits are in review."""
+        ``{field: (old, new)}`` to record as Agreement PoP edits (OPS-3268, OPS-6714). For a
+        superuser, return only the changes to a field that already has a pending edit (so that
+        edit stays current). Empty otherwise. Any change is rejected for every user while the SC's
+        edits are in review."""
 
         def changed(field):
             return field in updated_fields and updated_fields[field] != getattr(services_component, field)

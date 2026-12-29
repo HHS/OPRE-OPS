@@ -137,22 +137,55 @@ def test_upgrade_retypes_only_pending_services_component_edits(rows):
     assert _open_version_type(connection, ids["budget_line"]) == "MODIFIED_LOE"
 
 
+def _enum_values(connection, enum_name):
+    return {value for (value,) in connection.execute(text(f"SELECT unnest(enum_range(NULL::ops.{enum_name}))::text"))}
+
+
 def test_downgrade_turns_agreement_pop_back_into_modified_loe(rows):
     connection, ids, agreement_mod_id = rows
     migration = _load_migration_module()
     _run(connection, migration.upgrade)
-    connection.execute(
-        text("UPDATE ops.agreement_mod SET mod_type = 'AGREEMENT_POP' WHERE id = :id"), {"id": agreement_mod_id}
-    )
+    # A mod with no tracker in procurement, so the downgrade's guard lets it through.
+    pop_mod_id = connection.execute(
+        text(
+            "INSERT INTO ops.agreement_mod (agreement_id, mod_type) "
+            "SELECT agreement_id, 'AGREEMENT_POP' FROM ops.agreement_mod WHERE id = :id RETURNING id"
+        ),
+        {"id": agreement_mod_id},
+    ).scalar_one()
 
     _run(connection, migration.downgrade)
 
     assert set(_types(connection, ids).values()) == {"MODIFIED_LOE"}
     assert (
         connection.execute(
-            text("SELECT mod_type::text FROM ops.agreement_mod WHERE id = :id"), {"id": agreement_mod_id}
+            text("SELECT mod_type::text FROM ops.agreement_mod WHERE id = :id"), {"id": pop_mod_id}
         ).scalar_one()
         == "MODIFIED_LOE"
     )
-    enum_values = connection.execute(text("SELECT unnest(enum_range(NULL::ops.modificationedittype))::text")).all()
-    assert "AGREEMENT_POP" not in {value for (value,) in enum_values}
+    assert "AGREEMENT_POP" not in _enum_values(connection, "modificationedittype")
+    assert "AGREEMENT_POP" not in _enum_values(connection, "modtype")
+
+
+def test_downgrade_refuses_while_an_agreement_pop_mod_is_in_procurement(rows):
+    """As Modified LOE the mod would need the vendor steps its tracker skips (OPS-6712)."""
+    connection, _, agreement_mod_id = rows
+    migration = _load_migration_module()
+    _run(connection, migration.upgrade)
+    assert connection.execute(
+        text(
+            "SELECT count(*) FROM ops.procurement_tracker AS tracker "
+            "JOIN ops.procurement_action AS action ON action.id = tracker.procurement_action "
+            "WHERE action.agreement_mod_id = :id AND tracker.status = 'ACTIVE'"
+        ),
+        {"id": agreement_mod_id},
+    ).scalar_one(), "the seeded mod is expected to be in procurement"
+    connection.execute(
+        text("UPDATE ops.agreement_mod SET mod_type = 'AGREEMENT_POP' WHERE id = :id"), {"id": agreement_mod_id}
+    )
+
+    with pytest.raises(RuntimeError, match="Refusing to downgrade: 1 Agreement PoP modification"):
+        _run(connection, migration.downgrade)
+
+    # It refuses before changing anything.
+    assert "AGREEMENT_POP" in _enum_values(connection, "modificationedittype")

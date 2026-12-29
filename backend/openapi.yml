@@ -1003,8 +1003,9 @@ paths:
         Division Director review. Approval creates an agreement modification, typed the same
         way as `modification_type` on the pending-review list: de-obligation edits are ignored
         (only Admin Changes such as a COR change -> ADMIN; Services Component changes with no
-        Modified LOE edit -> AGREEMENT_POP; none -> AS_IS; otherwise MODIFIED_LOE), except that a request whose only edits are de-obligations and that
-        executes no budget lines -> DE_OBLIGATION. Approval attaches the request's edits to
+        Modified LOE edit -> AGREEMENT_POP; none -> AS_IS; otherwise MODIFIED_LOE), except
+        that a request whose only edits are de-obligations and that executes no budget lines ->
+        DE_OBLIGATION. Approval attaches the request's edits to
         the modification and changes the selected budget lines to Executing. De-obligations
         already applied when they were saved (OPS-6672), so approval changes no amounts. A
         request a correction has emptied is rejected. A decline leaves every edit pending for
@@ -10349,7 +10350,9 @@ components:
         mod_type:
           type: string
           nullable: true
-          description: The contract mod's type (e.g. AS_IS, ADMIN, MODIFIED_LOE). An AS_IS mod's tracker has steps 2-4 SKIPPED.
+          description: >-
+            The contract mod's type (e.g. AS_IS, ADMIN, AGREEMENT_POP, MODIFIED_LOE). Every mod's
+            tracker has step 4 SKIPPED; every type but MODIFIED_LOE also has steps 2-3 SKIPPED.
           example: AS_IS
         mod_number:
           type: string

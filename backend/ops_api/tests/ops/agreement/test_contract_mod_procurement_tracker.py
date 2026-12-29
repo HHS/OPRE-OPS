@@ -155,6 +155,7 @@ def test_approving_a_modified_loe_mod_starts_a_five_step_tracker(
         (ModType.AS_IS, SKIPPED_FOR_SHORT_MOD),
         (ModType.ADMIN, SKIPPED_FOR_SHORT_MOD),
         (ModType.DE_OBLIGATION, SKIPPED_FOR_SHORT_MOD),
+        (ModType.AGREEMENT_POP, SKIPPED_FOR_SHORT_MOD),
     ],
 )
 def test_a_contract_mods_tracker_skips_the_steps_its_type_does_not_need(
@@ -871,7 +872,8 @@ def test_an_sc_added_while_a_mod_is_in_procurement_makes_it_an_agreement_pop_mod
     approved_as_is, cor_change_first, basic_user_auth_client, loaded_db, app_ctx
 ):
     """OPS-6714: a Services Component change joining the mod retypes it Agreement PoP, from As-Is
-    (bringing back the steps As-Is skipped) or from Admin (an Agreement PoP edit outranks it)."""
+    or from Admin (an Agreement PoP edit outranks it). All three skip the vendor steps, so the
+    tracker keeps them skipped."""
     agreement, _, _, tracker = approved_as_is
     if cor_change_first:
         response = basic_user_auth_client.patch(f"/api/v1/agreements/{agreement.id}", json={"project_officer_id": 512})
@@ -889,7 +891,8 @@ def test_an_sc_added_while_a_mod_is_in_procurement_makes_it_an_agreement_pop_mod
     assert edit.agreement_mod_id == mod.id
     assert mod.mod_type == ModType.AGREEMENT_POP
     tracker = loaded_db.get(DefaultProcurementTracker, tracker.id)
-    assert {_statuses(tracker)[step] for step in SKIPPED_FOR_AS_IS} == {ProcurementTrackerStepStatus.PENDING}
+    statuses = _statuses(tracker)
+    assert {t for t, s in statuses.items() if s == ProcurementTrackerStepStatus.SKIPPED} == SKIPPED_FOR_SHORT_MOD
 
 
 @pytest.mark.parametrize("pre_award_status", ["PENDING", "APPROVED"])

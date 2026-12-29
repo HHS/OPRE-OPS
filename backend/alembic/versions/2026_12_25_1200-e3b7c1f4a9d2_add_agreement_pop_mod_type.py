@@ -12,20 +12,21 @@ Edits already attached to a modification, and the modification's own mod_type, a
 are: that modification was approved, and started procurement, as Modified LOE.
 
 Revision ID: e3b7c1f4a9d2
-Revises: 7a1e5c9d3b20
+Revises: b6d2e9f41a73
 Create Date: 2026-12-25 12:00:00.000000+00:00
 
 """
 
 from typing import Sequence, Union
 
+import sqlalchemy as sa
 from alembic import op
 from alembic_postgresql_enum import TableReference
 from alembic_postgresql_enum.sql_commands.indexes import TableIndex
 
 # revision identifiers, used by Alembic.
 revision: str = "e3b7c1f4a9d2"
-down_revision: Union[str, None] = "7a1e5c9d3b20"
+down_revision: Union[str, None] = "b6d2e9f41a73"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -100,6 +101,25 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # An Agreement PoP mod in procurement skips the vendor steps (Review & Submit to Vendor,
+    # Clarification & Review). Retyped Modified LOE it would need them, but they'd stay skipped.
+    pop_mods_in_procurement = (
+        op.get_bind()
+        .execute(
+            sa.text(
+                "SELECT count(*) FROM ops.procurement_tracker AS tracker "
+                "JOIN ops.procurement_action AS action ON action.id = tracker.procurement_action "
+                "JOIN ops.agreement_mod AS mod ON mod.id = action.agreement_mod_id "
+                "WHERE tracker.status = 'ACTIVE' AND mod.mod_type = 'AGREEMENT_POP'"
+            )
+        )
+        .scalar()
+    )
+    if pop_mods_in_procurement:
+        raise RuntimeError(
+            f"Refusing to downgrade: {pop_mods_in_procurement} Agreement PoP modification(s) are in "
+            "procurement. As Modified LOE they would need the vendor steps their trackers skip."
+        )
     # Everything that is AGREEMENT_POP was Modified LOE before this revision.
     for table in ("contract_modification_edit", "contract_modification_edit_version"):
         op.execute(
