@@ -432,6 +432,11 @@ const useCreateBLIsAndSCs = (
         const pendingNewBudgetLineItemIds = tempBudgetLines
             .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
             .map((bli) => bli.id);
+        // Same correlation problem, for SCs/grant numbers (OPS-6552 review, S2): a not-yet-
+        // persisted SC/grant number has no id of its own, only `number` -- its stable local
+        // identity (see CONFIRM_SERVICES_COMPONENTS_CREATED/CONFIRM_GRANT_NUMBERS_CREATED).
+        const pendingNewScNumbers = servicesComponents.filter((sc) => !("created_on" in sc)).map((sc) => sc.number);
+        const pendingNewGnNumbers = grantNumbers.filter((gn) => !("created_on" in gn)).map((gn) => gn.number);
         const bundle = buildEditBundleSlice({
             servicesComponents,
             grantNumbers,
@@ -455,6 +460,23 @@ const useCreateBLIsAndSCs = (
                         }))
                     });
                 }
+                // Dispatched unconditionally (not just when something was created): the edit-
+                // bundle's SC/grant-number deletes committed in this same call, so
+                // deleted_services_components_ids/deleted_grant_numbers_ids must be cleared here
+                // too, or a retry after a later partial de-obligation failure would resend them.
+                const createdServicesComponents = result?.created_services_components ?? [];
+                dispatch({
+                    type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+                    payload: pendingNewScNumbers.map((number, index) => ({
+                        number,
+                        ...createdServicesComponents[index]
+                    }))
+                });
+                const createdGrantNumbers = result?.created_grant_numbers ?? [];
+                dispatch({
+                    type: "CONFIRM_GRANT_NUMBERS_CREATED",
+                    payload: pendingNewGnNumbers.map((number, index) => ({ number, ...createdGrantNumbers[index] }))
+                });
                 return result;
             });
     }, [
@@ -956,10 +978,6 @@ const useCreateBLIsAndSCs = (
          * @param {boolean} [approvalConfirmed] - The user already confirmed sending to approval, so skip the Division-Director modal
          */
         async (savedViaModal, suppressErrorAlert = false, suppressSuccessAlert = false, approvalConfirmed = false) => {
-            // Set in the catch block when the edit-bundle already committed before the
-            // de-obligation bundle then failed (OPS-6552). Read in `finally`, which has no
-            // access to the caught `error` itself, to decide whether to stay in edit mode.
-            let editBundleAlreadySaved = false;
             try {
                 let isThereAnyBLIsFinancialSnapshotChanged = false;
                 if (!agreement.id) {
@@ -974,19 +992,27 @@ const useCreateBLIsAndSCs = (
                 budgetFormSuite.reset();
                 datePickerSuite.reset();
                 resetForm();
+                // Only a real success leaves edit mode and clears the unsaved-changes flag (OPS-6552
+                // review, S1) -- a rejected edit-bundle (nothing saved) must not discard the user's
+                // edits, same as a partial save below leaves the rejected de-obligation input intact.
                 setIsEditMode(false);
+                setHasUnsavedChanges(false);
                 if (!suppressSuccessAlert) {
                     showSuccessMessage(isThereAnyBLIsFinancialSnapshotChanged, savedViaModal);
                 }
             } catch (error) {
                 console.error("Error:", error);
-                editBundleAlreadySaved = Boolean(error?.editBundleAlreadySaved);
                 if (suppressErrorAlert) {
                     throw error;
                 }
                 if (error?.alertShown) {
                     return;
                 }
+                // Set when the edit-bundle already committed before the de-obligation bundle then
+                // failed (OPS-6552): say so, and leave the rejected de-obligation input in edit mode
+                // (handled above by simply not reaching the success path) so the user can fix and
+                // retry (AC2), rather than silently discarding it.
+                const editBundleAlreadySaved = Boolean(error?.editBundleAlreadySaved);
                 // A rejected save (e.g. a Services Component locked by a contract modification in
                 // review, OPS-3268) says why; show that here rather than the generic error page.
                 const backendMessage = extractBackendErrorMessage(error);
@@ -1004,15 +1030,6 @@ const useCreateBLIsAndSCs = (
                           }
                 );
             } finally {
-                // When the edit-bundle already committed but the de-obligation was rejected,
-                // stay in edit mode with the rejected de-obligation input intact so the user can
-                // fix and retry (AC2) -- exiting here would silently discard it. Mirrors
-                // EditAgreementAndBudgetLines.jsx's equivalent skip-reseed behavior for the
-                // same case.
-                if (!editBundleAlreadySaved) {
-                    setIsEditMode(false);
-                    setHasUnsavedChanges(false);
-                }
                 scrollToTop();
             }
         },

@@ -482,7 +482,12 @@ describe("EditAgreementAndBudgetLines", () => {
             );
         });
 
-        it("does not reseed budget lines (discarding the rejected de-obligation input) when the edit-bundle already saved", async () => {
+        // Regression (OPS-6552 review, S2): services components / grant numbers used to reseed
+        // here unconditionally, even though they committed as part of the same edit-bundle call.
+        // Reseeding pulls from the query's still-stale pre-save cache, so it would silently
+        // revert the SC/grant-number edits that just saved -- orphaning what the bundle created
+        // and making a retry re-send (and collide on) a create or delete that already landed.
+        it("does not reseed anything (discarding the committed SC/grant-number edits or the rejected de-obligation input) when the edit-bundle already saved", async () => {
             blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
             nextDeObligationBundleResult = {
                 rejectWith: Object.freeze({ status: 400, data: { error: "Amount too large" } })
@@ -491,27 +496,23 @@ describe("EditAgreementAndBudgetLines", () => {
             const before = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
             fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
             await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
-            await waitFor(() => {
-                const latest = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
-                expect(latest.servicesComponentsReseedKey).toBe(before.servicesComponentsReseedKey + 1);
-            });
-            // Services components / grant numbers reseed normally (they did commit), but budget
-            // lines must not -- a reseed would wipe the rejected, still-unsaved de-obligation
-            // input the user needs to fix and retry (AC2).
             const after = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+            expect(after.servicesComponentsReseedKey).toBe(before.servicesComponentsReseedKey);
+            expect(after.grantNumbersReseedKey).toBe(before.grantNumbersReseedKey);
             expect(after.budgetLinesReseedKey).toBe(before.budgetLinesReseedKey);
         });
 
-        it("still reseeds budget lines when the edit-bundle itself fails (nothing committed)", async () => {
+        it("still reseeds everything when the edit-bundle itself fails (nothing committed)", async () => {
             nextBundleResult = { rejectWith: { data: { error: "boom" } } };
             renderPage();
-            const budgetLinesReseedKeyBefore = editAgreementProviderPropsMock.mock.calls.at(-1)[0].budgetLinesReseedKey;
+            const before = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
             fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
             await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
             await waitFor(() => {
-                expect(editAgreementProviderPropsMock.mock.calls.at(-1)[0].budgetLinesReseedKey).toBe(
-                    budgetLinesReseedKeyBefore + 1
-                );
+                const after = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+                expect(after.budgetLinesReseedKey).toBe(before.budgetLinesReseedKey + 1);
+                expect(after.servicesComponentsReseedKey).toBe(before.servicesComponentsReseedKey + 1);
+                expect(after.grantNumbersReseedKey).toBe(before.grantNumbersReseedKey + 1);
             });
         });
 

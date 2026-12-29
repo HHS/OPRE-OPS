@@ -325,15 +325,18 @@ const EditAgreementAndBudgetLines = () => {
                 heading: "Error saving changes",
                 message: `${messagePrefix}${escapeHtml(detail)}`
             });
-            // Reseed services_components / grant_numbers so optimistic edits revert to the
-            // server copy, leaving the form consistent for the user to retry.
-            setServicesComponentsReseedKey((key) => key + 1);
-            setGrantNumbersReseedKey((key) => key + 1);
-            // When the edit-bundle already committed, reseeding budget lines from the server
-            // would wipe the user's still-unsaved, rejected de-obligation input along with it --
-            // leave it in place so they can fix and retry (AC2). A failure of the edit-bundle
+            // Reseed services_components / grant_numbers / budget_line_items so optimistic edits
+            // revert to the server copy, leaving the form consistent for the user to retry. When
+            // the edit-bundle already committed, though, reseeding any of them from the server
+            // query's stale pre-save cache would wipe the user's still-unsaved, rejected
+            // de-obligation input (budget lines) or re-seed SCs/grant numbers with the old data,
+            // orphaning what the bundle just created locally and making a retry re-send (and
+            // collide on) a create or delete that already landed (OPS-6552 review, S2) -- leave
+            // all three alone so the user can fix and retry (AC2). A failure of the edit-bundle
             // itself still reseeds everything below, since nothing committed in that case.
             if (!error?.editBundleAlreadySaved) {
+                setServicesComponentsReseedKey((key) => key + 1);
+                setGrantNumbersReseedKey((key) => key + 1);
                 setBudgetLinesReseedKey((key) => key + 1);
             }
             return false;

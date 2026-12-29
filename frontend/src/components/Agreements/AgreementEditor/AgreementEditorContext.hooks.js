@@ -308,6 +308,34 @@ export function editAgreementReducer(state, action) {
                 })
             };
         }
+        // Same problem, and the same fix, as CONFIRM_BUDGET_LINE_ITEMS_CREATED above, but for a
+        // just-created SC (OPS-6552 review, S2): a not-yet-persisted SC has no id at all (only
+        // `number`, its stable local identity -- see makeUpdateCase/makeDeleteCase), so it's
+        // matched by number here instead. Also clears deleted_services_components_ids: those
+        // deletes committed in the very same edit-bundle call, so a retry must not resend them.
+        case "CONFIRM_SERVICES_COMPONENTS_CREATED": {
+            const byNumber = new Map(action.payload.map((entry) => [entry.number, entry]));
+            return {
+                ...state,
+                services_components: state.services_components.map((sc) => {
+                    const confirmed = byNumber.get(sc.number);
+                    return confirmed ? { ...sc, id: confirmed.id, created_on: confirmed.created_on } : sc;
+                }),
+                deleted_services_components_ids: []
+            };
+        }
+        // Same as CONFIRM_SERVICES_COMPONENTS_CREATED, for grant numbers.
+        case "CONFIRM_GRANT_NUMBERS_CREATED": {
+            const byNumber = new Map(action.payload.map((entry) => [entry.number, entry]));
+            return {
+                ...state,
+                grant_numbers: state.grant_numbers.map((gn) => {
+                    const confirmed = byNumber.get(gn.number);
+                    return confirmed ? { ...gn, id: confirmed.id, created_on: confirmed.created_on } : gn;
+                }),
+                deleted_grant_numbers_ids: []
+            };
+        }
         case "SET_RESEARCH_METHODOLOGIES": {
             return {
                 ...state,

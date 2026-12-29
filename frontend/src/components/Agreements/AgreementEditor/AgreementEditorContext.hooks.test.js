@@ -49,6 +49,66 @@ describe("editAgreementReducer - RESEED_GRANT_NUMBERS", () => {
     });
 });
 
+describe("editAgreementReducer - CONFIRM_SERVICES_COMPONENTS_CREATED", () => {
+    it("patches a just-created SC's id/created_on by number, and clears deleted_services_components_ids", () => {
+        const state = {
+            ...defaultState,
+            services_components: [
+                { number: 1, optional: false }, // not-yet-persisted: no `created_on`
+                { id: 11, number: 2, created_on: "2026-01-01", optional: false } // already persisted
+            ],
+            deleted_services_components_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+            payload: [{ number: 1, id: 21, created_on: "2026-02-01" }]
+        });
+
+        expect(next.services_components).toEqual([
+            { number: 1, optional: false, id: 21, created_on: "2026-02-01" },
+            { id: 11, number: 2, created_on: "2026-01-01", optional: false }
+        ]);
+        // Critical: the SC create committed in the same edit-bundle call as these deletes, so a
+        // retry must not resend them (OPS-6552 review, S2).
+        expect(next.deleted_services_components_ids).toEqual([]);
+    });
+
+    it("clears deleted_services_components_ids even when nothing was created", () => {
+        const state = {
+            ...defaultState,
+            services_components: [{ id: 11, number: 2, created_on: "2026-01-01" }],
+            deleted_services_components_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, { type: "CONFIRM_SERVICES_COMPONENTS_CREATED", payload: [] });
+
+        expect(next.services_components).toEqual(state.services_components);
+        expect(next.deleted_services_components_ids).toEqual([]);
+    });
+});
+
+describe("editAgreementReducer - CONFIRM_GRANT_NUMBERS_CREATED", () => {
+    it("patches a just-created grant number's id/created_on by number, and clears deleted_grant_numbers_ids", () => {
+        const state = {
+            ...defaultState,
+            grant_numbers: [{ number: 1 }, { id: 11, number: 2, created_on: "2026-01-01" }],
+            deleted_grant_numbers_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_GRANT_NUMBERS_CREATED",
+            payload: [{ number: 1, id: 21, created_on: "2026-02-01" }]
+        });
+
+        expect(next.grant_numbers).toEqual([
+            { number: 1, id: 21, created_on: "2026-02-01" },
+            { id: 11, number: 2, created_on: "2026-01-01" }
+        ]);
+        expect(next.deleted_grant_numbers_ids).toEqual([]);
+    });
+});
+
 describe("editAgreementReducer - CLEAR_SERVICES_COMPONENTS", () => {
     it("empties services_components and appends their ids to deleted_services_components_ids", () => {
         const state = {

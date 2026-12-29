@@ -239,12 +239,14 @@ export const CreateBLIsAndSCs = ({
     const deletedServicesComponentsIds = editorState?.deleted_services_components_ids ?? [];
     const grantNumbers = editorState?.grant_numbers ?? [];
     const deletedGrantNumbersIds = editorState?.deleted_grant_numbers_ids ?? [];
-    // The ids `getSlice` just sent in `create`, stashed so `confirmBudgetLineItemsCreated` can
-    // correlate them against the edit-bundle response's `created_budget_line_items` (same order)
-    // once the page's own fireBundleSave call has actually succeeded (OPS-6552 follow-up, S0/S1).
+    // The ids/numbers `getSlice` just sent in `create`, stashed so `confirmBudgetLineItemsCreated`
+    // can correlate them against the edit-bundle response's `created_*` lists (same order) once
+    // the page's own fireBundleSave call has actually succeeded (OPS-6552 follow-up, S0/S1/S2).
     // Lives here (not in the hook) because this page's own fireBundleSave, not this component,
     // owns the PATCH call.
     const pendingNewBudgetLineItemIdsRef = useRef([]);
+    const pendingNewScNumbersRef = useRef([]);
+    const pendingNewGnNumbersRef = useRef([]);
     useEffect(() => {
         if (!bundleSliceRef) return;
         bundleSliceRef.current = {
@@ -253,6 +255,14 @@ export const CreateBLIsAndSCs = ({
                 pendingNewBudgetLineItemIdsRef.current = tempBudgetLines
                     .filter((bli) => !("created_on" in bli) && !bli.deObligationChanged)
                     .map((bli) => bli.id);
+                // A not-yet-persisted SC/grant number has no id of its own, only `number` -- its
+                // stable local identity (see the CONFIRM_*_CREATED reducer cases).
+                pendingNewScNumbersRef.current = servicesComponents
+                    .filter((sc) => !("created_on" in sc))
+                    .map((sc) => sc.number);
+                pendingNewGnNumbersRef.current = grantNumbers
+                    .filter((gn) => !("created_on" in gn))
+                    .map((gn) => gn.number);
                 return buildEditBundleSlice({
                     servicesComponents,
                     grantNumbers,
@@ -265,19 +275,38 @@ export const CreateBLIsAndSCs = ({
                 });
             },
             // Call once the edit-bundle call that read the slice above has actually succeeded,
-            // passing its response, so the lines it just created are patched with their real
-            // id/`created_on` locally instead of being re-sent -- and duplicated -- as a create
-            // on a later retry, or silently dropping any further edit to them (OPS-6552
-            // follow-up, S0/S1).
+            // passing its response, so the budget lines/SCs/grant numbers it just created are
+            // patched with their real id/`created_on` locally instead of being re-sent -- and
+            // duplicated -- as a create on a later retry, or silently dropping any further edit
+            // to them (OPS-6552 follow-up, S0/S1). Also clears deleted_services_components_ids/
+            // deleted_grant_numbers_ids: those deletes committed in this same call too, so a
+            // retry must not resend them (OPS-6552 review, S2).
             confirmBudgetLineItemsCreated: (result) => {
                 const createdBudgetLineItems = result?.created_budget_line_items ?? [];
                 const pendingIds = pendingNewBudgetLineItemIdsRef.current;
-                if (pendingIds.length === 0 || createdBudgetLineItems.length === 0) return;
+                if (pendingIds.length > 0 && createdBudgetLineItems.length > 0) {
+                    dispatch({
+                        type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                        payload: pendingIds.map((tempId, index) => ({
+                            tempId,
+                            ...createdBudgetLineItems[index]
+                        }))
+                    });
+                }
+                const createdServicesComponents = result?.created_services_components ?? [];
                 dispatch({
-                    type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
-                    payload: pendingIds.map((tempId, index) => ({
-                        tempId,
-                        ...createdBudgetLineItems[index]
+                    type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+                    payload: pendingNewScNumbersRef.current.map((number, index) => ({
+                        number,
+                        ...createdServicesComponents[index]
+                    }))
+                });
+                const createdGrantNumbers = result?.created_grant_numbers ?? [];
+                dispatch({
+                    type: "CONFIRM_GRANT_NUMBERS_CREATED",
+                    payload: pendingNewGnNumbersRef.current.map((number, index) => ({
+                        number,
+                        ...createdGrantNumbers[index]
                     }))
                 });
             },

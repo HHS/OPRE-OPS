@@ -464,6 +464,38 @@ describe("useCreateBLIsAndSCs", () => {
             expect(result.current.hasUnsavedChanges).toBe(true);
         });
 
+        // Regression (OPS-6552 review, S1): unlike the case above, nothing committed here -- the
+        // edit-bundle itself was rejected, so `error.editBundleAlreadySaved` is false. The old
+        // `finally` block keyed off that same flag for exiting edit mode, so it discarded the
+        // user's staged de-obligation (and sent them toward /error) even though nothing was saved.
+        it("stays in edit mode with unsaved changes intact when the edit-bundle itself is rejected", async () => {
+            const rtkError = Object.freeze({
+                status: 400,
+                data: { errors: { services_component: ["Locked: in a modification in review."] } }
+            });
+            updateAgreementEditBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine],
+                servicesComponents: [],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            stageDeObligation(result, 100000);
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            expect(submitDeObligationBundleMock).not.toHaveBeenCalled();
+            expect(setAlertMock).toHaveBeenLastCalledWith({
+                type: "error",
+                heading: "Error",
+                message: "Locked: in a modification in review."
+            });
+            expect(setIsEditModeMock).not.toHaveBeenCalled();
+            expect(result.current.hasUnsavedChanges).toBe(true);
+        });
+
         // OPS-6552 follow-up (S0): the edit-bundle commits a new budget line, then the de-obligation
         // bundle rejects and the component stays in edit mode with local state untouched (AC2) so
         // the user can fix and retry. Without patching the already-created line's real id/created_on
@@ -521,6 +553,37 @@ describe("useCreateBLIsAndSCs", () => {
 
             const secondCall = updateAgreementEditBundleMock.mock.calls.at(-1)[0];
             expect(secondCall.data.budget_line_items.create).toEqual([]);
+        });
+
+        // Same correlation problem, and the same fix, as the budget-line case above, but for a
+        // just-created SC (OPS-6552 review, S2): a not-yet-persisted SC has no id of its own, only
+        // `number`, so CONFIRM_SERVICES_COMPONENTS_CREATED matches on that instead.
+        it("dispatches CONFIRM_SERVICES_COMPONENTS_CREATED correlating a new SC by number", async () => {
+            const newSc = { number: 7, optional: false, display_title: "SC 7" };
+            updateAgreementEditBundleMock.mockReturnValue({
+                unwrap: () =>
+                    Promise.resolve({
+                        created_services_components: [{ id: 501, created_on: "2026-02-01T00:00:00Z" }]
+                    })
+            });
+            const { result } = renderSubject({
+                budgetLines: [obligatedLine],
+                servicesComponents: [newSc],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+                payload: [{ number: 7, id: 501, created_on: "2026-02-01T00:00:00Z" }]
+            });
+            // Dispatched even with nothing to confirm, since it's also what clears
+            // deleted_grant_numbers_ids for any grant-number deletes that committed in this
+            // same call.
+            expect(dispatchMock).toHaveBeenCalledWith({ type: "CONFIRM_GRANT_NUMBERS_CREATED", payload: [] });
         });
 
         // OPS-6552 follow-up (S1): the id-exclusion alone (without patching local state) would
