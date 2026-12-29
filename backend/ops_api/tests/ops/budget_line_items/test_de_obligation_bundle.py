@@ -15,11 +15,15 @@ from models import (
     ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationEdit,
+    OpsDBHistory,
+    OpsDBHistoryType,
     OpsEvent,
     OpsEventStatus,
     OpsEventType,
     ServicesComponent,
+    User,
 )
+from ops_api.tests.utils import BASIC_USER_ID
 from ops_api.tests.utils import cleanup_de_obligation_agreement as _cleanup
 from ops_api.tests.utils import delete_mods_and_procurement_records
 from ops_api.tests.utils import make_contract_agreement as _make_agreement
@@ -212,3 +216,107 @@ def test_bundle_writes_agreement_history_per_line(
         loaded_db.execute(text("DELETE FROM agreement_history WHERE agreement_id_record = :id"), {"id": agreement.id})
         loaded_db.commit()
         _cleanup_multi(loaded_db, agreement.id, [bli1, bli2], [sc1, sc2])
+
+
+def test_bundle_correction_and_clear_record_history_and_updated_by(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A correction or a clear inside the bundle must not skip OpsDBHistory/``updated_by`` the
+    way the bundle's per-item flush (``submit_de_obligation(commit=False)``) can (OPS-6552
+    review, S0): the before_commit history hook only sees columns still dirty at commit, and
+    that flush clears them early, unless the line's change is recorded by hand first."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-F")
+    bli1, sc1 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=1)
+    bli2, sc2 = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=2)
+    try:
+        # First save: bli1 and bli2 each get a pending de-obligation.
+        first = _submit_bundle(
+            basic_user_auth_client,
+            [
+                {"id": bli1.id, "requested_amount": 100000.00},
+                {"id": bli2.id, "requested_amount": 50000.00},
+            ],
+        )
+        assert first.status_code == 200, first.json
+
+        # Second save, in the same bundle: correct bli1's amount, and clear bli2's entirely.
+        second = _submit_bundle(
+            basic_user_auth_client,
+            [
+                {"id": bli1.id, "requested_amount": 120000.00},
+                {"id": bli2.id, "requested_amount": None},
+            ],
+        )
+        assert second.status_code == 200, second.json
+
+        loaded_db.expire_all()
+        bli1 = loaded_db.get(ContractBudgetLineItem, bli1.id)
+        bli2 = loaded_db.get(ContractBudgetLineItem, bli2.id)
+        assert bli1.total_de_obligated_amount == Decimal("120000.00")
+        assert bli2.total_de_obligated_amount == Decimal("0.00")
+        assert _get_edit(loaded_db, bli1.id) is not None
+        assert _get_edit(loaded_db, bli2.id) is None
+        assert bli1.updated_by == BASIC_USER_ID
+        assert bli2.updated_by == BASIC_USER_ID
+
+        # Both the first save and the second (correction/clear) save must each show up as their
+        # own OpsDBHistory UPDATED row for the line's amount -- not just the first save's, which
+        # is all the pre-fix code recorded.
+        for bli, expected_last_change in (
+            (bli1, {"old": 400000.0, "new": 380000.0}),
+            (bli2, {"old": 450000.0, "new": 500000.0}),
+        ):
+            amount_changes = [
+                r.changes["amount"]
+                for r in loaded_db.scalars(
+                    select(OpsDBHistory)
+                    .where(
+                        OpsDBHistory.row_key == str(bli.id),
+                        OpsDBHistory.class_name == type(bli).__name__,
+                        OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
+                    )
+                    .order_by(OpsDBHistory.id)
+                ).all()
+                if "amount" in (r.changes or {})
+            ]
+            assert len(amount_changes) == 2, amount_changes
+            assert amount_changes[-1] == expected_last_change
+    finally:
+        _cleanup_multi(loaded_db, agreement.id, [bli1, bli2], [sc1, sc2])
+
+
+def test_bundle_rejects_cross_agreement_ownership_mix(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A bundle mixing a line the user owns with one they don't must reject the whole bundle
+    (403) and leave the owned line untouched -- not partially apply it before the unowned
+    line's check fails (OPS-6552 review, S2)."""
+    owned_agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-OWNED")
+    owned_bli, owned_sc = _make_bli(loaded_db, owned_agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+
+    unowned_agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-UNOWNED")
+    unowned_agreement.team_members.remove(loaded_db.get(User, BASIC_USER_ID))
+    loaded_db.commit()
+    unowned_bli, unowned_sc = _make_bli(loaded_db, unowned_agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        # Sanity check: the unowned line alone is rejected for this user, independent of the
+        # mixed-bundle behavior below -- guards this test against drift in the association rules.
+        solo = _submit_bundle(basic_user_auth_client, [{"id": unowned_bli.id, "requested_amount": 100000.00}])
+        assert solo.status_code == 403, solo.json
+
+        response = _submit_bundle(
+            basic_user_auth_client,
+            [
+                {"id": owned_bli.id, "requested_amount": 100000.00},
+                {"id": unowned_bli.id, "requested_amount": 100000.00},
+            ],
+        )
+        assert response.status_code == 403, response.json
+
+        loaded_db.expire_all()
+        owned_bli = loaded_db.get(ContractBudgetLineItem, owned_bli.id)
+        assert owned_bli.total_de_obligated_amount == Decimal("0.00")
+        assert _get_edit(loaded_db, owned_bli.id) is None
+    finally:
+        _cleanup_multi(loaded_db, owned_agreement.id, [owned_bli], [owned_sc])
+        _cleanup_multi(loaded_db, unowned_agreement.id, [unowned_bli], [unowned_sc])

@@ -260,8 +260,16 @@ class ContractModificationEditService:
         ) + delta
 
         if edit is not None:
+            # The before_commit history hook only sees columns still dirty at commit, which the
+            # bundle's per-item flush (``submit_de_obligation_bundle``) clears early -- record the
+            # line's amount change (and stamp updated_by) and flush right after, same as the
+            # new-edit branch below, so the before_commit hook never also sees (and re-records)
+            # the same still-dirty columns at the real commit.
+            budget_line_item.updated_by = user_id
             if not target:
                 self.db_session.delete(edit)
+                self._record_history_before_flush(user_id)
+                self.db_session.flush()
                 return
             # old_value/new_value are JSONB: floats, never Decimal, same as record_direct_edit's values.
             edit.new_value = float(target)
@@ -272,6 +280,8 @@ class ContractModificationEditService:
             edit.requested_on = datetime.now()  # a Python value: the history hook serializes it pre-flush
             edit.updated_by = user_id
             edit.budget_line_original_obligated_amount = budget_line_item.original_obligated_amount
+            self._record_history_before_flush(user_id)
+            self.db_session.flush()
             return
         if not target:
             return
@@ -292,8 +302,8 @@ class ContractModificationEditService:
             budget_line_total_de_obligated_to_date=float(before),
         )
         # The before_commit history hook only sees columns still dirty at commit, so record the
-        # line's amount change before this flush clears it (corrections and $0 don't flush here).
-        # The same hook stamps updated_by, so set it here too.
+        # line's amount change before this flush clears it. The same hook stamps updated_by, so
+        # set it here too.
         budget_line_item.updated_by = user_id
         user = self.db_session.get(User, user_id)
         self.db_session.add_all(add_obj_to_db_history([budget_line_item], OpsDBHistoryType.UPDATED, user))
@@ -523,7 +533,8 @@ class ContractModificationEditService:
         return True
 
     def _record_history_before_flush(self, user_id: int) -> None:
-        """Write the OpsDBHistory rows of the merged or removed edits the next flush sends.
+        """Write the OpsDBHistory rows of the merged/removed edits and the budget line they apply
+        to, before the next flush sends them.
 
         The before_commit hook records only rows still dirty or deleted at commit, so it misses a
         row flushed before then (here, or by the edit bundle's services). New rows are recorded by
@@ -535,8 +546,8 @@ class ContractModificationEditService:
             (session.dirty, OpsDBHistoryType.UPDATED),
             (session.deleted, OpsDBHistoryType.DELETED),
         ):
-            merged = [row for row in rows if isinstance(row, ContractModificationEdit)]
-            session.add_all(add_obj_to_db_history(merged, event_type, user))
+            tracked = [row for row in rows if isinstance(row, (ContractModificationEdit, BudgetLineItem))]
+            session.add_all(add_obj_to_db_history(tracked, event_type, user))
 
     def _add_direct_edit(
         self,

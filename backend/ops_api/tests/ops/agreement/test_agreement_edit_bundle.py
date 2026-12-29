@@ -222,6 +222,28 @@ def test_bundle_returns_created_budget_line_items_for_client_correlation(auth_cl
     assert created[1]["created_on"] is not None
 
 
+def test_bundle_returns_created_services_components_for_client_correlation(auth_client, bundle_contract, loaded_db):
+    """Same correlation problem as `created_budget_line_items` (OPS-6552 follow-up, S2), but for
+    a newly-created SC: the client has no server id for it until this comes back, so a client-side
+    retry after a later partial failure can't tell it apart from one still unsaved, and either
+    re-sends it as a duplicate create or never routes a further edit to it through `update`."""
+    response = auth_client.patch(
+        _bundle_url(bundle_contract.id),
+        json={"services_components": {"create": [{"ref": "sc2", "number": 2, "optional": False}]}},
+    )
+    assert response.status_code == 200
+    created = response.json["created_services_components"]
+    assert len(created) == 1
+
+    new_sc = loaded_db.scalar(
+        select(ServicesComponent).where(
+            ServicesComponent.agreement_id == bundle_contract.id, ServicesComponent.number == 2
+        )
+    )
+    assert created[0]["id"] == new_sc.id
+    assert created[0]["created_on"] is not None
+
+
 def test_bundle_updates_existing_sc_and_bli(auth_client, bundle_contract, loaded_db):
     sc = bundle_contract.services_components[0]
     bli = bundle_contract.budget_line_items[0]

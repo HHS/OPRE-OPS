@@ -9460,6 +9460,8 @@ components:
         - budget_line_items_updated
         - budget_line_items_deleted
         - created_budget_line_items
+        - created_services_components
+        - created_grant_numbers
         - change_request_ids
         - failed_notification_change_request_ids
       properties:
@@ -9493,6 +9495,40 @@ components:
             so a later retry on the same page (e.g. after the separate de-obligation bundle
             rejects) routes a further edit to that line through `update` instead of silently
             dropping it or re-sending it as a duplicate create.
+          items:
+            type: object
+            required:
+              - id
+              - created_on
+            properties:
+              id:
+                type: integer
+              created_on:
+                type: string
+                format: date-time
+        created_services_components:
+          type: array
+          description: |
+            One entry per services component created by this bundle, in the same order as
+            `services_components.create` in the request. Same correlation purpose as
+            `created_budget_line_items`, but for services components.
+          items:
+            type: object
+            required:
+              - id
+              - created_on
+            properties:
+              id:
+                type: integer
+              created_on:
+                type: string
+                format: date-time
+        created_grant_numbers:
+          type: array
+          description: |
+            One entry per grant number created by this bundle, in the same order as
+            `grant_numbers.create` in the request. Same correlation purpose as
+            `created_budget_line_items`, but for grant numbers.
           items:
             type: object
             required:
