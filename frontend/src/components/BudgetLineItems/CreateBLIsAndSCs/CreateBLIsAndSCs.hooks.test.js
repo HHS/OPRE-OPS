@@ -1445,6 +1445,48 @@ describe("useCreateBLIsAndSCs", () => {
                 ).toBe(false);
             });
 
+            // Regression (OPS-6552 review, S1 follow-up): the bypass above is scoped to the
+            // unexplained-failure branch only. A backend-message failure never sets redirectUrl and
+            // the user stays on the page with real unsaved changes -- the blocker must still warn
+            // before they navigate away, or that warning is silently gone for the rest of this
+            // component's lifetime (isBypassingRef is never reset to false).
+            it("still blocks navigation after a backend-message failure, which never redirects", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
+                });
+                updateAgreementEditBundleMock.mockReturnValue({
+                    unwrap: () =>
+                        Promise.reject(
+                            Object.freeze({
+                                status: 400,
+                                data: { errors: { services_component: ["Locked: in a modification in review."] } }
+                            })
+                        )
+                });
+                const { result } = renderAwarded();
+                act(() => {
+                    result.current.setHasUnsavedChanges(true);
+                });
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(setAlertMock).toHaveBeenLastCalledWith({
+                    type: "error",
+                    heading: "Error",
+                    message: "Locked: in a modification in review."
+                });
+                expect(result.current.hasUnsavedChanges).toBe(true);
+                expect(
+                    lastBlockerPredicate({
+                        currentLocation: { pathname: "/agreements/1/budget-lines" },
+                        nextLocation: { pathname: "/agreements" }
+                    })
+                ).toBe(true);
+            });
+
             // Regression: deleting an SC with a non-Draft BL (OPS-3268) clears that BL's SC link
             // locally (editor reducer). That link clearing alone must not be sent as a BLI update:
             // the backend already nulls it via the FK as part of the SC delete, and for an

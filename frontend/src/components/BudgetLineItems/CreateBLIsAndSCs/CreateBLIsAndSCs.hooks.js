@@ -1098,15 +1098,20 @@ const useCreateBLIsAndSCs = (
                 // review, OPS-3268) says why; show that here rather than the generic error page.
                 const backendMessage = extractBackendErrorMessage(error);
                 const partialSavePrefix = editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
-                // This unexplained-failure branch's redirectUrl navigates immediately via Alert's
-                // own effect, not because the user chose to leave -- so, like the other intentional-
-                // navigate call sites in this file (showSuccessMessage/handleCancel), it must bypass
-                // the blocker here too, or useBlocker intercepts it with an unwanted "Save changes
-                // before leaving?" dialog (reachable since this branch, unlike a success, no longer
-                // clears hasUnsavedChanges -- OPS-6552 review, S1). Without this, confirming that
-                // dialog's own retry can even land a SUCCESSFUL save on the generic error page,
-                // since its handler still navigates to this stashed destination afterward.
-                if (!partialSavePrefix) {
+                // Only the unexplained-failure branch below (no backendMessage, no partialSavePrefix)
+                // sets redirectUrl -- it navigates immediately via Alert's own effect, not because the
+                // user chose to leave, so, like the other intentional-navigate call sites in this file
+                // (showSuccessMessage/handleCancel), it must bypass the blocker here too, or
+                // useBlocker intercepts it with an unwanted "Save changes before leaving?" dialog
+                // (reachable since this branch, unlike a success, no longer clears hasUnsavedChanges --
+                // OPS-6552 review, S1). Without this, confirming that dialog's own retry can even land
+                // a SUCCESSFUL save on the generic error page, since its handler still navigates to
+                // this stashed destination afterward. Gate on backendMessage too (not just
+                // partialSavePrefix) -- isBypassingRef is never reset to false, so setting it on the
+                // backendMessage branch (which never redirects and must stay blockable) would silently
+                // disable the unsaved-changes guard for the rest of this component's lifetime, even
+                // with real unsaved changes still on the page (OPS-6552 review, S1 follow-up).
+                if (!partialSavePrefix && !backendMessage) {
                     isBypassingRef.current = true;
                 }
                 setAlert(
