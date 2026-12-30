@@ -10,7 +10,8 @@ import ContractModificationEditCard from "./ContractModificationEditCard";
 /**
  * "Contract Modifications" section of the Award & Modifications tab. Lists the edits made in
  * OPS since the agreement was awarded that still require a contract modification to update the
- * actual contract: approved Modified LOE edits (OPS-3072), COR changes recorded on save as
+ * actual contract: approved Modified LOE edits (OPS-3072), Agreement PoP edits from Services
+ * Component changes (OPS-6714), COR changes recorded on save as
  * pending Admin Changes (OPS-3153). Budget lines a modification executes as-is (Planned ->
  * Executing) get no card here: an As-Is mod adds no mod cards to this section (OPS-6513); the
  * Start Modification wizard still previews them. Starts the modification (#3268).
