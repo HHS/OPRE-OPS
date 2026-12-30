@@ -1,9 +1,11 @@
 import { faClose } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useDispatch, useSelector } from "react-redux";
 import { useTrailNavigate } from "../../../hooks/useBreadcrumbTrail.hooks";
 import { clearState, setIsActive } from "./alertSlice";
+import { restoreFocus } from "./focusAfterClose";
+import styles from "./Alert.module.scss";
 
 /**
  * @component A component that displays an alert and optionally navigates after a delay.
@@ -23,6 +25,12 @@ const Alert = ({ children }) => {
     const [isFromRedirect, setIsFromRedirect] = useState(false);
     const [isAlertVisible, setIsAlertVisible] = useState(true);
     const waitTime = 6000;
+    const alertRef = useRef(null);
+    // Focus goes back here when the toast closes.
+    const cameFromRef = useRef(/** @type {HTMLElement | null} */ (null));
+    const pendingFocusRef = useRef(/** @type {HTMLElement[] | null} */ (null));
+    // Toasts have no timer, so they always need a close button.
+    const showCloseButton = isCloseable || isToastMessage;
     // Reads the latest navigate (and the trail it carries) without re-running the effect.
     const redirect = useEffectEvent((url) => navigate(url));
 
@@ -39,14 +47,46 @@ const Alert = ({ children }) => {
     }, [redirectUrl]);
 
     // Manage alert visibility and auto-dismiss without affecting navigation
+    // Toasts skip the timer (WCAG 2.2.1, Timing Adjustable).
     useEffect(() => {
+        if (isToastMessage) return undefined;
         const timer = setTimeout(() => {
             dispatch(clearState());
             setIsAlertVisible(false);
         }, waitTime);
 
         return () => clearTimeout(timer);
-    }, [dispatch, waitTime]);
+    }, [dispatch, waitTime, isToastMessage]);
+
+    const closeToast = useCallback(() => {
+        // Only hand focus back if it was in the toast; focus elsewhere (or already lost) isn't ours to move.
+        if (alertRef.current?.contains(document.activeElement)) {
+            const cameFrom = cameFromRef.current;
+            // No fallback when it's gone: the next control after the toast is near the top of the page.
+            pendingFocusRef.current = cameFrom?.isConnected ? [cameFrom] : null;
+        }
+        dispatch(setIsActive(false));
+        setIsAlertVisible(false);
+    }, [dispatch]);
+
+    useEffect(() => {
+        if (!isToastMessage) return undefined;
+        /** @param {KeyboardEvent} event */
+        const handleKeyDown = (event) => {
+            if (event.key !== "Escape" || event.defaultPrevented) return;
+            if (document.querySelector('[role="dialog"]')) return;
+            closeToast();
+        };
+        document.addEventListener("keydown", handleKeyDown);
+        return () => document.removeEventListener("keydown", handleKeyDown);
+    }, [isToastMessage, closeToast]);
+
+    useEffect(
+        () => () => {
+            if (pendingFocusRef.current) restoreFocus(pendingFocusRef.current);
+        },
+        []
+    );
 
     const typeClass =
         {
@@ -58,6 +98,8 @@ const Alert = ({ children }) => {
         }[type] || "";
 
     const handleRole = () => {
+        // ToastAnnouncer reads toasts out, so a toast is a named landmark instead of a live region.
+        if (isToastMessage) return "region";
         if (type === "emergency" || type === "error") {
             return "alert";
         }
@@ -82,16 +124,30 @@ const Alert = ({ children }) => {
                     }}
                 />
             )}
+            {/* A toast stays below z-top, where USWDS modals sit, so an open dialog covers it */}
             <div
-                className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${!isToastMessage ? "pin-x" : ""} z-top`}
+                className={`grid-container usa-alert ${typeClass} margin-top-0 position-fixed ${isToastMessage ? `${styles.toast} z-500` : "pin-x z-top"}`}
                 role={handleRole()}
+                aria-label={isToastMessage ? "Notifications" : undefined}
+                ref={alertRef}
                 data-cy="alert"
+                data-testid="alert"
+                onFocus={(event) => {
+                    if (isToastMessage && event.relatedTarget instanceof HTMLElement) {
+                        cameFromRef.current = event.relatedTarget;
+                    }
+                }}
                 style={{
                     ...(isToastMessage && {
-                        top: "50%",
+                        bottom: "2rem",
                         left: "50%",
-                        transform: "translate(-50%, -50%)",
-                        padding: "0%"
+                        transform: "translateX(-50%)",
+                        padding: "0%",
+                        // Fit the window at 320px / 400% zoom (WCAG 1.4.10) so the text and close button stay visible.
+                        width: "max-content",
+                        maxWidth: "min(64rem, calc(100vw - 2rem))",
+                        maxHeight: "calc(100vh - 4rem)",
+                        overflowY: "auto"
                     })
                 }}
             >
@@ -109,19 +165,33 @@ const Alert = ({ children }) => {
                         />
                         {children}
                     </div>
-                    {isCloseable && (
-                        <FontAwesomeIcon
-                            icon={faClose}
-                            className="height-2 width-2 margin-right-1 cursor-pointer usa-tooltip"
-                            title="close"
-                            data-position="top"
-                            data-cy="close-alert"
-                            onClick={() => {
-                                dispatch(setIsActive(false));
-                                setIsAlertVisible(false);
-                            }}
-                        />
-                    )}
+                    {showCloseButton &&
+                        (isToastMessage ? (
+                            <button
+                                type="button"
+                                className="usa-button usa-button--unstyled height-2 width-2 margin-right-1 cursor-pointer"
+                                aria-label="Close notification"
+                                data-cy="close-alert"
+                                onClick={closeToast}
+                            >
+                                <FontAwesomeIcon
+                                    icon={faClose}
+                                    aria-hidden={true}
+                                />
+                            </button>
+                        ) : (
+                            <FontAwesomeIcon
+                                icon={faClose}
+                                className="height-2 width-2 margin-right-1 cursor-pointer usa-tooltip"
+                                title="close"
+                                data-position="top"
+                                data-cy="close-alert"
+                                onClick={() => {
+                                    dispatch(setIsActive(false));
+                                    setIsAlertVisible(false);
+                                }}
+                            />
+                        ))}
                 </div>
             </div>
         </>

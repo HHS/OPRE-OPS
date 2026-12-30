@@ -1,9 +1,18 @@
-import { render, screen, within } from "@testing-library/react";
+import { configureStore } from "@reduxjs/toolkit";
+import { render as rtlRender, screen, within } from "@testing-library/react";
+import { Provider } from "react-redux";
 import { describe, expect, it, vi } from "vitest";
+import alertReducer, { setAlert } from "../../UI/Alert/alertSlice";
 import CreateBLIsAndSCs from "./CreateBLIsAndSCs";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
 
 vi.mock("./CreateBLIsAndSCs.hooks");
+
+const makeStore = () => configureStore({ reducer: { alert: alertReducer } });
+
+/** @param {import("react").ReactElement} ui */
+const render = (ui, store = makeStore()) =>
+    rtlRender(ui, { wrapper: ({ children }) => <Provider store={store}>{children}</Provider> });
 
 vi.mock("../../../pages/agreements/EditModeTitle", () => ({ default: () => null }));
 vi.mock("../../Agreements/AgreementBudgetLinesHeader", () => ({ default: () => null }));
@@ -15,7 +24,17 @@ vi.mock("../../ServicesComponents", () => ({ default: () => null }));
 vi.mock("../../ServicesComponents/ServicesComponentAccordion", () => ({ default: () => null }));
 vi.mock("../../UI/Button/GoBackButton", () => ({ default: () => null }));
 vi.mock("../../UI/Form/FormHeader", () => ({ default: () => null }));
-vi.mock("../BudgetLinesForm", () => ({ default: () => null }));
+vi.mock("../BudgetLinesForm", () => ({
+    /** @param {{ addButtonRef?: import("react").Ref<HTMLButtonElement> }} props */
+    default: ({ addButtonRef }) => (
+        <button
+            type="button"
+            ref={addButtonRef}
+        >
+            Add Budget Line
+        </button>
+    )
+}));
 vi.mock("../BudgetLinesTable", () => ({ default: () => null }));
 const dispatchMock = vi.fn();
 vi.mock("../../Agreements/AgreementEditor/AgreementEditorContext.hooks", () => ({
@@ -104,9 +123,9 @@ const buildElement = (extraProps = {}) => (
     />
 );
 
-const renderComponent = (hookOverrides = {}, extraProps = {}) => {
+const renderComponent = (hookOverrides = {}, extraProps = {}, store = makeStore()) => {
     useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, ...hookOverrides });
-    return render(buildElement(extraProps));
+    return render(buildElement(extraProps), store);
 };
 
 // [S1] fix (OPS-1081): the in-step ConfirmationModal (Delete/Cancel) and the browser-back
@@ -251,5 +270,41 @@ describe("CreateBLIsAndSCs Budget Lines by Fiscal Year card", () => {
         // $1,000 + 5% ($50) + $1,000 + locked 2% ($20) = $2,070
         expect(within(card).getByText("FY 2025")).toBeInTheDocument();
         expect(within(card).getByText("$2,070.00")).toBeInTheDocument();
+    });
+});
+
+describe("CreateBLIsAndSCs Add Budget Line button", () => {
+    it("hands the button to the hook's addButtonRef, so the hook can move focus there after a delete", () => {
+        const addButtonRef = { current: null };
+        useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, addButtonRef });
+        render(
+            <CreateBLIsAndSCs
+                wizardSteps={["Project", "Agreement", "Budget Lines"]}
+                currentStep={2}
+                budgetLines={[]}
+                continueBtnText="Create Agreement"
+                isEditMode={false}
+                isReviewMode={false}
+                setIsEditMode={vi.fn()}
+                workflow="none"
+                includeDrafts={false}
+                setIncludeDrafts={vi.fn()}
+                canUserEditBudgetLines={true}
+            />
+        );
+
+        expect(addButtonRef.current).toBe(screen.getByRole("button", { name: "Add Budget Line" }));
+    });
+});
+
+describe("CreateBLIsAndSCs closing", () => {
+    it("clears an open toast when the editor closes, as after Cancel", () => {
+        const store = makeStore();
+        const { unmount } = renderComponent({}, {}, store);
+        store.dispatch(setAlert({ type: "success", message: "Budget line 1 updated.", isToastMessage: true }));
+
+        unmount();
+
+        expect(store.getState().alert.isActive).toBe(false);
     });
 });
