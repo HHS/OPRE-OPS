@@ -491,18 +491,32 @@ const useCreateBLIsAndSCs = (
                 // bundle's SC/grant-number deletes committed in this same call, so
                 // deleted_services_components_ids/deleted_grant_numbers_ids must be cleared here
                 // too, or a retry after a later partial de-obligation failure would resend them.
+                // Pass along the ids that were actually in THIS request (closed over above, before
+                // the request was sent) so the reducer clears only those, not whatever the deleted-
+                // ids list holds by the time this resolves (OPS-6552 review, S1) -- a delete queued
+                // for a different SC/grant number while this save was in flight must survive to the
+                // next save, not be silently dropped just because it's in state when this resolves.
                 const createdServicesComponents = result?.created_services_components ?? [];
                 dispatch({
                     type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
-                    payload: pendingNewScNumbers.map((number, index) => ({
-                        number,
-                        ...createdServicesComponents[index]
-                    }))
+                    payload: {
+                        created: pendingNewScNumbers.map((number, index) => ({
+                            number,
+                            ...createdServicesComponents[index]
+                        })),
+                        sentDeletedIds: deletedServicesComponentsIds
+                    }
                 });
                 const createdGrantNumbers = result?.created_grant_numbers ?? [];
                 dispatch({
                     type: "CONFIRM_GRANT_NUMBERS_CREATED",
-                    payload: pendingNewGnNumbers.map((number, index) => ({ number, ...createdGrantNumbers[index] }))
+                    payload: {
+                        created: pendingNewGnNumbers.map((number, index) => ({
+                            number,
+                            ...createdGrantNumbers[index]
+                        })),
+                        sentDeletedIds: deletedGrantNumbersIds
+                    }
                 });
                 return result;
             });
@@ -1084,6 +1098,17 @@ const useCreateBLIsAndSCs = (
                 // review, OPS-3268) says why; show that here rather than the generic error page.
                 const backendMessage = extractBackendErrorMessage(error);
                 const partialSavePrefix = editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
+                // This unexplained-failure branch's redirectUrl navigates immediately via Alert's
+                // own effect, not because the user chose to leave -- so, like the other intentional-
+                // navigate call sites in this file (showSuccessMessage/handleCancel), it must bypass
+                // the blocker here too, or useBlocker intercepts it with an unwanted "Save changes
+                // before leaving?" dialog (reachable since this branch, unlike a success, no longer
+                // clears hasUnsavedChanges -- OPS-6552 review, S1). Without this, confirming that
+                // dialog's own retry can even land a SUCCESSFUL save on the generic error page,
+                // since its handler still navigates to this stashed destination afterward.
+                if (!partialSavePrefix) {
+                    isBypassingRef.current = true;
+                }
                 setAlert(
                     backendMessage
                         ? { type: "error", heading: "Error", message: escapeHtml(partialSavePrefix + backendMessage) }

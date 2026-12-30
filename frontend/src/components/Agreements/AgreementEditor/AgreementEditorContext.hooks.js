@@ -311,29 +311,36 @@ export function editAgreementReducer(state, action) {
         // Same problem, and the same fix, as CONFIRM_BUDGET_LINE_ITEMS_CREATED above, but for a
         // just-created SC (OPS-6552 review, S2): a not-yet-persisted SC has no id at all (only
         // `number`, its stable local identity -- see makeUpdateCase/makeDeleteCase), so it's
-        // matched by number here instead. Also clears deleted_services_components_ids: those
-        // deletes committed in the very same edit-bundle call, so a retry must not resend them.
+        // matched by number here instead. Also clears deleted_services_components_ids, but only
+        // the ids the caller stashed as actually part of that same edit-bundle call (`sentDeletedIds`)
+        // -- not the whole current list (OPS-6552 review, S1): a delete queued for a DIFFERENT SC
+        // while this save was still in flight is still pending and must survive to the next save,
+        // not be silently discarded just because it happens to be in state when this resolves.
         case "CONFIRM_SERVICES_COMPONENTS_CREATED": {
-            const byNumber = new Map(action.payload.map((entry) => [entry.number, entry]));
+            const byNumber = new Map(action.payload.created.map((entry) => [entry.number, entry]));
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds ?? []);
             return {
                 ...state,
                 services_components: state.services_components.map((sc) => {
                     const confirmed = byNumber.get(sc.number);
                     return confirmed ? { ...sc, id: confirmed.id, created_on: confirmed.created_on } : sc;
                 }),
-                deleted_services_components_ids: []
+                deleted_services_components_ids: state.deleted_services_components_ids.filter(
+                    (id) => !sentDeletedIds.has(id)
+                )
             };
         }
         // Same as CONFIRM_SERVICES_COMPONENTS_CREATED, for grant numbers.
         case "CONFIRM_GRANT_NUMBERS_CREATED": {
-            const byNumber = new Map(action.payload.map((entry) => [entry.number, entry]));
+            const byNumber = new Map(action.payload.created.map((entry) => [entry.number, entry]));
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds ?? []);
             return {
                 ...state,
                 grant_numbers: state.grant_numbers.map((gn) => {
                     const confirmed = byNumber.get(gn.number);
                     return confirmed ? { ...gn, id: confirmed.id, created_on: confirmed.created_on } : gn;
                 }),
-                deleted_grant_numbers_ids: []
+                deleted_grant_numbers_ids: state.deleted_grant_numbers_ids.filter((id) => !sentDeletedIds.has(id))
             };
         }
         case "SET_RESEARCH_METHODOLOGIES": {

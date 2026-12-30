@@ -579,12 +579,60 @@ describe("useCreateBLIsAndSCs", () => {
 
             expect(dispatchMock).toHaveBeenCalledWith({
                 type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
-                payload: [{ number: 7, id: 501, created_on: "2026-02-01T00:00:00Z" }]
+                payload: { created: [{ number: 7, id: 501, created_on: "2026-02-01T00:00:00Z" }], sentDeletedIds: [] }
             });
-            // Dispatched even with nothing to confirm, since it's also what clears
-            // deleted_grant_numbers_ids for any grant-number deletes that committed in this
-            // same call.
-            expect(dispatchMock).toHaveBeenCalledWith({ type: "CONFIRM_GRANT_NUMBERS_CREATED", payload: [] });
+            // Dispatched even with nothing to confirm, since it's also what clears whichever
+            // grant-number deletes were actually part of this same call's request.
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_GRANT_NUMBERS_CREATED",
+                payload: { created: [], sentDeletedIds: [] }
+            });
+        });
+
+        // Regression (OPS-6552 review, S1): a delete queued for a DIFFERENT, already-persisted SC
+        // while an earlier save is still in flight must survive to the next save, not be silently
+        // dropped just because deleted_services_components_ids holds it by the time that earlier
+        // save's response arrives.
+        it("preserves a delete queued for a different SC while an earlier save is still in flight", async () => {
+            let resolveEditBundle;
+            updateAgreementEditBundleMock.mockReturnValue({
+                unwrap: () =>
+                    new Promise((resolve) => {
+                        resolveEditBundle = resolve;
+                    })
+            });
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                services_components: [{ id: 11, number: 1, created_on: "2026-01-01" }],
+                deleted_services_components_ids: [99]
+            });
+            const { result, rerender } = renderSubject({
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+
+            let savePromise;
+            act(() => {
+                savePromise = result.current.handleSave(false);
+            });
+
+            // While that save is in flight, the user deletes a different, already-persisted SC.
+            useEditAgreementMock.mockReturnValue({
+                ...editAgreementMockData,
+                services_components: [{ id: 11, number: 1, created_on: "2026-01-01" }],
+                deleted_services_components_ids: [99, 200]
+            });
+            rerender();
+
+            await act(async () => {
+                resolveEditBundle({});
+                await savePromise;
+            });
+
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+                payload: { created: [], sentDeletedIds: [99] }
+            });
+            expect(useEditAgreementMock().deleted_services_components_ids).toEqual([200]);
         });
 
         // OPS-6552 follow-up (S1): the id-exclusion alone (without patching local state) would
@@ -1355,6 +1403,46 @@ describe("useCreateBLIsAndSCs", () => {
                 });
 
                 expect(setAlertMock).toHaveBeenLastCalledWith(expectedAlert);
+            });
+
+            // Regression (OPS-6552 review, S1): an unexplained failure keeps hasUnsavedChanges true
+            // (AC2) so the user can retry with their input intact, but its redirectUrl must still
+            // navigate straight to /error, not get intercepted by useBlocker's own "Save changes
+            // before leaving?" dialog -- the user never asked to navigate away, Alert's own effect
+            // did. Without the bypass, confirming that unwanted dialog's own retry could even land a
+            // SUCCESSFUL save on the generic error page (blocker.location stays stale at "/error").
+            it("bypasses the unsaved-changes blocker for its own /error redirect on an unexplained failure", async () => {
+                useEditAgreementMock.mockReturnValue({
+                    ...editAgreementMockData,
+                    services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
+                });
+                updateAgreementEditBundleMock.mockReturnValue({
+                    unwrap: () => Promise.reject(Object.freeze({ status: 500, data: {} }))
+                });
+                const { result } = renderAwarded();
+                act(() => {
+                    result.current.setHasUnsavedChanges(true);
+                });
+
+                await act(async () => {
+                    await result.current.handleSave(false);
+                });
+
+                expect(setAlertMock).toHaveBeenLastCalledWith({
+                    type: "error",
+                    heading: "Error",
+                    message: "An error occurred while saving. Please try again.",
+                    redirectUrl: "/error"
+                });
+                // hasUnsavedChanges stays true (AC2) -- the bypass ref, not a cleared flag, is what
+                // must prevent the blocker from intercepting this specific redirect.
+                expect(result.current.hasUnsavedChanges).toBe(true);
+                expect(
+                    lastBlockerPredicate({
+                        currentLocation: { pathname: "/agreements/1/budget-lines" },
+                        nextLocation: { pathname: "/error" }
+                    })
+                ).toBe(false);
             });
 
             // Regression: deleting an SC with a non-Draft BL (OPS-3268) clears that BL's SC link

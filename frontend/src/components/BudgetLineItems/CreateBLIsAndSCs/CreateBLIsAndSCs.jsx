@@ -251,6 +251,13 @@ export const CreateBLIsAndSCs = ({
     const pendingNewBudgetLineItemIdsRef = useRef([]);
     const pendingNewScNumbersRef = useRef([]);
     const pendingNewGnNumbersRef = useRef([]);
+    // Snapshot of the deleted-ids lists as of THIS getSlice() call, so confirmBudgetLineItemsCreated
+    // below can tell the reducer which ids were actually part of the request that just succeeded,
+    // not whatever the lists hold by the time the response arrives (OPS-6552 review, S1) -- a
+    // delete queued for a different SC/grant number while this save was in flight must survive to
+    // the next save, not be silently dropped just because it's in state when this resolves.
+    const pendingDeletedScIdsRef = useRef([]);
+    const pendingDeletedGnIdsRef = useRef([]);
     useEffect(() => {
         if (!bundleSliceRef) return;
         bundleSliceRef.current = {
@@ -267,6 +274,8 @@ export const CreateBLIsAndSCs = ({
                 pendingNewGnNumbersRef.current = grantNumbers
                     .filter((gn) => !("created_on" in gn))
                     .map((gn) => gn.number);
+                pendingDeletedScIdsRef.current = deletedServicesComponentsIds;
+                pendingDeletedGnIdsRef.current = deletedGrantNumbersIds;
                 return buildEditBundleSlice({
                     servicesComponents,
                     grantNumbers,
@@ -282,9 +291,12 @@ export const CreateBLIsAndSCs = ({
             // passing its response, so the budget lines/SCs/grant numbers it just created are
             // patched with their real id/`created_on` locally instead of being re-sent -- and
             // duplicated -- as a create on a later retry, or silently dropping any further edit
-            // to them (OPS-6552 follow-up, S0/S1). Also clears deleted_services_components_ids/
-            // deleted_grant_numbers_ids: those deletes committed in this same call too, so a
-            // retry must not resend them (OPS-6552 review, S2).
+            // to them (OPS-6552 follow-up, S0/S1). Also clears the SC/grant-number ids this same
+            // call's deletes committed (via pendingDeletedScIdsRef/pendingDeletedGnIdsRef, stashed
+            // by getSlice() above) so a retry doesn't resend them -- but only those ids, not
+            // whatever the deleted-ids lists hold by now, so a delete queued for a DIFFERENT SC/
+            // grant number while this save was in flight isn't silently dropped (OPS-6552 review,
+            // S1/S2).
             confirmBudgetLineItemsCreated: (result) => {
                 const createdBudgetLineItems = result?.created_budget_line_items ?? [];
                 const pendingIds = pendingNewBudgetLineItemIdsRef.current;
@@ -300,18 +312,24 @@ export const CreateBLIsAndSCs = ({
                 const createdServicesComponents = result?.created_services_components ?? [];
                 dispatch({
                     type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
-                    payload: pendingNewScNumbersRef.current.map((number, index) => ({
-                        number,
-                        ...createdServicesComponents[index]
-                    }))
+                    payload: {
+                        created: pendingNewScNumbersRef.current.map((number, index) => ({
+                            number,
+                            ...createdServicesComponents[index]
+                        })),
+                        sentDeletedIds: pendingDeletedScIdsRef.current
+                    }
                 });
                 const createdGrantNumbers = result?.created_grant_numbers ?? [];
                 dispatch({
                     type: "CONFIRM_GRANT_NUMBERS_CREATED",
-                    payload: pendingNewGnNumbersRef.current.map((number, index) => ({
-                        number,
-                        ...createdGrantNumbers[index]
-                    }))
+                    payload: {
+                        created: pendingNewGnNumbersRef.current.map((number, index) => ({
+                            number,
+                            ...createdGrantNumbers[index]
+                        })),
+                        sentDeletedIds: pendingDeletedGnIdsRef.current
+                    }
                 });
             },
             // getSlice() above excludes de-obligation-changed lines entirely (they're never
