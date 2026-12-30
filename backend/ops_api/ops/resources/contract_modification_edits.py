@@ -149,7 +149,8 @@ class ContractModificationRequestsPendingReviewAPI(BaseListAPI):
         Returns every IN_REVIEW contract modification request the current user may
         approve/decline, newest first, shaped as ``{"data": [ {request}, ... ]}``. ``can_review``
         is true on every row (the query is already scoped to requests this user can review), and
-        ``modification_type`` ("MODIFIED_LOE" | "ADMIN" | "AS_IS" | "DE_OBLIGATION") is set for display.
+        ``modification_type`` ("MODIFIED_LOE" | "AGREEMENT_POP" | "ADMIN" | "AS_IS"
+        | "DE_OBLIGATION") is set for display.
         """
         service = ContractModificationRequestService(current_app.db_session)
         requests = service.get_pending_for_user(get_current_user())

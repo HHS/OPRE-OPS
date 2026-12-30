@@ -1,11 +1,12 @@
 """Service for "Edits That Require a Contract Modification" on the Award & Modifications tab.
 
-Once an Agreement is Awarded, a money/time edit made in OPS (a "Modified Level of Effort") still
-has to be carried into the actual contract via a Contract Modification. Most edits (budget line
-amount/CAN/Obligate By, Draft -> Planned, delete, Services Component add/delete) apply directly
-when saved and are recorded here with no approver (OPS-3072/OPS-3268: DD approval is needed only
-to execute a Planned budget line, via contract_modification_requests.py). A legacy change request
-approved before that change shipped is still recorded on approval.
+Once an Agreement is Awarded, a money/time edit made in OPS (a "Modified Level of Effort", or an
+"Agreement PoP" change for a Services Component add/delete/period change) still has to be carried
+into the actual contract via a Contract Modification. Most edits (budget line amount/CAN/Obligate
+By, Draft -> Planned, delete, Services Component add/delete) apply directly when saved and are
+recorded here with no approver (OPS-3072/OPS-3268: DD approval is needed only to execute a Planned
+budget line, via contract_modification_requests.py). A legacy change request approved before that
+change shipped is still recorded on approval.
 """
 
 import functools
@@ -66,8 +67,8 @@ SC_IN_REVIEW_MODIFICATION_MESSAGE = (
     "changed until the modification is approved or declined."
 )
 
-# Services Component fields whose direct edits on an Awarded agreement are tracked as Modified LOE
-# edits (OPS-3268): its period of performance, one card per field (PoP-Start / PoP-End).
+# Services Component fields whose direct edits on an Awarded agreement are tracked (OPS-3268), as
+# Agreement PoP edits (OPS-6714): its period of performance, one card per field (PoP-Start / PoP-End).
 SERVICES_COMPONENT_TRACKED_FIELDS = ("period_start", "period_end")
 
 BLI_IN_REVIEW_MODIFICATION_MESSAGE = (
@@ -106,8 +107,11 @@ def mod_type_for_edits(edits, has_budget_lines: bool) -> ModType:
     As-is for pure budget-line execution (#1008) -- including a de-obligation riding along with
     budget lines to execute and no other edit -- Admin when only Admin Changes such as a COR change
     ride along (#3269), Modified LOE when any Modified LOE edit does (#3072), and De-obligation when
-    the mod is de-obligation edits only, with no budget lines (OPS-6489). A de-obligation riding
-    along with a Modified LOE/Admin edit doesn't change the type. A mod in procurement is retyped
+    the mod is de-obligation edits only, with no budget lines (OPS-6489). Agreement PoP when a
+    Services Component add, delete or period-of-performance edit rides along and no Modified LOE
+    edit does (OPS-6714): it outranks Admin, and a Modified LOE edit outranks it, so a mod goes
+    through the most tracker steps any of its edits needs. A de-obligation riding along with a
+    Modified LOE/Agreement PoP/Admin edit doesn't change the type. A mod in procurement is retyped
     over every edit that joined it since (OPS-6513).
     """
     other_edits = []
@@ -121,8 +125,11 @@ def mod_type_for_edits(edits, has_budget_lines: bool) -> ModType:
         if has_de_obligation and not has_budget_lines:
             return ModType.DE_OBLIGATION
         return ModType.AS_IS
-    if all(edit.modification_type == ModificationEditType.ADMIN_CHANGE for edit in other_edits):
+    other_types = {edit.modification_type for edit in other_edits}
+    if other_types <= {ModificationEditType.ADMIN_CHANGE}:
         return ModType.ADMIN
+    if other_types <= {ModificationEditType.ADMIN_CHANGE, ModificationEditType.AGREEMENT_POP}:
+        return ModType.AGREEMENT_POP
     return ModType.MODIFIED_LOE
 
 
@@ -186,7 +193,12 @@ class ContractModificationEditService:
 
         edit = ContractModificationEdit(
             agreement_id=change_request.agreement_id,
-            modification_type=ModificationEditType.MODIFIED_LOE,
+            # A Services Component request (an "Add SC") changes only the period of performance.
+            modification_type=(
+                ModificationEditType.MODIFIED_LOE
+                if budget_line_item_id is not None
+                else ModificationEditType.AGREEMENT_POP
+            ),
             change_request_id=change_request.id,
             budget_line_item_id=budget_line_item_id,
             services_component_id=getattr(change_request, "services_component_id", None),
@@ -405,6 +417,7 @@ class ContractModificationEditService:
             None,
             services_component.display_name,
             user_id,
+            modification_type=ModificationEditType.AGREEMENT_POP,
         )
 
     @_joins_active_contract_mod(lambda services_component: services_component.agreement_id)
@@ -435,6 +448,7 @@ class ContractModificationEditService:
                 old_value,
                 new_value,
                 user_id,
+                modification_type=ModificationEditType.AGREEMENT_POP,
                 services_component_display_name=services_component.display_name,
             )
         self._record_history_before_flush(user_id)
@@ -489,6 +503,7 @@ class ContractModificationEditService:
             services_component.display_name,
             "Deleted",
             user_id,
+            modification_type=ModificationEditType.AGREEMENT_POP,
         )
 
     def _merge_into_pending(self, pending: list[ContractModificationEdit], new_value, user_id: Optional[int]) -> bool:

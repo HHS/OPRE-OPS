@@ -17,17 +17,18 @@ class RequestedBySchema(Schema):
 
 
 class ContractModificationEditSchema(Schema):
-    """One edit on an Awarded agreement that requires a contract modification: an approved
-    Modified LOE edit, or a pending Admin Change such as a COR change (OPS-3153)."""
+    """One edit on an Awarded agreement that requires a contract modification: a Modified LOE,
+    Agreement PoP, Admin Change (such as a COR change, OPS-3153) or De-obligation edit."""
 
     id = fields.Integer(required=True)
     agreement_id = fields.Integer(required=True)
     modification_type = fields.Enum(ModificationEditType, required=True)
     budget_line_item_id = fields.Integer(allow_none=True)
     services_component_id = fields.Integer(allow_none=True)
-    # The edited field -- the card's "Change To". Modified LOE: "amount", "can_id", "date_needed",
-    # "status", "delete", "services_component_create", or a Services Component's "period_start" /
-    # "period_end". Admin Change: "project_officer_id".
+    # The edited field -- the card's "Change To". Modified LOE: a budget line's "amount", "can_id",
+    # "date_needed", "status" or "delete". Agreement PoP: "services_component_create", a Services
+    # Component's "delete", "period_start" or "period_end". Admin Change: "project_officer_id".
+    # De-obligation: "requested_de_obligation_amount".
     field = fields.String(required=True)
     old_value = fields.Raw(allow_none=True)
     new_value = fields.Raw(allow_none=True)

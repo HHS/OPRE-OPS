@@ -571,6 +571,49 @@ def test_approve_with_only_budget_lines_tags_mod_as_as_is(
     assert mod.mod_type == ModType.AS_IS
 
 
+def test_approve_with_only_sc_changes_tags_mod_as_agreement_pop(
+    modified_loe_enabled,  # noqa: F811
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,  # noqa: F811
+):
+    """OPS-6714: adding a Services Component changes only the period of performance, so the mod
+    is Agreement PoP, and the For Review list says so."""
+    agreement, _ = make_agreement(test_can)
+    response = basic_user_auth_client.post(
+        url_for("api.services-component-group"), json={"agreement_id": agreement.id, "number": 2, "optional": False}
+    )
+    assert response.status_code == 201, response.json
+    request_id = _submit(basic_user_auth_client, agreement.id).json["id"]
+    (pending,) = [r for r in _get_pending_review(division_director_auth_client).json["data"] if r["id"] == request_id]
+    assert pending["modification_type"] == "AGREEMENT_POP"
+
+    response = _review_mod(division_director_auth_client, request_id)
+
+    assert response.status_code == 200, response.json
+    assert loaded_db.get(AgreementMod, response.json["agreement_mod_id"]).mod_type == ModType.AGREEMENT_POP
+
+
+def test_approve_with_sc_and_budget_line_changes_tags_mod_as_modified_loe(
+    awarded_with_edit, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
+):
+    """OPS-6714: a Modified LOE edit alongside a Services Component change keeps the mod
+    Modified LOE."""
+    agreement, _, _ = awarded_with_edit
+    response = basic_user_auth_client.post(
+        url_for("api.services-component-group"), json={"agreement_id": agreement.id, "number": 2, "optional": False}
+    )
+    assert response.status_code == 201, response.json
+    request_id = _submit(basic_user_auth_client, agreement.id).json["id"]
+
+    response = _review_mod(division_director_auth_client, request_id)
+
+    assert response.status_code == 200, response.json
+    assert loaded_db.get(AgreementMod, response.json["agreement_mod_id"]).mod_type == ModType.MODIFIED_LOE
+
+
 def test_decline_returns_edits_to_pending(
     awarded_with_edit, basic_user_auth_client, division_director_auth_client, loaded_db, app_ctx
 ):

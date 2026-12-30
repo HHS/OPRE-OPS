@@ -21,6 +21,10 @@ class ModificationEditType(Enum):
     # types, nothing is applied when this is saved: the real BudgetLineItem.amount is never
     # touched, and the request only takes effect once a Division Director approves it (OPS-6489).
     DE_OBLIGATION = auto()
+    # A Services Component added, deleted or re-dated on an Awarded agreement (OPS-6714). It
+    # changes the agreement's period of performance, not an amount. Applied on save, like
+    # ADMIN_CHANGE; the row tracks that the contract still needs a modification for it.
+    AGREEMENT_POP = auto()
 
 
 # The field an ADMIN_CHANGE row records for a COR change (OPS-3153).
@@ -35,9 +39,10 @@ class ContractModificationEdit(BaseModel):
     """One approved edit on an Awarded agreement, listed on the Award & Modifications tab
     under "Edits That Require a Contract Modification" (OPS-3072, AC9).
 
-    A MODIFIED_LOE row is written when a Division Director approves a change request whose
-    ``requires_contract_modification`` snapshot is true. That edit has already been applied in
-    OPS; the row tracks that the actual contract still needs a modification.
+    A MODIFIED_LOE row records a budget line edit, and an AGREEMENT_POP row (OPS-6714) a Services
+    Component added, deleted or re-dated. Both are applied in OPS when saved, or when a Division
+    Director approves a legacy change request whose ``requires_contract_modification`` snapshot
+    is true; the row tracks that the actual contract still needs a modification.
 
     An ADMIN_CHANGE row (a COR change, OPS-3153) is written when the user saves the change,
     with no change request and no approval. The change is applied in OPS right away; like a

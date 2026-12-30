@@ -467,8 +467,8 @@ def get_or_create_procurement_records_for_modification(
 _MOD_ALWAYS_SKIPPED_STEP_TYPES = frozenset({ProcurementTrackerStepType.EVALUATION})
 
 # Only a Modified LOE mod goes back to the vendor, so it's the only type that needs Review &
-# Submit to Vendor and Clarification & Review. As-Is, Admin and De-obligation (and any type
-# added later, such as Agreement PoP) go straight from Modification Planning to Pre-Execution.
+# Submit to Vendor and Clarification & Review. As-Is, Admin, De-obligation and Agreement PoP
+# (OPS-6714) go straight from Modification Planning to Pre-Execution.
 # A mod that combines types already has the type with the most steps: mod_type_for_edits puts
 # MODIFIED_LOE first.
 _SHORT_MOD_SKIPPED_STEP_TYPES = _MOD_ALWAYS_SKIPPED_STEP_TYPES | frozenset(

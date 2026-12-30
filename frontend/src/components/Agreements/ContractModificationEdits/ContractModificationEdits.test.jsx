@@ -258,7 +258,12 @@ describe("ContractModificationEdits", () => {
     });
 
     it("renders a Services Component addition with the SC and no From/To (OPS-6440)", () => {
-        const scEdit = { ...AMOUNT_EDIT, budget_line_item_id: null, services_component_id: 31 };
+        const scEdit = {
+            ...AMOUNT_EDIT,
+            modification_type: "AGREEMENT_POP",
+            budget_line_item_id: null,
+            services_component_id: 31
+        };
         mockQuery({
             data: [{ ...scEdit, id: 5, field: "services_component_create", old_value: null, new_value: "OSC3" }]
         });
@@ -266,7 +271,7 @@ describe("ContractModificationEdits", () => {
         render(<ContractModificationEdits agreementId={42} />);
 
         const [addCard] = getCards();
-        expect(cardValues(addCard)).toEqual(["First Last Name", "Modified Level of Effort", "OSC3", "Add SC"]);
+        expect(cardValues(addCard)).toEqual(["First Last Name", "Agreement PoP", "OSC3", "Add SC"]);
         expect(within(addCard).getByText("SC")).toBeInTheDocument();
         expect(within(addCard).queryByText("BL ID")).not.toBeInTheDocument();
         expect(within(addCard).queryByText("From")).not.toBeInTheDocument();
@@ -357,7 +362,12 @@ describe("ContractModificationEdits", () => {
     });
 
     it("marks a Services Component addition In Review while its modification is in review", () => {
-        const scEdit = { ...AMOUNT_EDIT, budget_line_item_id: null, services_component_id: 31 };
+        const scEdit = {
+            ...AMOUNT_EDIT,
+            modification_type: "AGREEMENT_POP",
+            budget_line_item_id: null,
+            services_component_id: 31
+        };
         mockQuery({
             data: [
                 {

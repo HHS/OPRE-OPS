@@ -23,8 +23,8 @@ const EMPTY_AWARD_RECORD = {};
 
 /**
  * Start Modification page (#3268, #3269): select Planned budget lines to execute and send the
- * agreement's pending edits (Modified LOE edits and Admin Changes such as a COR change) to the
- * Division Director as a Contract Modification.
+ * agreement's pending edits (Modified LOE edits, Agreement PoP edits and Admin Changes such as a
+ * COR change) to the Division Director as a Contract Modification.
  * @param {number} agreementId
  */
 const useStartModification = (agreementId) => {

@@ -111,7 +111,7 @@ export const clearDeletedServicesComponentLink = (budgetLine, deletedServicesCom
 
 /**
  * Saved Services Components whose period of performance is being changed. On an Awarded agreement
- * each change is tracked as a Modified LOE edit for the next contract modification (OPS-3268).
+ * each change is tracked as an Agreement PoP edit for the next contract modification (OPS-6714).
  * Compared with the saved SCs, so a change that is put back doesn't count (the backend drops it).
  * @param {Object} args
  * @param {Array<import("../../../types/ServicesComponents").ServicesComponents>} args.servicesComponents - The SCs being edited.

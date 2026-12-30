@@ -199,6 +199,8 @@ def test_sc_added_after_award_applies_directly(
     assert edit.field == "services_component_create"
     assert edit.new_value == "SC2"
     assert edit.requested_by_id == BASIC_USER_ID
+    # It changes only the agreement's period of performance (OPS-6714).
+    assert edit.modification_type == ModificationEditType.AGREEMENT_POP
 
 
 def test_sc_added_with_flag_off_is_not_pending(basic_user_auth_client, loaded_db, awarded_agreement, app, app_ctx):
@@ -354,9 +356,13 @@ def test_draft_to_planned_on_pending_sc_applies_the_sc_addition_too(
 
     loaded_db.expire_all()
     assert loaded_db.get(ServicesComponent, sc2_id).awaiting_add_approval is False
-    fields = {edit.field for edit in _edits(loaded_db, awarded_agreement.id)}
-    assert "services_component_create" in fields
-    assert "status" in fields
+    types = {edit.field: edit.modification_type for edit in _edits(loaded_db, awarded_agreement.id)}
+    # The SC add is an Agreement PoP edit and the Draft -> Planned a Modified LOE one, so the mod
+    # they start together is Modified LOE (OPS-6714).
+    assert types == {
+        "services_component_create": ModificationEditType.AGREEMENT_POP,
+        "status": ModificationEditType.MODIFIED_LOE,
+    }
     assert _sc_change_requests(loaded_db, awarded_agreement.id) == []
 
 
@@ -493,6 +499,7 @@ def test_deleting_sc_with_only_draft_budget_lines_applies_directly(
     (edit,) = _edits(loaded_db, awarded_agreement.id)
     assert edit.field == "delete"
     assert edit.services_component_id == sc2_id
+    assert edit.modification_type == ModificationEditType.AGREEMENT_POP
 
 
 def test_adding_then_deleting_an_sc_before_a_modification_starts_nets_to_nothing(
@@ -705,8 +712,8 @@ def test_period_edit_on_awarded_agreement_applies_and_is_tracked_per_field(
         for e in _edits(loaded_db, awarded_agreement.id)
     }
     assert edits == {
-        "period_start": ("2043-01-01", "2043-02-01", "MODIFIED_LOE", None, BASIC_USER_ID, "SC2"),
-        "period_end": ("2043-12-31", "2044-01-31", "MODIFIED_LOE", None, BASIC_USER_ID, "SC2"),
+        "period_start": ("2043-01-01", "2043-02-01", "AGREEMENT_POP", None, BASIC_USER_ID, "SC2"),
+        "period_end": ("2043-12-31", "2044-01-31", "AGREEMENT_POP", None, BASIC_USER_ID, "SC2"),
     }
 
     listed = basic_user_auth_client.get(url_for("api.agreements-contract-modification-edits", id=awarded_agreement.id))
@@ -920,6 +927,7 @@ def test_deleting_an_sc_replaces_its_period_edits_with_the_delete(
     assert response.status_code == 200, response.json
     (edit,) = _edits(loaded_db, awarded_agreement.id)
     assert (edit.services_component_id, edit.field) == (sc2_id, "delete")
+    assert edit.modification_type == ModificationEditType.AGREEMENT_POP
 
 
 def test_superuser_deleting_an_sc_discards_its_pending_period_edits(
@@ -1002,7 +1010,7 @@ def test_concurrent_duplicate_period_edit_hits_the_unique_index(
     def _row():
         return ContractModificationEdit(
             agreement_id=awarded_agreement.id,
-            modification_type=ModificationEditType.MODIFIED_LOE,
+            modification_type=ModificationEditType.AGREEMENT_POP,
             services_component_id=sc2_id,
             field="period_end",
             old_value="2043-12-31",
@@ -1068,6 +1076,7 @@ def test_bundle_period_edit_is_tracked_and_number_change_rejected(
     assert response.status_code == 200, response.json
     (edit,) = _edits(loaded_db, awarded_agreement.id)
     assert (edit.field, edit.old_value, edit.new_value) == ("period_start", "2043-01-01", "2043-02-01")
+    assert edit.modification_type == ModificationEditType.AGREEMENT_POP
 
 
 def test_a_bundle_period_edit_merged_into_a_pending_edit_records_its_history(

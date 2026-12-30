@@ -952,6 +952,35 @@ def test_approved_change_request_merges_with_a_pending_direct_edit(
     assert edits == ([expected] if expected else [])
 
 
+def test_an_approved_legacy_services_component_add_request_is_an_agreement_pop_edit(
+    modified_loe_enabled, loaded_db, test_can, make_agreement, app_ctx
+):
+    """OPS-6714: an "Add SC" request still in review from before OPS-3268, approved now, records an
+    Agreement PoP edit -- the same type a direct SC add gets."""
+    agreement, _ = make_agreement(test_can)
+    change_request = SimpleNamespace(
+        id=None,
+        change_request_type=ChangeRequestType.SERVICES_COMPONENT_CHANGE_REQUEST,
+        status=ChangeRequestStatus.APPROVED,
+        requires_contract_modification=True,
+        requested_change_data={"services_component_create": "SC2"},
+        requested_change_diff={"services_component_create": {"old": None, "new": "SC2"}},
+        agreement_id=agreement.id,
+        services_component_id=987656,  # No FK: the row outlives the SC.
+        created_by=SYSTEM_OWNER_USER_ID,
+        created_on=datetime.datetime.now(),
+        reviewed_by_id=SYSTEM_OWNER_USER_ID,
+        reviewed_on=datetime.datetime.now(),
+    )
+
+    ContractModificationEditService(loaded_db).create_from_approved_change_request(change_request)
+    loaded_db.commit()
+
+    (edit,) = _edits(loaded_db, agreement.id)
+    assert (edit.field, edit.new_value, edit.budget_line_item_id) == ("services_component_create", "SC2", None)
+    assert edit.modification_type == ModificationEditType.AGREEMENT_POP
+
+
 def _legacy_amount_change_request_after_award(basic_client, loaded_db, agreement, bli):
     """A change request opened before the award but flagged as requiring a contract modification,
     the way an in-flight request from before PR 6536 looks, plus a pending direct edit to the

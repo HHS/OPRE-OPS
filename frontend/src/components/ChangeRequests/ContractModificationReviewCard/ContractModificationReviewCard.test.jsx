@@ -44,6 +44,7 @@ describe("ContractModificationReviewCard", () => {
 
     it.each([
         [[{ modification_type: "MODIFIED_LOE" }], ["Modified Level of Effort"]],
+        [[{ modification_type: "AGREEMENT_POP" }], ["Agreement PoP"]],
         [[{ modification_type: "ADMIN_CHANGE" }], ["Admin Change"]],
         [[{ modification_type: "DE_OBLIGATION" }], ["De-obligation"]],
         [[], ["As-Is"]]
@@ -60,13 +61,15 @@ describe("ContractModificationReviewCard", () => {
             edits: [
                 { id: 1, modification_type: "DE_OBLIGATION" },
                 { id: 2, modification_type: "MODIFIED_LOE" },
-                { id: 3, modification_type: "ADMIN_CHANGE" }
+                { id: 3, modification_type: "ADMIN_CHANGE" },
+                { id: 4, modification_type: "AGREEMENT_POP" }
             ]
         });
 
-        const tags = screen.getAllByText(/Modified Level of Effort|Admin Change|De-obligation/);
+        const tags = screen.getAllByText(/Modified Level of Effort|Agreement PoP|Admin Change|De-obligation/);
         expect(tags.map((tag) => tag.textContent)).toEqual([
             "Modified Level of Effort",
+            "Agreement PoP",
             "Admin Change",
             "De-obligation"
         ]);

@@ -14,6 +14,7 @@ import Tag from "../../UI/Tag";
 // text). This card shows every distinct type actually present, grouped by agreement.
 const EDIT_TYPE_LABEL = {
     MODIFIED_LOE: "Modified Level of Effort",
+    AGREEMENT_POP: "Agreement PoP",
     ADMIN_CHANGE: "Admin Change",
     DE_OBLIGATION: "De-obligation"
 };
@@ -39,7 +40,7 @@ function getModificationTypeLabels(request) {
  * the current user's review (#6546), for any modification type including de-obligation
  * (OPS-6489). Mod changes are grouped into one card per agreement, showing every modification
  * type the in-review request carries as its own tag -- a request can mix Modified Level of
- * Effort, Admin Change, and De-obligation edits together. A "Review agreement" link takes the
+ * Effort, Agreement PoP, Admin Change, and De-obligation edits together. A "Review agreement" link takes the
  * Director to the dedicated Mod Approval page (`ApproveModApproval`,
  * `/agreements/:id/review-modification`), which carries the approve/decline interaction that
  * this card's own quick icons used to -- the review page ships, so per this card's own prior doc
