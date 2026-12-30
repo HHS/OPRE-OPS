@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import CreateBLIsAndSCs from "./CreateBLIsAndSCs";
 import useCreateBLIsAndSCs from "./CreateBLIsAndSCs.hooks";
@@ -8,7 +8,6 @@ vi.mock("./CreateBLIsAndSCs.hooks");
 vi.mock("../../../pages/agreements/EditModeTitle", () => ({ default: () => null }));
 vi.mock("../../Agreements/AgreementBudgetLinesHeader", () => ({ default: () => null }));
 vi.mock("../../Agreements/AgreementDetailsCards/AgreementTotalCard", () => ({ default: () => null }));
-vi.mock("../../Agreements/AgreementDetailsCards/BLIsByFYSummaryCard", () => ({ default: () => null }));
 vi.mock("../../Projects/ProjectAgreementSummaryCard", () => ({ default: () => null }));
 vi.mock("../../GrantNumbers", () => ({ default: () => null }));
 vi.mock("../../GrantNumbers/GrantNumberAccordion", () => ({ default: () => null }));
@@ -87,7 +86,7 @@ const baseHookReturn = {
     allowPastObligateByDates: false
 };
 
-const renderComponent = (hookOverrides = {}) => {
+const renderComponent = (hookOverrides = {}, propOverrides = {}) => {
     useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, ...hookOverrides });
     return render(
         <CreateBLIsAndSCs
@@ -101,6 +100,7 @@ const renderComponent = (hookOverrides = {}) => {
             workflow="none"
             includeDrafts={false}
             setIncludeDrafts={vi.fn()}
+            {...propOverrides}
         />
     );
 };
@@ -165,5 +165,34 @@ describe("CreateBLIsAndSCs modal state", () => {
         });
 
         expect(screen.getByText("Save changes before leaving?")).toBeInTheDocument();
+    });
+});
+
+describe("CreateBLIsAndSCs Budget Lines by Fiscal Year card", () => {
+    // FY 2025: $1,000 with no locked fee (gets the shop's 5%) + $1,000 with a locked 2% fee.
+    const budgetLines = [
+        { id: 1, amount: 1000, date_needed: "2025-01-15", procurement_shop_fee: null },
+        { id: 2, amount: 1000, date_needed: "2025-02-15", procurement_shop_fee: { fee: 2 } }
+    ];
+
+    it.each([
+        ["agreement details edit page", "none"],
+        ["agreement wizard / review edit", "agreement"]
+    ])("applies the procurement shop fee to lines without a locked fee on the %s", (_label, workflow) => {
+        renderComponent(
+            { tempBudgetLines: budgetLines, budgetLinesForCards: budgetLines },
+            {
+                budgetLines,
+                selectedProcurementShop: { id: 1, abbr: "GCS", fee_percentage: 5 },
+                isEditMode: true,
+                includeDrafts: true,
+                workflow
+            }
+        );
+
+        const card = screen.getByTestId("blis-by-fy-card");
+        // $1,000 + 5% ($50) + $1,000 + locked 2% ($20) = $2,070
+        expect(within(card).getByText("FY 2025")).toBeInTheDocument();
+        expect(within(card).getByText("$2,070.00")).toBeInTheDocument();
     });
 });
