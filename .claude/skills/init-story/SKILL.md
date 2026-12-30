@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Init Story
 
-Create a story file for the current branch by pulling context from GitHub, asking the developer one round of mostly-optional input, and investigating the codebase to fill in the rest. The file will be used by `/update-story` to track AC progress throughout development.
+Create a story file for the current branch by pulling context from GitHub, asking the developer one round of mostly-optional input, and investigating the codebase to fill in the rest. The file will be used by `/update-story` to track AC progress throughout development. At the end, it offers to start implementing; it never starts without a yes.
 
 ## Step 1 — Detect the issue number and ensure a branch exists
 
@@ -20,19 +20,31 @@ git rev-parse --abbrev-ref HEAD
 
 **If on `main` or any branch without an `OPS-NNNN` pattern:**
 
-Ask the developer: "What is the GitHub issue number for this story?" Then ask: "What should the branch be called? (e.g. `OPS-NNNN/short-description`)"
-
-Once you have both answers, create and check out the branch:
+If an issue number was passed (e.g. `/init-story 6712`), don't ask for it or for a branch name. After Step 2 fetches the title, name the branch `OPS-<NUMBER>/<3-5 kebab-case words from the title>` and create it from the latest main:
 
 ```bash
-git checkout -b <BRANCH-NAME>
+git fetch origin main && git checkout -b <BRANCH-NAME> origin/main && git branch --unset-upstream
 ```
+
+Unsetting the upstream stops a later `git push` from targeting main. Name the branch in the Step 3 message so the developer can rename it.
+
+Only if no issue number was passed, ask: "What is the GitHub issue number for this story?" Then name and create the branch the same way.
 
 If the branch already exists remotely, check it out and pull instead. If the working tree has uncommitted changes, warn the developer before switching branches.
 
 **If already on an `OPS-NNNN/description` branch:**
 
 Extract the issue number from the branch name — the digits after `OPS-`. No need to ask.
+
+**In either case, check for a stale main checkout.** A session in a worktree loads project skills from the main checkout, so if that checkout is behind origin/main, newer skills are missing. The main checkout is the first entry of `git worktree list --porcelain` (its `worktree`, `HEAD` and `branch` lines). Fetch first so the count is current:
+
+```bash
+git fetch origin main
+git worktree list --porcelain
+git rev-list --count <MAIN-CHECKOUT-HEAD>..origin/main
+```
+
+If the count is above zero, tell the developer: "Your main checkout is N commits behind origin/main, so this session's skills may be stale." Offer to fast-forward it with `git -C <path> pull --ff-only` only when its `branch` line is `refs/heads/main`, and run it only on their yes. If it's on another branch, just warn: a pull there would update that branch, not main. Don't block on this — continue either way.
 
 ## Step 2 — Pull context from GitHub
 
@@ -60,6 +72,7 @@ If other sections are sparse or missing, note what's missing — the investigati
 The developer's attention is the scarce resource here — ask once, then go figure out the rest yourself. Send a single message:
 
 - If AC items are missing from the issue (flagged in Step 2), make that part of the ask required, not optional: "I couldn't find acceptance criteria in the issue — what are they?" — then continue in the same message with the optional part below.
+- If Step 1 named and created the branch, say: "I created branch `<BRANCH-NAME>` — tell me if you want a different name."
 - Always include the optional, open-ended part: "Anything else you want to tell me up front — approach, key files, testing plan, constraints/gotchas? Optional, answer as much or as little as you like. I'll investigate the codebase and figure out the rest."
 
 Whatever they volunteer (all of it, some of it, or nothing beyond required AC) becomes input to Step 4 alongside the issue content. Do not ask the four optional topics as separate questions, and do not re-ask about anything already covered by the issue (title, AC items if present, user story, background).
@@ -145,6 +158,10 @@ branch: <BRANCH-NAME>
 
 <Developer-volunteered constraints from Step 3, or "None noted" if none given>
 
+### Before coding
+
+<Checks the plan depends on that the code can't answer: facts about real data or outside state, such as prod/staging data, open PRs touching the same files, or an unanswered UX question. One bullet each, with its result once known. "None" if none.>
+
 ## Verification Plan
 
 <One row per AC, in AC order. `/finish-story` walks this table to capture proof for the PR.>
@@ -167,7 +184,7 @@ Rules:
 
 Name the file: `<issue-number>-<short-slug-from-title>.md` — e.g. `6032-story-tracking-automation.md`. Use lowercase, hyphens, max 5 words in the slug.
 
-Write it immediately — don't ask the developer to confirm first. This file only tracks the story for `/update-story`; writing it doesn't start implementation and doesn't commit anything, so there's nothing to approve in advance. Create `.claude/stories/` if it doesn't exist.
+Write it immediately — don't ask the developer to confirm first. This file only tracks the story for `/update-story`; writing it doesn't start implementation and doesn't commit anything, so there's nothing to approve before writing it. Starting implementation is a separate question, asked in Step 8. Create `.claude/stories/` if it doesn't exist.
 
 ## Step 8 — Report back and invite corrections
 
@@ -178,4 +195,10 @@ Tell the developer, in one message:
 - That this just created the tracking file — it does **not** start implementation; say so plainly to avoid the file being mistaken for a go-ahead
 - That they can edit the file directly, or ask for changes, if anything's off
 - Which ACs are proven through the UI versus by tests only, and any seed data the plan says to add
-- That they can run `/update-story` at any point to mark progress and sync to GitHub, and `/finish-story` once the code is done to get a review with nothing blocking and proof for each AC
+- The Before-coding checks, if any, with an offer to run the ones you can do read-only (e.g. SQL inside a `BEGIN READ ONLY … ROLLBACK` transaction, `gh pr list`). Record each result in the story file's `### Before coding` section.
+- The roadmap, in one line: "Next: implement (I can start now) → `/update-story` as you go → `/finish-story` when code is done → push → `/create-pr`."
+
+Once the Before-coding checks are done or declined, end with one explicit question: "Start implementing?" (Yes / Not yet).
+
+- **Yes:** implement AC by AC, following the Approach and Testing Strategy (tests first where the plan names one). Commit locally after each AC or logical piece, per the root `CLAUDE.md` rules: one-line conventional commit, stage files by path, never push. Commit as you go because `/update-story` and `/finish-story` read only committed diffs. When the code is done, tell the developer to run `/finish-story`. Never push, open a PR or call `/create-pr` from this skill.
+- **Not yet:** stop here.
