@@ -180,7 +180,7 @@ The production environment performance test executed on 2026-02-24 achieved **10
 | `/api/v1/budget-line-items/[id]` | 52 | 340ms | 379ms | 710ms |
 | `/api/v1/budget-line-items-filters/` | 29 | 750ms | 821ms | 1,300ms |
 
-#### CANs (Contract Account Numbers)
+#### CANs (Common Accounting Numbers)
 | Endpoint | Requests | Median | Average | P95 |
 |----------|----------|--------|---------|-----|
 | `/api/v1/cans/` | 99 | 510ms | 569ms | 900ms |

@@ -123,7 +123,7 @@ class OPSAPIUser(HttpUser):
             user_id = random.choice(SHARED_CACHE["user_ids"])
             self.client.get(f"/api/v1/users/{user_id}", name="/api/v1/users/[id]")
 
-    # === CAN (Contract Account Number) Tasks ===
+    # === CAN (Common Accounting Number) Tasks ===
 
     @task(7)
     def list_cans(self):

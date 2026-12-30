@@ -587,7 +587,7 @@ performance_tests/results/2025-10-15/
 
 The test suite exercises **46 different API endpoints** covering:
 - Authentication and health checks
-- CAN (Contract Account Number) operations
+- CAN (Common Accounting Number) operations
 - Agreement operations
 - Budget line item operations
 - Project and portfolio operations
