@@ -409,6 +409,10 @@ def test_bundle_deletes_planned_bli_routes_to_change_request(budget_team_auth_cl
     assert cr is not None
     assert cr.has_delete_change is True
     assert cr.budget_line_item_id == planned_bli_id
+    # Guards ChangeRequestService.create's commit=False branch (budget_team_auth_client's id):
+    # the review-outcome notification depends on created_by being set before this request's
+    # early flush, not left NULL by handle_create_update_by_attrs (OPS-6552 review).
+    assert cr.created_by == 523
 
 
 def test_bundle_deletes_planned_bli_and_its_sc_when_the_delete_routes_to_approval(

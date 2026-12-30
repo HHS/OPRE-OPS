@@ -15,6 +15,7 @@ from models import (
     ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationEdit,
+    ContractModificationRequest,
     OpsDBHistory,
     OpsDBHistoryType,
     OpsEvent,
@@ -28,6 +29,9 @@ from ops_api.tests.utils import cleanup_de_obligation_agreement as _cleanup
 from ops_api.tests.utils import delete_mods_and_procurement_records
 from ops_api.tests.utils import make_contract_agreement as _make_agreement
 from ops_api.tests.utils import make_contract_bli as _make_bli
+from ops_api.tests.utils import review_contract_modification as _review_mod
+from ops_api.tests.utils import submit_contract_modification as _submit_mod
+from ops_api.tests.utils import submit_de_obligation as _submit_de_obligation
 from ops_api.tests.utils import submit_de_obligation_bundle as _submit_bundle
 
 
@@ -283,6 +287,101 @@ def test_bundle_correction_and_clear_record_history_and_updated_by(
             assert amount_changes[-1] == expected_last_change
     finally:
         _cleanup_multi(loaded_db, agreement.id, [bli1, bli2], [sc1, sc2])
+
+
+def test_bundle_description_change_with_de_obligation_records_history(
+    modified_loe_enabled, basic_user_auth_client, loaded_db, test_can, test_project, app_ctx
+):
+    """A line_description change saved alongside a de-obligation in the bundle must get its own
+    OpsDBHistory UPDATED row. ``line_description`` is set (in ``submit_de_obligation``) after
+    ``record_de_obligation_request``'s own flush has already recorded and cleared the line's
+    amount/edit history, so the bundle's per-item flush (``commit=False``) would otherwise clear
+    the description change too, with nothing recording it first (OPS-6552 review, S0)."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-DESC")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        response = _submit_bundle(
+            basic_user_auth_client,
+            [{"id": bli.id, "requested_amount": 100000.00, "line_description": "Updated via bundle"}],
+        )
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        bli = loaded_db.get(ContractBudgetLineItem, bli.id)
+        assert bli.line_description == "Updated via bundle"
+        assert bli.updated_by == BASIC_USER_ID
+
+        description_changes = [
+            r.changes["line_description"]
+            for r in loaded_db.scalars(
+                select(OpsDBHistory)
+                .where(
+                    OpsDBHistory.row_key == str(bli.id),
+                    OpsDBHistory.class_name == type(bli).__name__,
+                    OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
+                )
+                .order_by(OpsDBHistory.id)
+            ).all()
+            if "line_description" in (r.changes or {})
+        ]
+        assert description_changes == [{"old": "De-obligation test BLI", "new": "Updated via bundle"}]
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_bundle_de_obligation_that_joins_a_mod_in_procurement_records_history(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """A bundle de-obligation that joins the agreement's contract mod already in procurement sets
+    the new edit's agreement_mod_id after record_de_obligation_request's own flush has already
+    recorded and cleared the line's amount/edit history -- the join
+    (``_joins_active_contract_mod``) runs after that flush, so the bundle's per-item flush could
+    otherwise clear the join's agreement_mod_id change too, with no history row and a stale
+    updated_by (OPS-6552 review, S0)."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-JOIN")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=1)
+    other, other_sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=2)
+    try:
+        # Start a mod with a de-obligation on the first line, then approve it into procurement.
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 10000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+        loaded_db.expire_all()
+        agreement_mod_id = loaded_db.get(ContractModificationRequest, mod_request_id).agreement_mod_id
+
+        # The other line's first de-obligation, saved through the bundle, joins that same mod.
+        response = _submit_bundle(basic_user_auth_client, [{"id": other.id, "requested_amount": 50000.00}])
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        edit = loaded_db.scalars(
+            select(ContractModificationEdit).where(ContractModificationEdit.budget_line_item_id == other.id)
+        ).one()
+        assert edit.agreement_mod_id == agreement_mod_id
+        assert edit.updated_by == BASIC_USER_ID
+
+        mod_id_changes = [
+            r.changes["agreement_mod_id"]
+            for r in loaded_db.scalars(
+                select(OpsDBHistory)
+                .where(
+                    OpsDBHistory.row_key == str(edit.id),
+                    OpsDBHistory.class_name == type(edit).__name__,
+                    OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
+                )
+                .order_by(OpsDBHistory.id)
+            ).all()
+            if "agreement_mod_id" in (r.changes or {})
+        ]
+        assert mod_id_changes == [{"old": None, "new": agreement_mod_id}]
+    finally:
+        _cleanup_multi(loaded_db, agreement.id, [bli, other], [sc, other_sc])
 
 
 def test_bundle_rejects_cross_agreement_ownership_mix(
