@@ -218,6 +218,13 @@ class BudgetLineItemDeObligationBundleAPI(BaseListAPI):
         service = BudgetLineItemService(current_app.db_session)
         try:
             budget_line_items = service.submit_de_obligation_bundle(data["de_obligations"])
+            # TEMPORARY DIAGNOSTIC (OPS-6552 CI-only failure): logs the exact shape of the
+            # service's return value so we can see what it actually is when this reproduces in CI.
+            logger.error(
+                f"DIAGNOSTIC submit_de_obligation_bundle returned type={type(budget_line_items)!r} "
+                f"value={budget_line_items!r} "
+                f"elem_types={[type(x) for x in budget_line_items]!r}"
+            )
         except Exception:
             # Mirrors BudgetLineItemDeObligationAPI's single-item accountability logging: a
             # rejected bundle still leaves an audit trail, even though (unlike the per-line
