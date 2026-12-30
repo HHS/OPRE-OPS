@@ -209,7 +209,7 @@ def test_bundle_writes_agreement_history_per_line(
             .where(AgreementHistory.agreement_id_record == agreement.id)
             .order_by(AgreementHistory.id)
         ).all()
-        requested_entries = [h for h in history if h.history_title == "De-obligation Saved"]
+        requested_entries = [h for h in history if h.history_title == "Change to Amount (de-obligate)"]
         assert {h.budget_line_id_record for h in requested_entries} == {bli1.id, bli2.id}
     finally:
         loaded_db.rollback()

@@ -1190,7 +1190,7 @@ class BudgetLineItemService:
             self.db_session.flush()
         return budget_line_item, already_applied
 
-    def submit_de_obligation_bundle(self, items: list[dict[str, Any]]) -> list[BudgetLineItem]:
+    def submit_de_obligation_bundle(self, items: list[dict[str, Any]]) -> list[tuple[BudgetLineItem, Decimal]]:
         """Submit (or clear) de-obligation requests on multiple Obligated budget lines in one
         transaction (OPS-6552).
 
@@ -1203,16 +1203,18 @@ class BudgetLineItemService:
 
         Each item is ``{"id": <bli_id>, "requested_amount": <float|None>, "line_description": <str>}``,
         with ``line_description`` optional (omitted keeps the current description, matching
-        ``submit_de_obligation``).
+        ``submit_de_obligation``). Returns each line paired with its previous de-obligation
+        amount, matching ``submit_de_obligation``'s own return shape, so a caller can record the
+        same before/after history ``BudgetLineItemDeObligationAPI`` does per line (OPS-6674).
         """
         budget_line_items = []
         try:
             for item in items:
                 line_description = item["line_description"] if "line_description" in item else _KEEP_DESCRIPTION
-                bli = self.submit_de_obligation(
+                bli, previous_amount = self.submit_de_obligation(
                     item["id"], item.get("requested_amount"), commit=False, line_description=line_description
                 )
-                budget_line_items.append(bli)
+                budget_line_items.append((bli, previous_amount))
             self.db_session.commit()
         except Exception:
             self.db_session.rollback()

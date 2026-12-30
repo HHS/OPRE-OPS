@@ -222,14 +222,7 @@ class BudgetLineItemDeObligationBundleAPI(BaseListAPI):
         data = self._request_schema.load(request.json or {})
         service = BudgetLineItemService(current_app.db_session)
         try:
-            budget_line_items = service.submit_de_obligation_bundle(data["de_obligations"])
-            # TEMPORARY DIAGNOSTIC (OPS-6552 CI-only failure): logs the exact shape of the
-            # service's return value so we can see what it actually is when this reproduces in CI.
-            logger.error(
-                f"DIAGNOSTIC submit_de_obligation_bundle returned type={type(budget_line_items)!r} "
-                f"value={budget_line_items!r} "
-                f"elem_types={[type(x) for x in budget_line_items]!r}"
-            )
+            bundle_results = service.submit_de_obligation_bundle(data["de_obligations"])
         except Exception:
             # Mirrors BudgetLineItemDeObligationAPI's single-item accountability logging: a
             # rejected bundle still leaves an audit trail, even though (unlike the per-line
@@ -241,17 +234,23 @@ class BudgetLineItemDeObligationBundleAPI(BaseListAPI):
 
         # One event per line, mirroring BudgetLineItemDeObligationAPI's single-item metadata --
         # only reached once the whole bundle has committed.
-        for item, bli in zip(data["de_obligations"], budget_line_items):
+        for item, (bli, previous_amount) in zip(data["de_obligations"], bundle_results):
             with OpsEventHandler(OpsEventType.SUBMIT_DE_OBLIGATION) as meta:
                 meta.metadata.update(
                     {
                         "budget_line_item_id": bli.id,
                         "agreement_id": bli.agreement_id,
                         "requested_de_obligation_amount": item.get("requested_amount"),
+                        # This modification's de-obligated amount before this save: 0 for a new
+                        # de-obligation, so history can describe a correction (OPS-6674).
+                        "previous_de_obligation_amount": float(previous_amount),
+                        # The line's amount after this save, for the history entry's new total.
+                        "new_amount": float(bli.amount or 0),
                         "original_obligated_amount": float(bli.original_obligated_amount or bli.amount or 0),
                     }
                 )
 
+        budget_line_items = [bli for bli, _previous_amount in bundle_results]
         return make_response_with_headers(self._response_schema.dump(budget_line_items), 200)
 
 
