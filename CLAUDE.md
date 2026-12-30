@@ -18,6 +18,7 @@ Each major directory has its own `CLAUDE.md` with detailed commands, architectur
 - **`frontend/CLAUDE.md`**: React frontend — commands, testing, RTK Query, component patterns
 - **`docs/TESTING.md`**: Testing philosophy and the test-type decision matrix — consult before adding any new test, at any layer
 - **`docs/REVIEW.md`**: Code review standards — severity levels, what blocks a merge, and when a review is done — follow it when reviewing any PR
+- **`docs/TECH_DEBT.md`**: What counts as tech debt and how to score it — check it before filing or labelling an issue as tech debt
 
 ## Data Model
 
@@ -138,7 +139,7 @@ When reviewing a PR, read [`docs/REVIEW.md`](docs/REVIEW.md) first: it has the f
   - If a tool uses its own severity scale (e.g. Critical/High/Medium/Low), also label each finding S0–S3; only the S0–S3 label decides blocking. Overview comments aren't findings; rate only their concrete issues.
 - **Tests are required for money math, authorization, migrations, workflow state, data writes, and accessibility-relevant interactions (focus management, live-region announcements, keyboard operability).** A PR that changes them must include a test that actually exercises the change — not one that only asserts a mock's recorded call arguments — or it's S1.
 - **Scope exceptions:** for Renovate and other bot PRs only S0 blocks; for docs-only and tooling PRs (`.claude/`, `.mcp.json`, workflows) only S0 or a broken command, path or rule blocks.
-- **Only defects the PR introduces, makes reachable or makes worse can block.** Report older problems as `[Pre-existing S<n>]`; they never block.
+- **Only defects the PR introduces, makes reachable or makes worse can block.** Report older problems as `[Pre-existing S<n>]`; they never block. File a pre-existing bug as a bug with its severity, never as tech debt.
 - **Every finding needs a concrete scenario** (inputs or state that produce the wrong result). A finding with no realistic scenario is S3 at most.
 - **Pick a severity by the outcome your scenario actually shows**, not the worst case it might reach.
 - **End an AI review with `Verdict: BLOCKING (n)` or `Verdict: NOT BLOCKING`**, and list at most 5 S2/S3 findings. Don't guess acceptance criteria you can't see.
@@ -159,6 +160,7 @@ Reusable automation scripts in `.claude/actions/`:
 
 - **`monitor-ci.sh`**: Monitor GitHub Actions CI runs until completion
 - **`quick-ci-status.sh`**: Instantly check the latest CI run status
+- **`hotspot.sh`**: Print a tech-debt hotspot score for a set of files
 
 See [`.claude/actions/README.md`](.claude/actions/README.md) for usage.
 
