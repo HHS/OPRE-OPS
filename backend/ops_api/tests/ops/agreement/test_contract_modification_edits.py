@@ -755,6 +755,53 @@ def test_amount_edit_on_awarded_agreement_is_recorded_with_who_when_what(
     assert event.event_details["request.remote_addr"] == "10.1.2.3"
 
 
+@pytest.mark.parametrize("via", ["budget_line_patch", "edit_bundle"])
+def test_each_amount_save_writes_its_own_history_entry_and_keeps_one_edit(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    loaded_db,
+    test_can,
+    make_agreement,
+    app_ctx,
+    via,
+):
+    """OPS-6674: every saved amount change is its own history entry, even one that redoes an
+    undone change within a minute, while the mod card stays one merged edit."""
+    agreement, bli = make_agreement(test_can)
+    amounts = [500000.00, 550000.00, 500000.00, 550000.00]
+    for amount in amounts:
+        if via == "budget_line_patch":
+            response = basic_user_auth_client.patch(
+                url_for("api.budget-line-items-item", id=bli.id), json={"amount": amount}
+            )
+        else:
+            response = basic_user_auth_client.patch(
+                url_for("api.agreements-edit-bundle", id=agreement.id),
+                json={"budget_line_items": {"update": [{"id": bli.id, "amount": amount}]}},
+            )
+        assert response.status_code == 200, response.json
+
+    loaded_db.expire_all()
+    entries = loaded_db.scalars(
+        select(AgreementHistory)
+        .where(
+            AgreementHistory.agreement_id == agreement.id,
+            AgreementHistory.history_title == "Change to Amount",
+        )
+        .order_by(AgreementHistory.id)
+    ).all()
+    user_name = loaded_db.get(User, BASIC_USER_ID).full_name
+    froms = [600000.00, *amounts[:-1]]
+    assert [entry.history_message.split(". ")[0] for entry in entries] == [
+        f"{user_name} changed the amount for BL {bli.id} from ${old:,.2f} to ${new:,.2f}"
+        for old, new in zip(froms, amounts)
+    ]
+
+    (amount_edit,) = _edits(loaded_db, agreement.id)
+    assert float(amount_edit.old_value) == 600000.00
+    assert float(amount_edit.new_value) == 550000.00
+
+
 def test_attach_pending_edits_to_mod_only_attaches_the_given_edits(
     modified_loe_enabled,
     basic_user_auth_client,

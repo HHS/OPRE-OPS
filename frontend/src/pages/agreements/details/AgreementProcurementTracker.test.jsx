@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { Provider } from "react-redux";
 import { MemoryRouter } from "react-router-dom";
@@ -84,10 +84,11 @@ vi.mock("../../../components/UI/Accordion", () => ({
 
 // Mock UsersComboBox component
 vi.mock("../../../components/Agreements/UsersComboBox", () => ({
-    default: ({ label, setSelectedUser, isDisabled, users }) => (
+    default: ({ label, selectedUser, setSelectedUser, isDisabled, users }) => (
         <div
             data-testid="users-combobox"
             data-users-count={users?.length || 0}
+            data-selected-user-id={selectedUser?.id ?? ""}
         >
             <label>{label}</label>
             <button
@@ -1832,7 +1833,70 @@ describe("AgreementProcurementTracker", () => {
         });
     });
 
-    describe("As-Is contract mod tracker (OPS-6513)", () => {
+    describe("Modified LOE contract mod tracker (OPS-6712)", () => {
+        const step = (id, stepNumber, stepType, status) => ({
+            id,
+            step_number: stepNumber,
+            step_type: stepType,
+            status
+        });
+        const renderLoeTracker = () => {
+            useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                data: {
+                    data: [
+                        {
+                            id: 3,
+                            agreement_id: 13,
+                            status: "ACTIVE",
+                            award_type: "MODIFICATION",
+                            agreement_mod_id: 8,
+                            mod_type: "MODIFIED_LOE",
+                            budget_line_item_ids: [2],
+                            active_step_number: 1,
+                            created_on: "2026-12-01T00:00:00.000Z",
+                            steps: [
+                                step(201, 1, "ACQUISITION_PLANNING", "ACTIVE"),
+                                step(202, 2, "PRE_SOLICITATION", "PENDING"),
+                                step(203, 3, "SOLICITATION", "PENDING"),
+                                step(204, 4, "EVALUATION", "SKIPPED"),
+                                step(205, 5, "PRE_AWARD", "PENDING"),
+                                step(206, 6, "AWARD", "PENDING")
+                            ]
+                        }
+                    ]
+                },
+                isLoading: false,
+                isError: false
+            });
+            renderWithProviders(<AgreementProcurementTracker agreement={mockAgreement} />);
+        };
+
+        it("shows the 5 modification steps in order in the step indicator", () => {
+            renderLoeTracker();
+
+            const indicator = screen.getByTestId("step-indicator");
+            expect(indicator).toHaveAttribute(
+                "data-steps",
+                "Modification Planning|Review & Submit to Vendor|Clarification & Review|Pre-Execution|Execution"
+            );
+            expect(indicator).toHaveTextContent("Step 1 of 5");
+        });
+
+        it("renders one accordion per step, numbered 1-5 of 5, with no Evaluation step", () => {
+            renderLoeTracker();
+
+            const headings = screen.getAllByTestId("accordion-heading").map((heading) => heading.textContent);
+            expect(headings).toHaveLength(5);
+            expect(headings[0]).toMatch(/1\s*of 5\s*Modification Planning/);
+            expect(headings[1]).toMatch(/2\s*of 5\s*Review & Submit to Vendor/);
+            expect(headings[2]).toMatch(/3\s*of 5\s*Clarification & Review/);
+            expect(headings[3]).toMatch(/4\s*of 5\s*Pre-Execution/);
+            expect(headings[4]).toMatch(/5\s*of 5\s*Execution/);
+            expect(screen.queryByTestId("step-builder-heading-204")).not.toBeInTheDocument();
+        });
+    });
+
+    describe("As-Is contract mod tracker (OPS-6513, OPS-6712)", () => {
         const step = (id, stepNumber, stepType, status) => ({
             id,
             step_number: stepNumber,
@@ -1887,22 +1951,30 @@ describe("AgreementProcurementTracker", () => {
             renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
         };
 
-        it("shows only the three required steps in the step indicator, by name", () => {
+        it("describes the tracker as the modification's procurement process (OPS-6513, per Figma)", () => {
+            renderModTracker(1);
+
+            expect(
+                screen.getByText("Follow the steps below to complete the procurement process for modifications.")
+            ).toBeInTheDocument();
+        });
+
+        it("shows only the three required steps in the step indicator, by the mod's step names", () => {
             renderModTracker(1);
 
             const indicator = screen.getByTestId("step-indicator");
-            expect(indicator).toHaveAttribute("data-steps", "Acquisition Planning|Pre-Award|Award");
+            expect(indicator).toHaveAttribute("data-steps", "Modification Planning|Pre-Execution|Execution");
             expect(indicator).toHaveTextContent("Step 1 of 3");
         });
 
-        it("renders one accordion per required step, numbered 1-3 of 3", () => {
+        it("renders one accordion per required step, numbered 1-3 of 3, by the mod's step names", () => {
             renderModTracker(1);
 
             const headings = screen.getAllByTestId("accordion-heading").map((heading) => heading.textContent);
             expect(headings).toHaveLength(3);
-            expect(headings[0]).toMatch(/1\s*of 3/);
-            expect(headings[1]).toMatch(/2\s*of 3/);
-            expect(headings[2]).toMatch(/3\s*of 3/);
+            expect(headings[0]).toMatch(/1\s*of 3\s*Modification Planning/);
+            expect(headings[1]).toMatch(/2\s*of 3\s*Pre-Execution/);
+            expect(headings[2]).toMatch(/3\s*of 3\s*Execution/);
             expect(screen.queryByTestId("step-builder-heading-102")).not.toBeInTheDocument();
             expect(screen.queryByTestId("step-builder-heading-104")).not.toBeInTheDocument();
         });
@@ -1918,6 +1990,122 @@ describe("AgreementProcurementTracker", () => {
 
             expect(screen.getByTestId("step-indicator")).toHaveTextContent("Step 3 of 3");
             expect(screen.getByTestId("procurement-step-six")).toHaveAttribute("data-budget-line-ids", "2");
+        });
+
+        describe("Modification # select", () => {
+            it("lists each tracker by Modification #, newest first, with the latest selected", () => {
+                renderModTracker(6);
+
+                const select = screen.getByLabelText("Modification #");
+                expect(Array.from(select.options).map((option) => option.textContent)).toEqual(["TBD", "Base"]);
+                expect(select).toHaveValue("2");
+            });
+
+            it("shows a past completed tracker read-only when picked", () => {
+                renderModTracker(6);
+
+                fireEvent.change(screen.getByLabelText("Modification #"), { target: { value: "1" } });
+
+                expect(screen.getByLabelText("Modification #")).toHaveValue("1");
+                expect(
+                    screen.getByText(
+                        "Follow the steps below to complete the procurement process for Budget Lines in Executing Status."
+                    )
+                ).toBeInTheDocument();
+                const indicator = screen.getByTestId("step-indicator");
+                expect(indicator).toHaveAttribute(
+                    "data-steps",
+                    "Acquisition Planning|Pre-Solicitation|Solicitation|Evaluation|Pre-Award|Award"
+                );
+                expect(indicator).toHaveTextContent("Step 6 of 6");
+                const stepSix = screen.getByTestId("procurement-step-six");
+                expect(stepSix).toHaveAttribute("data-step-status", "COMPLETED");
+                expect(stepSix).toHaveAttribute("data-is-disabled", "true");
+                expect(stepSix).toHaveAttribute("data-budget-line-ids", "1,2");
+            });
+
+            it("is hidden when the agreement has only one tracker", () => {
+                useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                    data: { data: [initialAwardTracker] },
+                    isLoading: false,
+                    isError: false
+                });
+                renderWithProviders(<AgreementProcurementTracker agreement={agreementWithMod} />);
+
+                expect(screen.queryByLabelText("Modification #")).not.toBeInTheDocument();
+            });
+        });
+
+        describe("Prefilled Task Completed By / Date Completed", () => {
+            const signedInUser = { id: 1, full_name: "Test User", roles: [] };
+            // getLocalISODate is mocked to "2024-01-30", which the page shows as 01/30/2024.
+            const TODAY_ON_SCREEN = "01/30/2024";
+
+            const renderTracker = (trackers, { activeUser = signedInUser } = {}) => {
+                useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+                    data: { data: trackers },
+                    isLoading: false,
+                    isError: false
+                });
+                render(
+                    <Provider store={setupStore({ auth: { isLoggedIn: true, activeUser } })}>
+                        <MemoryRouter>
+                            <AgreementProcurementTracker agreement={agreementWithMod} />
+                        </MemoryRouter>
+                    </Provider>
+                );
+            };
+            // Step 1 is the first step on the page, so its fields are the first matches.
+            const stepOneTaskCompletedBy = () =>
+                screen
+                    .getAllByTestId("users-combobox")
+                    .find((combobox) => within(combobox).queryByText("Task Completed By"));
+            const stepOneDateCompleted = () => {
+                const picker = screen
+                    .getAllByTestId("datepicker")
+                    .find((datepicker) => within(datepicker).queryByText("Date Completed"));
+                return within(picker).getByRole("textbox");
+            };
+
+            beforeEach(() => {
+                useCanEditByRole.mockReturnValue(true);
+                useIsUserSuperUser.mockReturnValue(false);
+            });
+
+            it("fills in the signed-in user and today's date on an editable mod tracker's active step", () => {
+                renderTracker([modTracker(1), initialAwardTracker]);
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", String(signedInUser.id));
+                expect(stepOneDateCompleted()).toHaveValue(TODAY_ON_SCREEN);
+            });
+
+            it("leaves both empty on an initial award's tracker", () => {
+                const activeInitialAward = {
+                    ...modTracker(1),
+                    award_type: "NEW_AWARD",
+                    agreement_mod_id: null,
+                    mod_type: null
+                };
+                renderTracker([activeInitialAward]);
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
+
+            it("leaves both empty for a user who can't edit the tracker", () => {
+                useCanEditByRole.mockReturnValue(false);
+                renderTracker([modTracker(1), initialAwardTracker]);
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
+
+            it("leaves both empty until the signed-in user is known", () => {
+                renderTracker([modTracker(1), initialAwardTracker], { activeUser: null });
+
+                expect(stepOneTaskCompletedBy()).toHaveAttribute("data-selected-user-id", "");
+                expect(stepOneDateCompleted()).toHaveValue("");
+            });
         });
     });
 });

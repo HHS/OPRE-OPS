@@ -72,7 +72,12 @@ For each **UI** row of the Verification Plan, in order:
 
 For each **Test only** row, check that the named test exists and passes (run just that test). If it doesn't exist, mark the row **FAILED**.
 
-**Video:** only if the Playwright MCP server offers a video-recording tool in this session. The repo's `.mcp.json` doesn't turn video on by default. If there's no such tool, use screenshots and don't mention video further. You can't watch a recording to check it, so screenshots and snapshots are the evidence. A video is extra.
+**Video:** only if the Playwright MCP server offers `browser_start_video` in this session. If it doesn't, use screenshots and don't mention video further. You can't watch a recording to check it, so screenshots and snapshots are the evidence. A video is extra.
+
+- Save it in the captures folder, e.g. `.playwright-mcp/finish-story-<issue>/demo.webm`.
+- If `browser_start_video` returns an error, still call `browser_stop_video` to reset the recorder, but ignore the file it reports: it lists one even when nothing was written. Skip the video and say why in the Proof section.
+- An error about a missing ffmpeg means the developer needs a one-time install that matches the `@playwright/mcp` pin in `.mcp.json`: `npx -y playwright-core@<version> install ffmpeg`, where `<version>` is the `playwright-core` that pin depends on (`npm view @playwright/mcp@<pin> dependencies`). Don't run it yourself; tell the developer. A plain `npx playwright install ffmpeg` installs a different revision that the pin can't use.
+- After stopping, check the saved file exists (`ls -l <path>`) before listing it in the Proof table. Stopping saves one file per tab opened while recording.
 
 Don't capture anything the Verification Plan doesn't list. This step proves the ACs; it isn't a visual review. Run `/visual-check` separately if the developer wants one.
 

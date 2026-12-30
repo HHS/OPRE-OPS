@@ -18,18 +18,29 @@ const MemoizedDatePicker = DatePicker; // DatePicker is already React.memo'd at 
  * Custom hook to manage the state and logic for Procurement Tracker Step Six (Award).
  * @param {ProcurementTrackerAwardStep | undefined} stepSixData - The data for step six of the procurement tracker.
  * @param {Function | undefined} handleSetCompletedStepNumber - Function to set the completed step number.
+ * @param {import("../../../../types/UserTypes").SafeUser} [defaultCompletedBy] - Pre-selects this user as Task Completed By.
+ * @param {string} [defaultDateCompleted] - Pre-fills Date Completed (MM/DD/YYYY).
  */
 export default function useProcurementTrackerStepSix(
     stepSixData,
     handleSetCompletedStepNumber,
-    onDirtyChange = undefined
+    onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = ""
 ) {
     const [isAwardCheckboxChecked, setIsAwardCheckboxChecked] = React.useState(
         () => stepSixData?.approval_requested ?? false
     );
-    const [selectedUser, setSelectedUser] = React.useState(/** @type {SafeUser | undefined} */ (undefined));
+    const [selectedUser, setSelectedUser] = React.useState(/** @type {SafeUser | undefined} */ (defaultCompletedBy));
+    // Pre-select the user filling out the tracker; they can still pick someone else.
+    React.useEffect(() => {
+        if (defaultCompletedBy) setSelectedUser(defaultCompletedBy);
+    }, [defaultCompletedBy]);
     const [targetCompletionDate, setTargetCompletionDate] = React.useState("");
-    const [stepSixDateCompleted, setStepSixDateCompleted] = React.useState("");
+    const [stepSixDateCompleted, setStepSixDateCompleted] = React.useState(defaultDateCompleted);
+    React.useEffect(() => {
+        if (defaultDateCompleted) setStepSixDateCompleted(defaultDateCompleted);
+    }, [defaultDateCompleted]);
     const [isSubmitting, setIsSubmitting] = React.useState(false);
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({
@@ -83,9 +94,9 @@ export default function useProcurementTrackerStepSix(
     // form that already has approval_requested=true does not falsely report dirty on mount.
     const hasChanges = Boolean(
         isAwardCheckboxChecked !== (stepSixData?.approval_requested ?? false) ||
-        selectedUser?.id ||
+        (selectedUser?.id && selectedUser.id !== defaultCompletedBy?.id) ||
         targetCompletionDate ||
-        stepSixDateCompleted ||
+        (stepSixDateCompleted && stepSixDateCompleted !== defaultDateCompleted) ||
         stepSixNotes.trim() !== (stepSixData?.notes ?? "").trim()
     );
     React.useEffect(() => {
@@ -170,9 +181,9 @@ export default function useProcurementTrackerStepSix(
     const cancelStepSix = () => {
         suite.reset(); // Clear validation state
         setIsAwardCheckboxChecked(stepSixData?.approval_requested ?? false);
-        setSelectedUser(undefined);
+        setSelectedUser(defaultCompletedBy);
         setTargetCompletionDate("");
-        setStepSixDateCompleted("");
+        setStepSixDateCompleted(defaultDateCompleted);
         // No argument: restore the last committed note. Passing the raw
         // stepSixData?.notes prop would wipe a just-saved note during the window
         // before the invalidation refetch lands.

@@ -15,6 +15,8 @@ class AgreementAwardHistoryRecordSchema(Schema):
     fiscal_year_label = fields.String(required=True)
     # A contract mod's entry rather than the initial award (OPS-6513).
     is_modification = fields.Boolean(dump_default=False)
+    # The AgreementMod this entry is for; null for the initial award (OPS-6513).
+    agreement_mod_id = fields.Integer(allow_none=True)
     award_date = fields.Date(allow_none=True)
     award_amount = fields.Decimal(places=2, as_string=True, allow_none=True)
     contract_total = fields.Decimal(places=2, as_string=True, allow_none=True)

@@ -12,6 +12,7 @@
         { "github": "npage123", "calendar_names": ["Nate"], "roles": ["ux"] },
         { "github": "weimiao67", "calendar_names": ["Wei"], "roles": ["engineering"] },
         { "github": "rajohnson90", "calendar_names": ["Reed"], "roles": ["engineering"] },
-        { "github": "josbell", "calendar_names": ["Josbell"], "roles": ["engineering"] }
+        { "github": "josbell", "calendar_names": ["Josbell"], "roles": ["engineering"] },
+        { "github": "dankerrdev268", "calendar_names": ["Daniel"], "roles": ["engineering"] }
     ]
 }

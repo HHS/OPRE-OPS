@@ -114,3 +114,17 @@ export const hasAwardFieldChanges = (current, seeded) =>
  */
 export const hasMissingClins = (budgetLines, clinAssignments) =>
     budgetLines.some((bli) => bli.status !== "DRAFT" && !clinAssignments[bli.id] && !bli.clin_id);
+
+/**
+ * Whether the user can change the CLIN on one of the agreement's earlier lines on a contract mod's
+ * award page, i.e. a line outside the mod (OPS-6513). Anyone can change the mod's own lines.
+ *
+ * The Budget Team can change a Planned or Executing line's CLIN. An Obligated line's CLIN is
+ * awarded, so only a super user can change it, matching the backend's editable statuses.
+ *
+ * @param {{ status: string }} budgetLine
+ * @param {{ isBudgetTeam: boolean, isSuperUser: boolean }} user
+ * @returns {boolean}
+ */
+export const canEditEarlierLineClin = (budgetLine, { isBudgetTeam, isSuperUser }) =>
+    isSuperUser || (isBudgetTeam && ["PLANNED", "IN_EXECUTION"].includes(budgetLine?.status));

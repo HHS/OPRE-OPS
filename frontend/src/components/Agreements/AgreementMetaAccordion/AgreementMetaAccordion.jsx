@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { NO_DATA } from "../../../constants";
 import { isFieldVisible } from "../../../helpers/agreement.helpers";
 import { displayCurrency, displayText, displayVendorType } from "../../../helpers/awardModificationHistory.helpers";
@@ -26,6 +27,12 @@ import Term from "../../UI/Term";
  * Vendor Type) is shown in the left column, as on Start Modification (#3269).
  * @param {number|null} [props.awardTotal] - The Award Total shown with the award information: the
  * agreement total from the page's Agreement Total card, not the award record's Award Amount (UX, #3269).
+ * @param {Object|null} [props.modificationRecord] - The award history record of the contract mod a
+ * modification approval page is for (optional, needs `awardRecord`). When given, the agreement details keep
+ * only the agreement's own fields, and a "Review Award and Modifications Details" accordion below shows the
+ * initial award's record (Award Information) and this mod's (Modification Information), as in the product
+ * owner's "Option 2" design (OPS-6513). Each group shows its own record's values, so the mod's read TBD
+ * until known.
  * @returns {React.ReactElement} - The rendered component.
  */
 const AgreementMetaAccordion = ({
@@ -40,8 +47,13 @@ const AgreementMetaAccordion = ({
     newAwardingEntity,
     isAgreementAwarded = false,
     awardRecord = null,
-    awardTotal = null
+    awardTotal = null,
+    modificationRecord = null
 }) => {
+    // A contract mod's approval pages show the award and the mod in their own accordion (OPS-6513).
+    const isModificationDetails = Boolean(awardRecord && modificationRecord);
+    const awardHeadingId = useId();
+    const modificationHeadingId = useId();
     const MORE_THAN_THREE_RESEARCH_METHODS =
         agreement?.research_methodologies && agreement?.research_methodologies.length > 3;
     const MORE_THAN_THREE_SPECIAL_TOPICS = agreement?.special_topics && agreement?.special_topics.length > 3;
@@ -69,7 +81,7 @@ const AgreementMetaAccordion = ({
         />
     );
 
-    return (
+    const agreementDetails = (
         <Accordion
             heading="Review Agreement Details"
             level={2}
@@ -87,7 +99,7 @@ const AgreementMetaAccordion = ({
                         {renderTerm("nickname", AGREEMENT_NICKNAME_LABEL, agreement?.nick_name ?? NO_DATA)}
                         {renderTerm("description", "Description", agreement?.description || NO_DATA)}
                     </dl>
-                    {awardRecord && (
+                    {awardRecord && !isModificationDetails && (
                         <>
                             <dl className="margin-0">
                                 {renderTerm(
@@ -309,6 +321,128 @@ const AgreementMetaAccordion = ({
                 </div>
             </div>
         </Accordion>
+    );
+
+    if (!isModificationDetails) {
+        return agreementDetails;
+    }
+
+    /**
+     * Renders a row of terms, each a sixth of the width from tablet up. Narrower screens show
+     * two terms per line so labels and values don't overlap at 320 CSS px (WCAG 1.4.10).
+     * @param {[string, string, string|number][]} terms - [name, label, value] for each term.
+     * @returns {React.ReactElement}
+     * @private
+     */
+    const renderRow = (terms) => (
+        <div className="grid-row">
+            {terms.map(([name, label, value]) => (
+                <dl
+                    key={name}
+                    className="grid-col-6 tablet:grid-col-2 margin-0"
+                >
+                    {renderTerm(name, label, value)}
+                </dl>
+            ))}
+        </div>
+    );
+    const contractNumber = awardRecord.contract_number ?? agreement?.contract_number;
+
+    return (
+        <>
+            {agreementDetails}
+            <Accordion
+                heading="Review Award and Modifications Details"
+                level={2}
+            >
+                <p>Please review the award and modifications details below.</p>
+                <section
+                    className="font-12px"
+                    aria-labelledby={awardHeadingId}
+                    data-cy="award-information"
+                >
+                    <h3
+                        id={awardHeadingId}
+                        className="font-12px text-bold margin-top-3 margin-bottom-0"
+                    >
+                        Award Information
+                    </h3>
+                    {renderRow([
+                        ["award-contract-number", "Contract #", displayText(contractNumber)],
+                        ["award-modification-number", "Modification #", displayText(awardRecord.modification_number)],
+                        [
+                            "award-purchase-order-number",
+                            "Purchase Order #",
+                            displayText(awardRecord.purchase_order_number)
+                        ],
+                        ["award-task-order-number", "Task Order #", displayText(awardRecord.task_order_number)]
+                    ])}
+                    {renderRow([
+                        ["award-date", "Award Date", formatDateNeeded(awardRecord.award_date ?? null)],
+                        ["award-total", "Award Total", displayCurrency(awardRecord.award_amount)],
+                        ["award-requisition-number", "Requisition #", displayText(awardRecord.requisition_number)],
+                        [
+                            "award-requisition-approval-date",
+                            "Requisition Approval Date",
+                            formatDateNeeded(awardRecord.requisition_approval_date ?? null)
+                        ]
+                    ])}
+                    {renderRow([
+                        ["vendor", "Vendor", displayText(awardRecord.vendor_name ?? agreement?.vendor)],
+                        ["vendor-id", "Vendor ID", displayText(awardRecord.vendor_unique_entity_id)],
+                        ["vendor-type", "Vendor Type", displayVendorType(awardRecord.vendor_type)]
+                    ])}
+                </section>
+                <section
+                    className="font-12px"
+                    aria-labelledby={modificationHeadingId}
+                    data-cy="modification-information"
+                >
+                    <h3
+                        id={modificationHeadingId}
+                        className="font-12px text-bold margin-top-3 margin-bottom-0"
+                    >
+                        Modification Information
+                    </h3>
+                    {renderRow([
+                        [
+                            "modification-contract-number",
+                            "Contract #",
+                            displayText(modificationRecord.contract_number ?? contractNumber)
+                        ],
+                        ["modification-number", "Modification #", displayText(modificationRecord.modification_number)],
+                        [
+                            "modification-purchase-order-number",
+                            "Purchase Order #",
+                            displayText(modificationRecord.purchase_order_number)
+                        ],
+                        [
+                            "modification-task-order-number",
+                            "Task Order #",
+                            displayText(modificationRecord.task_order_number)
+                        ]
+                    ])}
+                    {renderRow([
+                        [
+                            "modification-date",
+                            "Modification Date",
+                            formatDateNeeded(modificationRecord.award_date ?? null)
+                        ],
+                        ["modification-total", "Modification Total", displayCurrency(modificationRecord.award_amount)],
+                        [
+                            "modification-requisition-number",
+                            "Requisition #",
+                            displayText(modificationRecord.requisition_number)
+                        ],
+                        [
+                            "modification-requisition-approval-date",
+                            "Requisition Approval Date",
+                            formatDateNeeded(modificationRecord.requisition_approval_date ?? null)
+                        ]
+                    ])}
+                </section>
+            </Accordion>
+        </>
     );
 };
 

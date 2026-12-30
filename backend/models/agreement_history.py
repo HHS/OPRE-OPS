@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from enum import Enum, auto
 from typing import List, Optional
 
@@ -443,7 +444,9 @@ def agreement_history_trigger_func(event: OpsEvent, session: Session, system_use
             if history_event:
                 history_events.append(history_event)
         case OpsEventType.SUBMIT_DE_OBLIGATION:
-            history_events.append(_de_obligation_history_event(event, event_user))
+            history_event = _de_obligation_history_event(event, event_user)
+            if history_event:
+                history_events.append(history_event)
         case OpsEventType.START_CONTRACT_MODIFICATION:
             edit_count = len(event.event_details.get("contract_modification_edit_ids", []))
             bli_count = len(event.event_details.get("budget_line_item_ids", []))
@@ -1278,20 +1281,45 @@ def create_bli_update_history_events(
     return history_events
 
 
-def _de_obligation_history_event(event: OpsEvent, event_user: User) -> AgreementHistory:
-    """History entry for a saved, corrected or removed de-obligation (OPS-6488, OPS-6672)."""
+def _de_obligation_history_event(event: OpsEvent, event_user: User) -> Optional[AgreementHistory]:
+    """History entry for a saved, corrected or removed de-obligation (OPS-6488, OPS-6672).
+
+    Each save shows how it changed the de-obligation and the line's new total, per UX (OPS-6674).
+    None for a save that changed nothing, such as a retry re-sending the same amount, the same as
+    a budget line update with no changes.
+    """
     bli_id = event.event_details["budget_line_item_id"]
-    requested = event.event_details.get("requested_de_obligation_amount")
-    if requested:
-        original = "{:,.2f}".format(float(event.event_details["original_obligated_amount"]))
-        history_title = "De-obligation Saved"
+    requested = Decimal(str(event.event_details.get("requested_de_obligation_amount") or 0))
+    previous = Decimal(str(event.event_details["previous_de_obligation_amount"]))
+    change = requested - previous
+    if not change:
+        return None
+    new_total = Decimal(str(event.event_details["new_amount"]))
+    # UX: the save that starts the line's de-obligation in this modification is "(de-obligate)";
+    # every later save to it, including clearing it, is "(de-obligate update)".
+    history_title = "Change to Amount (de-obligate update)" if previous else "Change to Amount (de-obligate)"
+    if change > 0:
         history_message = (
-            f"{event_user.full_name} de-obligated ${'{:,.2f}'.format(float(requested))} "
-            f"from BL {bli_id} in this contract modification. The original obligated amount is ${original}."
+            f"{event_user.full_name} de-obligated ${change:,.2f} from BL {bli_id} "
+            f"making the new total ${new_total:,.2f}. This is a modification of the awarded agreement."
         )
     else:
-        history_title = "De-obligation Removed"
-        history_message = f"{event_user.full_name} removed the de-obligation from BL {bli_id} and restored its amount."
+        # UX: a reduction, including clearing it to $0, names the old and new de-obligated amounts
+        # instead of a negative change.
+        history_message = (
+            f"{event_user.full_name} changed the de-obligated amount on BL {bli_id} from ${previous:,.2f} to "
+            f"${requested:,.2f} making the new total ${new_total:,.2f}."
+        )
+        if requested:
+            history_message += " This is a modification of the awarded agreement."
+        else:
+            # UX's wording for a cleared de-obligation. It assumes the line's first de-obligation:
+            # after an earlier, final mod the total goes back to that mod's amount, not the original
+            # (later modifications are out of scope for now).
+            history_message += (
+                " This returns the total to the original obligated amount and it is no longer a modification "
+                "of the awarded agreement."
+            )
     return AgreementHistory(
         agreement_id=event.event_details["agreement_id"],
         agreement_id_record=event.event_details["agreement_id"],
@@ -1573,6 +1601,10 @@ def create_procurement_tracker_step_update_history_event(
 def add_history_events(events: List[AgreementHistory], session: Session) -> None:
     """Add a list of AgreementHistory events to the database session.
     First check that there are not any matching events already in the database to prevent duplicates.
+
+    Entries from two different events are never duplicates (OPS-6674): each save is its own
+    entry, even one that undoes and redoes a change within a minute. Only an entry from the
+    same event, or one with no event to tell them apart, counts.
     """
     for event in events:
         agreement_history_items = (
@@ -1588,8 +1620,14 @@ def add_history_events(events: List[AgreementHistory], session: Session) -> None
 
         duplicate_found = False
         for item in agreement_history_items:
+            from_different_events = (
+                event.ops_event_id is not None
+                and item.ops_event_id is not None
+                and event.ops_event_id != item.ops_event_id
+            )
             if (
-                is_timespan_within_one_minute(event.timestamp, item.timestamp)
+                not from_different_events
+                and is_timespan_within_one_minute(event.timestamp, item.timestamp)
                 and item.history_type == event.history_type
                 and item.history_message == event.history_message
             ):

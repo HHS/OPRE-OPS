@@ -187,6 +187,40 @@ describe("formatDateToMonthDayYear", () => {
     test("handles empty string", () => {
         expect(formatDateToMonthDayYear("")).toBeNull();
     });
+
+    describe("timestamps", () => {
+        // Pin a timezone west of UTC: under TZ=UTC (as in CI) the local day and the UTC day are the
+        // same, so these tests would pass against the old UTC-only implementation too.
+        const originalTZ = process.env.TZ;
+        beforeAll(() => {
+            process.env.TZ = "America/New_York";
+        });
+        afterAll(() => {
+            // Assigning undefined would store the string "undefined", which Node treats as UTC.
+            if (originalTZ === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = originalTZ;
+            }
+        });
+
+        test("reads a timestamp with no timezone as UTC and shows the local day", () => {
+            // 21:05 UTC on Dec 18 is 4:05 PM Eastern on Dec 18. The old code read the timestamp as
+            // Eastern time and showed it in UTC, which pushed it to "December 19".
+            expect(formatDateToMonthDayYear("2026-12-18T21:05:52.994588")).toBe("December 18, 2026");
+        });
+
+        test("shows the local day for a timestamp with or without its UTC marker", () => {
+            // 02:30 UTC on Dec 19 is 9:30 PM Eastern on Dec 18.
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00")).toBe("December 18, 2026");
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00Z")).toBe("December 18, 2026");
+            expect(formatDateToMonthDayYear("2026-12-19T02:30:00+00:00")).toBe("December 18, 2026");
+        });
+
+        test("keeps a plain date on the day written", () => {
+            expect(formatDateToMonthDayYear("2026-12-19")).toBe("December 19, 2026");
+        });
+    });
 });
 
 describe("formatDateForApi", () => {

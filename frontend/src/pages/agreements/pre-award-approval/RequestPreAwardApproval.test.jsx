@@ -32,7 +32,15 @@ vi.mock("../../../App", () => ({
 
 vi.mock("../../../components/Agreements/AgreementMetaAccordion", () => ({
     __esModule: true,
-    default: () => <div data-testid="meta-accordion" />
+    default: (/** @type {{ awardRecord?: any; modificationRecord?: any; instructions: string }} */ props) => (
+        <div
+            data-testid="meta-accordion"
+            data-award-record={JSON.stringify(props.awardRecord ?? null)}
+            data-modification-record={JSON.stringify(props.modificationRecord ?? null)}
+        >
+            {props.instructions}
+        </div>
+    )
 }));
 
 vi.mock("../../../components/Agreements/AgreementBLIAccordion", () => ({
@@ -80,10 +88,18 @@ vi.mock("../../../components/UI/PageHeader", () => ({
 
 // Expose showBudgetLineErrors via data attribute so caller-level tests can assert the prop is passed
 vi.mock("./BudgetLinesReviewAccordion", () => ({
-    BudgetLinesReviewAccordion: (/** @type {{ showBudgetLineErrors?: boolean }} */ { showBudgetLineErrors }) => (
+    BudgetLinesReviewAccordion: (
+        /** @type {{ showBudgetLineErrors?: boolean; showCLINColumn?: boolean; clinReadOnly?: boolean }} */ {
+            showBudgetLineErrors,
+            showCLINColumn,
+            clinReadOnly
+        }
+    ) => (
         <div
             data-testid="budget-lines-review-accordion"
             data-show-budget-line-errors={String(showBudgetLineErrors ?? false)}
+            data-show-clin-column={String(showCLINColumn ?? false)}
+            data-clin-read-only={String(clinReadOnly ?? false)}
         />
     )
 }));
@@ -114,7 +130,7 @@ const baseHookResult = () => ({
     uploadError: "",
     submitError: "",
     preAwardMemoDocuments: [],
-    isStep4Completed: true,
+    arePrerequisiteStepsDone: true,
     showModal: false,
     setShowModal: vi.fn(),
     modalProps: {},
@@ -300,7 +316,7 @@ describe("RequestPreAwardApproval", () => {
             hasApprovalBeenRequested: false,
             hasBLIInReview: false,
             isSubmitting: false,
-            isStep4Completed: true
+            arePrerequisiteStepsDone: true
         });
 
         render(<RequestPreAwardApproval />);
@@ -312,7 +328,7 @@ describe("RequestPreAwardApproval", () => {
     it("disables submit button when step 4 is not completed", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false
+            arePrerequisiteStepsDone: false
         });
 
         render(<RequestPreAwardApproval />);
@@ -324,7 +340,7 @@ describe("RequestPreAwardApproval", () => {
     it("shows alert when step 4 is not completed", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
-            isStep4Completed: false
+            arePrerequisiteStepsDone: false
         });
 
         render(<RequestPreAwardApproval />);
@@ -335,13 +351,31 @@ describe("RequestPreAwardApproval", () => {
         ).toBeInTheDocument();
     });
 
+    it("asks a contract mod to finish its earlier steps, since it has no Evaluation step", () => {
+        requestPreAwardApprovalHookMock.mockReturnValue({
+            ...baseHookResult(),
+            arePrerequisiteStepsDone: false,
+            isContractMod: true
+        });
+
+        render(<RequestPreAwardApproval />);
+
+        expect(screen.getByRole("heading", { name: "Earlier Steps Not Completed" })).toBeInTheDocument();
+        expect(screen.getByText(/You must complete the earlier steps in the Procurement Tracker/)).toBeInTheDocument();
+        expect(screen.queryByText(/Step 4/)).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Send to Approval" })).toHaveAttribute(
+            "title",
+            "The earlier Procurement Tracker steps must be completed before requesting pre-execution approval"
+        );
+    });
+
     it("enables submit button when approval is declined", () => {
         requestPreAwardApprovalHookMock.mockReturnValue({
             ...baseHookResult(),
             hasApprovalBeenRequested: false, // Should be false when declined
             hasBLIInReview: false,
             isSubmitting: false,
-            isStep4Completed: true
+            arePrerequisiteStepsDone: true
         });
 
         render(<RequestPreAwardApproval />);
@@ -368,7 +402,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -382,7 +416,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -397,7 +431,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: false
+                arePrerequisiteStepsDone: false
             });
 
             render(<RequestPreAwardApproval />);
@@ -410,7 +444,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: false,
                 pageErrors: { name: ["Agreement name is required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -423,7 +457,7 @@ describe("RequestPreAwardApproval", () => {
                 ...baseHookResult(),
                 isAlertActive: true,
                 pageErrors: { name: ["required"], can: ["required"] },
-                isStep4Completed: true
+                arePrerequisiteStepsDone: true
             });
 
             render(<RequestPreAwardApproval />);
@@ -452,7 +486,7 @@ describe("RequestPreAwardApproval", () => {
             // The button should be a plain disabled button (not tooltip-wrapped).
             requestPreAwardApprovalHookMock.mockReturnValue({
                 ...baseHookResult(),
-                isStep4Completed: false,
+                arePrerequisiteStepsDone: false,
                 hasBLIError: true
             });
 
@@ -558,6 +592,103 @@ describe("RequestPreAwardApproval", () => {
 
             expect(screen.getByText("Please resolve the errors outlined below")).toBeInTheDocument();
             expect(screen.getByText("Services Component")).toBeInTheDocument();
+        });
+    });
+
+    describe("modification version (OPS-6513)", () => {
+        const awardRecord = { is_modification: false, contract_number: "CT-1" };
+        const modificationRecord = { is_modification: true, agreement_mod_id: 2, modification_number: null };
+
+        it("keeps the initial award's title, wording and details", () => {
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByRole("heading", { level: 1, name: "Request Pre-Award Approval" })).toBeInTheDocument();
+            expect(screen.getByText(/up to date and upload the Final Consensus Memo/)).toBeInTheDocument();
+            const meta = screen.getByTestId("meta-accordion");
+            expect(meta).toHaveAttribute("data-award-record", "null");
+            expect(meta).toHaveAttribute("data-modification-record", "null");
+            expect(screen.getByRole("heading", { name: "Upload Final Consensus Memo (optional)" })).toBeInTheDocument();
+            expect(screen.getByTestId("budget-lines-review-accordion")).toHaveAttribute(
+                "data-show-clin-column",
+                "false"
+            );
+        });
+
+        it("shows a contract mod's title, wording, Modification details and read-only CLINs", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(
+                screen.getByRole("heading", { level: 1, name: "Request Modification Pre-Execution Approval" })
+            ).toBeInTheDocument();
+            expect(
+                screen.getByText(/Review the agreement details to make sure everything looks up to date\./)
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/up to date and upload the Final Consensus Memo/)).not.toBeInTheDocument();
+            const meta = screen.getByTestId("meta-accordion");
+            expect(meta).toHaveTextContent("Please review the agreement details below.");
+            expect(meta).toHaveAttribute("data-award-record", JSON.stringify(awardRecord));
+            expect(meta).toHaveAttribute("data-modification-record", JSON.stringify(modificationRecord));
+            // The mod's design has no Final Consensus Memo upload.
+            expect(screen.queryByRole("heading", { name: "Upload Final Consensus Memo (optional)" })).toBeNull();
+            const budgetLines = screen.getByTestId("budget-lines-review-accordion");
+            expect(budgetLines).toHaveAttribute("data-show-clin-column", "true");
+            expect(budgetLines).toHaveAttribute("data-clin-read-only", "true");
+        });
+
+        it("shows the mod's In Review alert while its request is pending", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                isApprovalPending: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByText("Modification Pre-Execution Approval In Review")).toBeInTheDocument();
+            expect(
+                screen.getByText(
+                    "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
+                )
+            ).toBeInTheDocument();
+        });
+
+        it("names Pre-Execution in the changes-in-review alert (OPS-6712)", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                hasBLIInReview: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(
+                screen.getByText(/After they are approved, you can continue your request for Pre-Execution Approval/)
+            ).toBeInTheDocument();
+        });
+
+        it("names Pre-Execution on Send to Approval once approval was requested (OPS-6712)", () => {
+            requestPreAwardApprovalHookMock.mockReturnValue({
+                ...baseHookResult(),
+                isContractMod: true,
+                awardRecord,
+                modificationRecord,
+                isApprovalPending: true,
+                hasApprovalBeenRequested: true
+            });
+            render(<RequestPreAwardApproval />);
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toHaveAttribute(
+                "title",
+                "Pre-Execution approval has already been requested"
+            );
         });
     });
 });

@@ -23,7 +23,34 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {SafeUser[]} authorizedUsers - List of users authorized for this agreement
  * @property {Function} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
+
+// A contract mod's step 2 is Review & Submit to Vendor (OPS-6712): the team's modification spec,
+// pending UX copy. It asks only for who completed it, when, and notes (no Draft Solicitation Date).
+const MOD_INSTRUCTIONS =
+    "The COR will work with the Contracting Officer on any feedback from the Procurement Shop and make edits to the modification package if needed. Once the package has been sent to the vendor, the COR will check this step as complete.";
+
+const STEP_COPY = {
+    award: {
+        targetDateHint: "mm/dd/yyyy",
+        instructions:
+            "Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents are finalized, go to the Documents Tab, upload the final and signed versions, and check this step as complete. If you have a target completion date for when the package will be finalized, enter it below.",
+        completedInstructions:
+            "Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents are finalized, go to the Documents Tab, upload the final and signed versions, and update the task below.",
+        checkbox:
+            "The pre-solicitation package has been finalized between the Procurement Shop and OPRE and the final version has been uploaded"
+    },
+    mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
+        instructions: MOD_INSTRUCTIONS,
+        // Not in the designs: the completed view repeats the active step's instructions.
+        completedInstructions: MOD_INSTRUCTIONS,
+        checkbox: "The modification package has been reviewed and sent to the vendor"
+    }
+};
 
 /**
  * @component
@@ -38,8 +65,12 @@ const ProcurementTrackerStepTwo = ({
     authorizedUsers,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
-    isReadOnly = false
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
+    isReadOnly = false,
+    isContractMod = false
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const {
         isPreSolicitationPackageFinalized,
         setIsPreSolicitationPackageFinalized,
@@ -75,7 +106,13 @@ const ProcurementTrackerStepTwo = ({
         isPastDue,
         revisedTargetDate,
         setRevisedTargetDate
-    } = useProcurementTrackerStepTwo(stepTwoData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepTwo(
+        stepTwoData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Disabled flags for form controls
     const isTargetCompletionDateSaveDisabled =
@@ -115,12 +152,7 @@ const ProcurementTrackerStepTwo = ({
             )}
             {isReadOnly && (
                 <div>
-                    <p>
-                        Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents
-                        are finalized, go to the Documents Tab, upload the final and signed versions, and check this
-                        step as complete. If you have a target completion date for when the package will be finalized,
-                        enter it below.
-                    </p>
+                    <p>{copy.instructions}</p>
                     {stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                         <div className="display-flex flex-align-center margin-top-5">
                             <FontAwesomeIcon
@@ -129,10 +161,7 @@ const ProcurementTrackerStepTwo = ({
                                 className="margin-right-1 flex-shrink-0 text-primary-darker"
                                 aria-hidden="true"
                             />
-                            <p className="margin-y-0">
-                                The pre-solicitation package has been finalized between the Procurement Shop and OPRE
-                                and the final version has been uploaded
-                            </p>
+                            <p className="margin-y-0">{copy.checkbox}</p>
                         </div>
                     )}
                     <dl className="display-flex flex-wrap">
@@ -151,12 +180,14 @@ const ProcurementTrackerStepTwo = ({
                             term="Date Completed"
                             description={step2DateCompletedLabel || "TBD"}
                         />
-                        <div className="width-full">
-                            <TermTag
-                                term="Draft Solicitation Date"
-                                description={step2DraftSolicitationDateLabel || "TBD"}
-                            />
-                        </div>
+                        {!isContractMod && (
+                            <div className="width-full">
+                                <TermTag
+                                    term="Draft Solicitation Date"
+                                    description={step2DraftSolicitationDateLabel || "TBD"}
+                                />
+                            </div>
+                        )}
                         <div className="width-full">
                             <dt className="margin-0 text-base-dark margin-top-3 font-12px">Notes</dt>
                             <dd className="margin-0 margin-top-1">{step2NotesLabel || "None"}</dd>
@@ -167,12 +198,7 @@ const ProcurementTrackerStepTwo = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
-                        <p>
-                            Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the
-                            documents are finalized, go to the Documents Tab, upload the final and signed versions, and
-                            check this step as complete. If you have a target completion date for when the package will
-                            be finalized, enter it below.
-                        </p>
+                        <p>{copy.instructions}</p>
                         <div className="display-flex flex-align-end margin-bottom-2">
                             {stepTwoData?.target_completion_date ? (
                                 <TermTag
@@ -186,7 +212,8 @@ const ProcurementTrackerStepTwo = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
+                                        keepInputWidth
                                         value={targetCompletionDate}
                                         onChange={(e) => {
                                             runValidate("targetCompletionDate", e.target.value);
@@ -263,11 +290,10 @@ const ProcurementTrackerStepTwo = ({
                                 className="usa-checkbox__label"
                                 htmlFor="step-2-checkbox"
                             >
-                                The pre-solicitation package has been finalized between the Procurement Shop and OPRE
-                                and the final version has been uploaded
+                                {copy.checkbox}
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}
@@ -308,26 +334,31 @@ const ProcurementTrackerStepTwo = ({
                             isDisabled={isDisabled || isStepPatchInFlight}
                             resetSignal={notesResetKey}
                         />
-                        <p
-                            className={`margin-top-4 margin-bottom-0 ${isPackageFinalizedFieldsDisabled ? "text-base" : "text-base-dark"}`}
-                        >
-                            After the package is finalized, enter the Draft Solicitation date below (if applicable).
-                        </p>
-                        <div className="display-flex">
-                            <MemoizedDatePicker
-                                id="step-2-draft-solicitation-date"
-                                name="draftSolicitationDate"
-                                label="Draft Solicitation Date (optional)"
-                                hint="mm/dd/yyyy"
-                                value={draftSolicitationDate}
-                                messages={validatorRes.getErrors("draftSolicitationDate") || []}
-                                onChange={(e) => {
-                                    runValidate("draftSolicitationDate", e.target.value);
-                                    setDraftSolicitationDate(e.target.value);
-                                }}
-                                isDisabled={isPackageFinalizedFieldsDisabled}
-                            />
-                        </div>
+                        {!isContractMod && (
+                            <>
+                                <p
+                                    className={`margin-top-4 margin-bottom-0 ${isPackageFinalizedFieldsDisabled ? "text-base" : "text-base-dark"}`}
+                                >
+                                    After the package is finalized, enter the Draft Solicitation date below (if
+                                    applicable).
+                                </p>
+                                <div className="display-flex">
+                                    <MemoizedDatePicker
+                                        id="step-2-draft-solicitation-date"
+                                        name="draftSolicitationDate"
+                                        label="Draft Solicitation Date (optional)"
+                                        hint="mm/dd/yyyy"
+                                        value={draftSolicitationDate}
+                                        messages={validatorRes.getErrors("draftSolicitationDate") || []}
+                                        onChange={(e) => {
+                                            runValidate("draftSolicitationDate", e.target.value);
+                                            setDraftSolicitationDate(e.target.value);
+                                        }}
+                                        isDisabled={isPackageFinalizedFieldsDisabled}
+                                    />
+                                </div>
+                            </>
+                        )}
 
                         <div className="margin-top-2 display-flex flex-justify-end">
                             <button
@@ -356,11 +387,7 @@ const ProcurementTrackerStepTwo = ({
 
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        Edit the pre-solicitation package in collaboration with the Procurement Shop. Once the documents
-                        are finalized, go to the Documents Tab, upload the final and signed versions, and update the
-                        task below.
-                    </p>
+                    <p>{copy.completedInstructions}</p>
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}
@@ -368,10 +395,7 @@ const ProcurementTrackerStepTwo = ({
                             className="margin-right-1 flex-shrink-0 text-primary-darker"
                             aria-hidden="true"
                         />
-                        <p className="margin-y-0">
-                            The pre-solicitation package has been finalized between the Procurement Shop and OPRE and
-                            the final version has been uploaded
-                        </p>
+                        <p className="margin-y-0">{copy.checkbox}</p>
                     </div>
                     <dl className="display-flex flex-wrap">
                         <div className="width-full">
@@ -389,12 +413,14 @@ const ProcurementTrackerStepTwo = ({
                             term="Date Completed"
                             description={step2DateCompletedLabel}
                         />
-                        <div className="width-full">
-                            <TermTag
-                                term="Draft Solicitation Date"
-                                description={step2DraftSolicitationDateLabel || "None"}
-                            />
-                        </div>
+                        {!isContractMod && (
+                            <div className="width-full">
+                                <TermTag
+                                    term="Draft Solicitation Date"
+                                    description={step2DraftSolicitationDateLabel || "None"}
+                                />
+                            </div>
+                        )}
                     </dl>
                     {/* Rendered as a sibling after the </dl>, not inside it: StepNotesEditor
                     emits its own <dl>, which is not a valid child of a <dl> (even via a div). */}

@@ -751,6 +751,32 @@ describe("useProcurementTrackerStepTwo", () => {
                 })
             );
         });
+
+        it("leaves out an empty draft_solicitation_date, so completing doesn't clear a saved one", async () => {
+            const mockUnwrap = vi.fn().mockResolvedValue({ success: true });
+            mockPatchStepTwo.mockReturnValue({ unwrap: mockUnwrap });
+            useUpdateProcurementTrackerStepMutation.mockReturnValue([mockPatchStepTwo, { isLoading: false }]);
+
+            const { result } = renderHook(() =>
+                useProcurementTrackerStepTwo(
+                    { ...mockStepTwoData, draft_solicitation_date: "2024-05-01" },
+                    mockHandleSetCompletedStepNumber
+                )
+            );
+
+            act(() => {
+                result.current.setIsPreSolicitationPackageFinalized(true);
+                result.current.setSelectedUser({ id: 456, full_name: "Jane Smith" });
+                result.current.setStep2DateCompleted("03/20/2024");
+            });
+
+            await act(async () => {
+                await result.current.handleStepTwoComplete(1);
+            });
+
+            expect(mockPatchStepTwo).toHaveBeenCalledTimes(1);
+            expect(mockPatchStepTwo.mock.calls[0][0].data).not.toHaveProperty("draft_solicitation_date");
+        });
     });
 
     describe("Additional Edge Cases", () => {
@@ -1086,6 +1112,74 @@ describe("useProcurementTrackerStepTwo", () => {
                 result.current.setSelectedUser({ id: 1 });
             });
             expect(result.current.selectedUser).toEqual({ id: 1 });
+        });
+    });
+
+    describe("Completion defaults (a contract mod's tracker)", () => {
+        const defaultUser = { id: 7, full_name: "Signed In User" };
+        const renderWithDefaults = () =>
+            renderHook(() =>
+                useProcurementTrackerStepTwo(
+                    mockStepTwoData,
+                    mockHandleSetCompletedStepNumber,
+                    undefined,
+                    defaultUser,
+                    "12/17/2026"
+                )
+            );
+
+        it("pre-selects the user and date without marking the step as changed", () => {
+            const { result } = renderWithDefaults();
+
+            expect(result.current.selectedUser).toEqual(defaultUser);
+            expect(result.current.step2DateCompleted).toBe("12/17/2026");
+            expect(result.current.hasChanges).toBe(false);
+        });
+
+        it("marks the step as changed once another user is picked", () => {
+            const { result } = renderWithDefaults();
+
+            act(() => {
+                result.current.setSelectedUser({ id: 8, full_name: "Someone Else" });
+            });
+
+            expect(result.current.hasChanges).toBe(true);
+        });
+
+        it("sends the pre-selected user and date when the step is completed", async () => {
+            mockPatchStepTwo.mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
+            const { result } = renderWithDefaults();
+
+            await act(async () => {
+                await result.current.handleStepTwoComplete(1);
+            });
+
+            expect(mockPatchStepTwo).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    data: expect.objectContaining({
+                        task_completed_by: 7,
+                        date_completed: "2026-12-17"
+                    })
+                })
+            );
+        });
+
+        it("restores the defaults on cancel", () => {
+            const { result } = renderWithDefaults();
+
+            act(() => {
+                result.current.setSelectedUser({ id: 8, full_name: "Someone Else" });
+                result.current.setStep2DateCompleted("12/01/2026");
+            });
+            act(() => {
+                result.current.cancelModalStep2();
+            });
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            expect(result.current.selectedUser).toEqual(defaultUser);
+            expect(result.current.step2DateCompleted).toBe("12/17/2026");
         });
     });
 });

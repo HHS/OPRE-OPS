@@ -1,4 +1,6 @@
 import React from "react";
+import { useSelector } from "react-redux";
+import { formatDateForScreen, getLocalISODate } from "../../../helpers/utils";
 import { useGetProcurementTrackersByAgreementIdQuery, useGetUsersQuery, useGetVersionQuery } from "../../../api/opsAPI";
 import ProcurementTrackerStepOne from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepOne";
 import ProcurementTrackerStepTwo from "../../../components/Agreements/ProcurementTracker/ProcurementTrackerStepTwo";
@@ -15,12 +17,15 @@ import useUnsavedChangesBlocker from "../../../hooks/useUnsavedChangesBlocker.ho
 import SaveChangesAndExitModal from "../../../components/UI/Modals/SaveChangesAndExitModal";
 import { PROCUREMENT_TRACKER_STATUS } from "../../../components/Agreements/ProcurementTracker/ProcurementTracker.constants";
 import {
+    MOD_PROCUREMENT_STEP_LABELS,
     PROCUREMENT_STEP_LABELS,
     PROCUREMENT_STEP_ORDER,
-    getCurrentProcurementTracker,
     getRequiredStepTypes,
     getRequiredSteps,
-    getTrackerBudgetLines
+    getTrackerBudgetLines,
+    getTrackerModificationLabel,
+    getViewableProcurementTrackers,
+    isContractModTracker
 } from "../../../helpers/procurementTracker.helpers";
 
 /**
@@ -44,6 +49,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
         "Award"
     ];
     const [completedStepNumber, setCompletedStepNumber] = React.useState(null);
+    // The tracker picked in the Modification # select; null shows the newest (OPS-6513).
+    const [selectedTrackerId, setSelectedTrackerId] = React.useState(null);
     const completedStepRef = React.useRef(null);
 
     // Navigate-away guard: fires when the user has entered input in the active step
@@ -100,10 +107,19 @@ const AgreementProcurementTracker = ({ agreement }) => {
         return allUsers.filter((user) => agreement.authorized_user_ids.includes(user.id));
     }, [allUsers, agreement?.authorized_user_ids]);
 
-    // Extract tracker data: the most recent tracker, which is the latest contract mod's once there
-    // is one (OPS-6513).
+    // Extract tracker data: the tracker picked in the Modification # select, else the most recent
+    // one, which is the latest contract mod's once there is one (OPS-6513). A completed tracker
+    // shows read-only.
     const trackers = data?.data || [];
-    const displayTracker = getCurrentProcurementTracker(trackers);
+    const viewableTrackers = getViewableProcurementTrackers(trackers);
+    const displayTracker = viewableTrackers.find((tracker) => tracker.id === selectedTrackerId) ?? viewableTrackers[0];
+    const isContractMod = isContractModTracker(displayTracker);
+    const activeUser = useSelector((state) => state.auth?.activeUser);
+    // On a mod's tracker, each step opens with the person filling it out as Task Completed By and today as
+    // Date Completed, so they don't pick them every time (team decision, 2026-12-17). Both can still be changed.
+    const prefillCompletion = isContractMod && isEditable && Boolean(activeUser);
+    const defaultCompletedBy = prefillCompletion ? activeUser : undefined;
+    const defaultDateCompleted = prefillCompletion ? formatDateForScreen(getLocalISODate()) : "";
     const hasActiveTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.ACTIVE;
     const hasCompletedTracker = displayTracker?.status === PROCUREMENT_TRACKER_STATUS.COMPLETED;
     const activeTracker = hasActiveTracker ? displayTracker : undefined;
@@ -147,12 +163,14 @@ const AgreementProcurementTracker = ({ agreement }) => {
         status: "PENDING"
     }));
 
-    // Only the steps this cycle needs are shown: an As-Is contract mod skips steps 2-4 (OPS-6513),
-    // so its indicator and accordions list Acquisition Planning, Pre-Award and Award as steps 1-3
-    // of 3. Every other tracker shows all six.
+    // Only the steps this cycle needs are shown, under the cycle's own names (OPS-6712): a Modified
+    // LOE contract mod lists Modification Planning, Review & Submit to Vendor, Clarification &
+    // Review, Pre-Execution and Execution as steps 1-5 of 5; any other mod lists Modification
+    // Planning, Pre-Execution and Execution as 1-3 of 3. An award's tracker shows all six.
     const requiredStepTypes = getRequiredStepTypes(displayTracker);
     const stepsToRender = displayTracker ? getRequiredSteps(displayTracker) : defaultSteps;
-    const stepNames = requiredStepTypes.map((stepType) => PROCUREMENT_STEP_LABELS[stepType]);
+    const stepLabels = isContractMod ? MOD_PROCUREMENT_STEP_LABELS : PROCUREMENT_STEP_LABELS;
+    const stepNames = requiredStepTypes.map((stepType) => stepLabels[stepType]);
     const finalStepNumber = PROCUREMENT_STEP_ORDER.indexOf(requiredStepTypes[requiredStepTypes.length - 1]) + 1;
     /** A step's position among the shown steps (1-based), which is the number users see. */
     const displayNumberOf = (stepNumber) =>
@@ -204,11 +222,42 @@ const AgreementProcurementTracker = ({ agreement }) => {
                     headingLevel={2}
                 />
             )}
-            <div className="display-flex flex-justify flex-align-center">
-                <h2 className="font-sans-lg">Procurement Tracker</h2>
+            <div className="display-flex flex-wrap flex-justify flex-align-center">
+                <h2 className="font-sans-lg margin-right-2">Procurement Tracker</h2>
+                {viewableTrackers.length > 1 && (
+                    <div className="display-flex flex-align-center">
+                        <label
+                            className="usa-label margin-y-0 margin-right-1"
+                            htmlFor="procurement-tracker-select"
+                        >
+                            Modification #
+                        </label>
+                        <select
+                            id="procurement-tracker-select"
+                            className="usa-select margin-top-0 width-card"
+                            value={displayTracker?.id}
+                            onChange={(e) => {
+                                setSelectedTrackerId(Number(e.target.value));
+                                setCompletedStepNumber(null);
+                            }}
+                            data-cy="procurement-tracker-select"
+                        >
+                            {viewableTrackers.map((tracker) => (
+                                <option
+                                    key={tracker.id}
+                                    value={tracker.id}
+                                >
+                                    {getTrackerModificationLabel(tracker)}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
             </div>
             <p className="font-sans-sm margin-bottom-4">
-                Follow the steps below to complete the procurement process for Budget Lines in Executing Status.
+                {isContractMod
+                    ? "Follow the steps below to complete the procurement process for modifications."
+                    : "Follow the steps below to complete the procurement process for Budget Lines in Executing Status."}
             </p>
             <StepIndicator
                 steps={stepNames}
@@ -222,6 +271,8 @@ const AgreementProcurementTracker = ({ agreement }) => {
                         ref={isCompletedStep ? completedStepRef : null}
                         step={step}
                         totalSteps={requiredStepTypes.length}
+                        // A mod's steps have their own names; an award's keep the step type's.
+                        label={isContractMod ? stepLabels[step.step_type] : undefined}
                         displayStepNumber={displayNumberOf(step.step_number)}
                         activeStepNumber={hasActiveTracker ? currentStep : undefined}
                         isReadOnly={!hasActiveTracker || isProcurementTeamOnly}
@@ -247,6 +298,9 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isDisabled={isStepDisabled}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {IS_PROCUREMENT_TRACKER_READY_MAP.STEP_2 && step.step_number === 2 && (
@@ -259,6 +313,9 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isDisabled={isStepDisabled}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_2 && step.step_number === 2 && (
@@ -281,6 +338,9 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 isActiveStep={isActiveStep}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_3 && step.step_number === 3 && (
@@ -303,6 +363,9 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                             />
                         )}
                         {!IS_PROCUREMENT_TRACKER_READY_MAP.STEP_4 && step.step_number === 4 && (
@@ -326,8 +389,12 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 agreementName={agreement?.name}
                                 budgetLineItems={trackerBudgetLines}
                                 previousStepNumber={displayNumberOf(step.step_number) - 1}
+                                stepNumber={displayNumberOf(step.step_number)}
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
+                                isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
                                 onDirtyChange={setIsActiveStepDirty}
                             />
                         )}
@@ -356,6 +423,10 @@ const AgreementProcurementTracker = ({ agreement }) => {
                                 handleSetCompletedStepNumber={handleSetCompletedStepNumber}
                                 isReadOnly={isProcurementTeamOnly}
                                 onDirtyChange={setIsActiveStepDirty}
+                                isContractMod={isContractMod}
+                                defaultCompletedBy={defaultCompletedBy}
+                                defaultDateCompleted={defaultDateCompleted}
+                                stepNumber={displayNumberOf(step.step_number)}
                             />
                         )}
                     </StepBuilderAccordion>

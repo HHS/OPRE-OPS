@@ -812,4 +812,73 @@ describe("useProcurementTrackerStepOne", () => {
             expect(result.current.selectedUser).toEqual({ id: 1 });
         });
     });
+
+    describe("Completion defaults (a contract mod's tracker)", () => {
+        const defaultUser = { id: 7, full_name: "Signed In User" };
+        const renderWithDefaults = () =>
+            renderHook(() =>
+                useProcurementTrackerStepOne(
+                    mockStepOneData,
+                    mockHandleSetCompletedStepNumber,
+                    true,
+                    undefined,
+                    defaultUser,
+                    "12/17/2026"
+                )
+            );
+
+        it("pre-selects the user and date without marking the step as changed", () => {
+            const { result } = renderWithDefaults();
+
+            expect(result.current.selectedUser).toEqual(defaultUser);
+            expect(result.current.step1DateCompleted).toBe("12/17/2026");
+            expect(result.current.hasChanges).toBe(false);
+        });
+
+        it("marks the step as changed once another user is picked", () => {
+            const { result } = renderWithDefaults();
+
+            act(() => {
+                result.current.setSelectedUser({ id: 8, full_name: "Someone Else" });
+            });
+
+            expect(result.current.hasChanges).toBe(true);
+        });
+
+        it("sends the pre-selected user and date when the step is completed", async () => {
+            mockPatchStepOne.mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
+            const { result } = renderWithDefaults();
+
+            await act(async () => {
+                await result.current.handleStep1Complete(1);
+            });
+
+            expect(mockPatchStepOne).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    data: expect.objectContaining({
+                        task_completed_by: 7
+                    })
+                })
+            );
+            expect(formatDateForApi).toHaveBeenCalledWith("12/17/2026");
+        });
+
+        it("restores the defaults on cancel", () => {
+            const { result } = renderWithDefaults();
+
+            act(() => {
+                result.current.setSelectedUser({ id: 8, full_name: "Someone Else" });
+                result.current.setStep1DateCompleted("12/01/2026");
+            });
+            act(() => {
+                result.current.cancelModalStep1();
+            });
+            act(() => {
+                result.current.modalProps.handleConfirm();
+            });
+
+            expect(result.current.selectedUser).toEqual(defaultUser);
+            expect(result.current.step1DateCompleted).toBe("12/17/2026");
+        });
+    });
 });

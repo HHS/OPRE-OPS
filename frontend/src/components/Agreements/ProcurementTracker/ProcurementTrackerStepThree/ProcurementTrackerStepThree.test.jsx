@@ -1493,11 +1493,13 @@ describe("ProcurementTrackerStepThree", () => {
             // Verify component renders without errors with new props
             expect(screen.getByRole("button", { name: /complete step 3/i })).toBeInTheDocument();
 
-            // Verify the hook is called with handleSetCompletedStepNumber (third arg is onDirtyChange, optional)
+            // Verify the hook is called with handleSetCompletedStepNumber (onDirtyChange and the completion defaults are optional)
             expect(useProcurementTrackerStepThree).toHaveBeenCalledWith(
                 mockStepData,
                 mockHandleSetCompletedStepNumber,
-                undefined
+                undefined,
+                undefined,
+                ""
             );
         });
 
@@ -2098,6 +2100,85 @@ describe("ProcurementTrackerStepThree", () => {
 
             expect(screen.getByText(/Solicitation is closed to vendors/i)).toBeInTheDocument();
             expect(screen.getAllByTestId("term-tag").length).toBeGreaterThan(0);
+        });
+    });
+
+    describe("Contract mod wording", () => {
+        const MOD_TEXT =
+            "The vendor will review the modification package and send back the budget and any edits or questions. The COR and Contracting Officer will answer the questions and make edits if needed, then the COR will check this step as complete.";
+
+        const renderStep = (stepStatus, props = {}) =>
+            render(
+                <ProcurementTrackerStepThree
+                    stepStatus={stepStatus}
+                    stepThreeData={mockStepData}
+                    authorizedUsers={mockAllUsers}
+                    isActiveStep={true}
+                    isDisabled={false}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("shows the mod's instructions on the %s step", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.queryByText(/on the street/)).not.toBeInTheDocument();
+        });
+
+        it("uses Clarification & Review's checkbox wording on the mod's step (OPS-6712)", () => {
+            renderStep("ACTIVE");
+
+            expect(
+                screen.getByLabelText(
+                    "The vendor's questions have been answered and any edits to the modification package have been made"
+                )
+            ).toBeInTheDocument();
+            expect(screen.queryByLabelText(/The Solicitation is closed to vendors/)).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("doesn't ask for a solicitation period on the mod's %s step (OPS-6712)", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.queryByText(/Solicitation Period/)).not.toBeInTheDocument();
+        });
+
+        const completeWithoutSolicitationDates = (isContractMod) => {
+            useProcurementTrackerStepThree.mockReturnValue({
+                ...defaultHookReturn,
+                isSolicitationClosed: true,
+                selectedUser: { id: 123 },
+                step3DateCompleted: "01/15/2024",
+                solicitationPeriodStartDate: "",
+                solicitationPeriodEndDate: ""
+            });
+            renderStep("ACTIVE", { isContractMod });
+            return screen.getByRole("button", { name: /complete step 3/i });
+        };
+
+        it("can be completed without solicitation dates on a contract mod (OPS-6712)", () => {
+            expect(completeWithoutSolicitationDates(true)).toBeEnabled();
+        });
+
+        it("still needs solicitation dates to complete an initial award's step", () => {
+            expect(completeWithoutSolicitationDates(false)).toBeDisabled();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            renderStep("ACTIVE", { isContractMod: false });
+
+            expect(screen.getByText(/on the street/)).toBeInTheDocument();
+            expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
         });
     });
 });

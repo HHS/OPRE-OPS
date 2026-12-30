@@ -1,6 +1,6 @@
 import React from "react";
 import { vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import SimpleAlert from "./SimpleAlert";
 
 // An alert whose close button really closes it, the way callers wire setIsAlertVisible.
@@ -319,5 +319,38 @@ describe("SimpleAlert", () => {
 
         expect(document.body).toHaveFocus();
         expect(screen.getByRole("button", { name: "After" })).not.toHaveFocus();
+    });
+
+    describe("paragraph spacing", () => {
+        const message = "First paragraph.\n\n**Notes:** line one\nline two";
+
+        it("adds no blank line between paragraphs", () => {
+            render(
+                <SimpleAlert
+                    type="success"
+                    heading="Saved"
+                    message={message}
+                />
+            );
+
+            const text = screen.getByText((_, element) => element?.classList.contains("usa-alert__text") ?? false);
+            expect(text).not.toHaveStyle({ whiteSpace: "pre-wrap" });
+            expect(within(text).getAllByRole("paragraph")).toHaveLength(2);
+        });
+
+        it("keeps the line breaks inside a paragraph", () => {
+            render(
+                <SimpleAlert
+                    type="success"
+                    heading="Saved"
+                    message={message}
+                />
+            );
+
+            const notes = screen.getAllByRole("paragraph")[1];
+            expect(notes).toHaveStyle({ whiteSpace: "pre-wrap" });
+            expect(notes).toHaveTextContent("Notes: line one line two", { normalizeWhitespace: true });
+            expect(notes.textContent).toBe("Notes: line one\nline two");
+        });
     });
 });

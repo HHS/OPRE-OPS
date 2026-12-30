@@ -15,17 +15,31 @@ import useSaveNotes from "../useSaveNotes";
  * Custom hook to manage the state and logic for Procurement Tracker Step Two.
  * @param {ProcurementTrackerPreSolicitationStep | undefined} stepTwoData - The data for step two of the procurement tracker.
  * @param {Function} handleSetCompletedStepNumber - Function to set the completed step number.
+ * @param {import("../../../../types/UserTypes").SafeUser} [defaultCompletedBy] - Pre-selects this user as Task Completed By.
+ * @param {string} [defaultDateCompleted] - Pre-fills Date Completed (MM/DD/YYYY).
  */
 export default function useProcurementTrackerStepTwo(
     stepTwoData,
     handleSetCompletedStepNumber,
-    onDirtyChange = undefined
+    onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = ""
 ) {
     const [isPreSolicitationPackageFinalized, setIsPreSolicitationPackageFinalized] = React.useState(false);
     const [draftSolicitationDate, setDraftSolicitationDate] = React.useState("");
-    const [selectedUser, setSelectedUser] = React.useState({});
+    const [selectedUser, setSelectedUser] = React.useState(defaultCompletedBy ?? {});
+    // Pre-select the user filling out the tracker; they can still pick someone else.
+    React.useEffect(() => {
+        if (defaultCompletedBy) setSelectedUser(defaultCompletedBy);
+    }, [defaultCompletedBy]);
+    // The suite is shared by every tracker; clear it on unmount so an error left on one
+    // agreement can't disable Complete on the next, where its field may be hidden.
+    React.useEffect(() => () => suite.reset(), []);
     const [targetCompletionDate, setTargetCompletionDate] = React.useState("");
-    const [step2DateCompleted, setStep2DateCompleted] = React.useState("");
+    const [step2DateCompleted, setStep2DateCompleted] = React.useState(defaultDateCompleted);
+    React.useEffect(() => {
+        if (defaultDateCompleted) setStep2DateCompleted(defaultDateCompleted);
+    }, [defaultDateCompleted]);
     const [revisedTargetDate, setRevisedTargetDate] = React.useState("");
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({
@@ -90,9 +104,9 @@ export default function useProcurementTrackerStepTwo(
     const hasChanges = Boolean(
         isPreSolicitationPackageFinalized ||
         draftSolicitationDate ||
-        selectedUser?.id ||
+        (selectedUser?.id && selectedUser.id !== defaultCompletedBy?.id) ||
         targetCompletionDate ||
-        step2DateCompleted ||
+        (step2DateCompleted && step2DateCompleted !== defaultDateCompleted) ||
         revisedTargetDate ||
         step2Notes.trim() !== (stepTwoData?.notes ?? "").trim()
     );
@@ -163,9 +177,14 @@ export default function useProcurementTrackerStepTwo(
             status: "COMPLETED",
             task_completed_by: selectedUser.id,
             date_completed: formatDateForApi(step2DateCompleted),
-            notes: step2Notes.trim(),
-            draft_solicitation_date: formatDateForApi(draftSolicitationDate)
+            notes: step2Notes.trim()
         };
+
+        // Send the date only if one was entered: a contract mod has no field for it (OPS-6712), and an
+        // empty value would clear a date already saved on the step.
+        if (draftSolicitationDate) {
+            payload.draft_solicitation_date = formatDateForApi(draftSolicitationDate);
+        }
 
         // Only include target_completion_date if it hasn't been set yet
         if (!stepTwoData?.target_completion_date) {
@@ -197,9 +216,9 @@ export default function useProcurementTrackerStepTwo(
     const cancelStepTwo = () => {
         setIsPreSolicitationPackageFinalized(false);
         setDraftSolicitationDate("");
-        setSelectedUser({});
+        setSelectedUser(defaultCompletedBy ?? {});
         setTargetCompletionDate("");
-        setStep2DateCompleted("");
+        setStep2DateCompleted(defaultDateCompleted);
         // No argument: restore the last committed note. Passing the raw
         // stepTwoData?.notes prop would wipe a just-saved note during the window
         // before the invalidation refetch lands.

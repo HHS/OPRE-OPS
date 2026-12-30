@@ -67,7 +67,7 @@ The test suite covers the following endpoint categories:
 
 #### Core Entities (High Traffic)
 - **Users** - User management and authentication
-- **CANs** - Contract Account Numbers (funding sources)
+- **CANs** - Common Accounting Numbers (funding sources)
 - **Agreements** - Contracts and grants
 - **Projects** - Organizational project units
 - **Portfolios** - Top-level organizational structure

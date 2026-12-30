@@ -7,7 +7,12 @@
       "mcp__playwright__browser_wait_for",
       "mcp__playwright__browser_take_screenshot",
       "mcp__playwright__browser_snapshot",
-      "mcp__playwright__browser_console_messages"
+      "mcp__playwright__browser_console_messages",
+      "mcp__playwright__browser_start_video",
+      "mcp__playwright__browser_stop_video",
+      "mcp__playwright__browser_video_chapter",
+      "mcp__playwright__browser_video_show_actions",
+      "mcp__playwright__browser_video_hide_actions"
     ],
     "deny": [
       "mcp__figma__create_new_file",
@@ -23,7 +28,13 @@
       "mcp__plugin_figma_figma__add_code_connect_map",
       "mcp__plugin_figma_figma__send_code_connect_mappings",
       "mcp__plugin_figma_figma__upload_assets",
-      "mcp__plugin_figma_figma__use_figma"
+      "mcp__plugin_figma_figma__use_figma",
+      "mcp__playwright__browser_annotate",
+      "mcp__playwright__browser_start_recording",
+      "mcp__playwright__browser_stop_recording",
+      "mcp__playwright__browser_resume",
+      "mcp__playwright__browser_start_tracing",
+      "mcp__playwright__browser_stop_tracing"
     ]
   },
   "hooks": {

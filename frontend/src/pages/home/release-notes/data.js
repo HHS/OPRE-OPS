@@ -6,6 +6,61 @@ NOTE: types of changes are 'New Feature', 'Improvements', 'Fixes'
 */
 export const data = [
     {
+        releaseDate: "2026-12-16",
+        version: "1.529.0",
+        changes: [
+            {
+                id: "0001",
+                subject: "Division & Staffing filter",
+                type: "New Feature",
+                description:
+                    "You can now filter the Agreements and Budget Lines lists by division or by COR with the new Division & Staffing filter. Pick a whole division, specific people, or both, so it's easier to find the information you're looking for."
+            },
+            {
+                id: "0002",
+                subject: "Award & Modification History",
+                type: "New Feature",
+                description:
+                    "We added Award & Modifications History to the Award & Modifications tab which will provide you with details on the initial award and any modifications for selected contracts and AAs."
+            },
+            {
+                id: "0003",
+                subject: "Filters stay applied",
+                type: "Improvements",
+                description:
+                    "Your selected filters and fiscal year on all list pages now stay applied as you move around OPS."
+            },
+            {
+                id: "0004",
+                subject: "Agreement nicknames",
+                type: "Improvements",
+                description:
+                    "Tables, dropdowns, filters and notifications now show an agreement's nickname instead of its full title. You'll still see the full title on the agreement's details page."
+            },
+            {
+                id: "0005",
+                subject: "Smoother tab switching",
+                type: "Improvements",
+                description:
+                    "Switching tabs keeps your scroll position, no longer bringing you back to the top of the page."
+            },
+            {
+                id: "0006",
+                subject: "Exporting OBE (Overcome by Events) budget lines",
+                type: "Fixes",
+                description:
+                    "We fixed a bug where exporting an agreement's budget lines left out OBE budget lines. They're now included to better match what you see in OPS."
+            },
+            {
+                id: "0007",
+                subject: "Grant numbers on budget lines",
+                type: "Fixes",
+                description:
+                    "We fixed a bug where a budget line could lose its grant number after you saved changes to the agreement."
+            }
+        ]
+    },
+    {
         releaseDate: "2026-11-05",
         version: "1.506.3",
         changes: [

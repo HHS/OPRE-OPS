@@ -1740,47 +1740,72 @@ def test_add_history_events_allows_events_outside_time_window(loaded_db, app_ctx
     assert final_count == initial_count + 2, "Should add both events outside time window"
 
 
-def test_add_history_events_deduplicates_with_different_ops_event_ids(loaded_db, app_ctx):
-    """Test that duplicates with different ops_event_ids are still caught."""
+def test_add_history_events_keeps_matching_entries_from_different_ops_events(loaded_db, app_ctx):
+    """Two saves are two entries even when their messages match within a minute (OPS-6674),
+    for example an amount changed A->B, back to A, then to B again."""
 
-    event_1 = OpsEvent(event_type=OpsEventType.CREATE_BLI, event_status=OpsEventStatus.SUCCESS, event_details={})
-    event_2 = OpsEvent(event_type=OpsEventType.CREATE_BLI, event_status=OpsEventStatus.SUCCESS, event_details={})
+    event_1 = OpsEvent(event_type=OpsEventType.UPDATE_BLI, event_status=OpsEventStatus.SUCCESS, event_details={})
+    event_2 = OpsEvent(event_type=OpsEventType.UPDATE_BLI, event_status=OpsEventStatus.SUCCESS, event_details={})
     loaded_db.add_all([event_1, event_2])
     loaded_db.commit()
 
-    # Same content but different ops_event_ids
-    event1 = AgreementHistory(
-        agreement_id=1,
-        agreement_id_record=1,
-        ops_event_id=event_1.id,  # Different
-        history_title="Test Event",
-        history_message="Duplicate message",
-        timestamp=timestamp,
-        history_type=AgreementHistoryType.BUDGET_LINE_ITEM_CREATED,
-    )
-
-    event2 = AgreementHistory(
-        agreement_id=1,
-        agreement_id_record=1,
-        ops_event_id=event_2.id,  # Different
-        history_title="Test Event",
-        history_message="Duplicate message",
-        timestamp=timestamp,
-        history_type=AgreementHistoryType.BUDGET_LINE_ITEM_CREATED,
-    )
+    entries = [
+        AgreementHistory(
+            agreement_id=1,
+            agreement_id_record=1,
+            ops_event_id=ops_event.id,
+            history_title="Change to Amount",
+            history_message="Same message",
+            timestamp=timestamp,
+            history_type=AgreementHistoryType.BUDGET_LINE_ITEM_UPDATED,
+        )
+        for ops_event in (event_1, event_2)
+    ]
 
     initial_count = loaded_db.query(AgreementHistory).filter(AgreementHistory.agreement_id_record == 1).count()
 
-    add_history_events([event1, event2], loaded_db)
+    add_history_events(entries, loaded_db)
     loaded_db.flush()
 
     final_count = loaded_db.query(AgreementHistory).filter(AgreementHistory.agreement_id_record == 1).count()
+    assert final_count == initial_count + 2, "Each event's entry should be kept"
 
-    assert final_count == initial_count + 1, "Should deduplicate even with different ops_event_ids"
+    loaded_db.rollback()
+    loaded_db.delete(loaded_db.get(OpsEvent, event_1.id))
+    loaded_db.delete(loaded_db.get(OpsEvent, event_2.id))
+    loaded_db.commit()
 
-    # Clean up
-    loaded_db.delete(event_1)
-    loaded_db.delete(event_2)
+
+def test_add_history_events_drops_a_repeat_from_the_same_ops_event(loaded_db, app_ctx):
+    """The same event handled twice still writes one entry."""
+
+    ops_event = OpsEvent(event_type=OpsEventType.UPDATE_BLI, event_status=OpsEventStatus.SUCCESS, event_details={})
+    loaded_db.add(ops_event)
+    loaded_db.commit()
+
+    entries = [
+        AgreementHistory(
+            agreement_id=1,
+            agreement_id_record=1,
+            ops_event_id=ops_event.id,
+            history_title="Change to Amount",
+            history_message="Same message",
+            timestamp=timestamp,
+            history_type=AgreementHistoryType.BUDGET_LINE_ITEM_UPDATED,
+        )
+        for _ in range(2)
+    ]
+
+    initial_count = loaded_db.query(AgreementHistory).filter(AgreementHistory.agreement_id_record == 1).count()
+
+    add_history_events(entries, loaded_db)
+    loaded_db.flush()
+
+    final_count = loaded_db.query(AgreementHistory).filter(AgreementHistory.agreement_id_record == 1).count()
+    assert final_count == initial_count + 1, "A repeat from the same event should be dropped"
+
+    loaded_db.rollback()
+    loaded_db.delete(loaded_db.get(OpsEvent, ops_event.id))
     loaded_db.commit()
 
 

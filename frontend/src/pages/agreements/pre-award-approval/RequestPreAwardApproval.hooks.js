@@ -62,9 +62,16 @@ export default function useRequestPreAwardApproval(agreementId) {
         grantNumbers,
         groupedBudgetLinesByServicesComponent,
         preAwardMemoDocuments,
+        activeTracker,
         step4,
-        step5
+        step5,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     } = usePreAwardApprovalData(agreementId);
+
+    // A contract mod calls this step Pre-Execution (OPS-6712).
+    const approvalName = isContractMod ? "Pre-Execution" : "Pre-Award";
 
     // Check if approval is pending (requested but not yet approved or declined)
     // This is used for both the banner and disabling buttons
@@ -83,11 +90,15 @@ export default function useRequestPreAwardApproval(agreementId) {
     // True when ANY BLI has a pending change request — blocks submission and shows the alert.
     const hasBLIInReview = agreement?.budget_line_items?.some((/** @type {any} */ bli) => bli.in_review) ?? false;
 
-    // Check if Step 4 (Evaluation) is done: completed, or skipped because this cycle doesn't need it
-    // (an As-Is contract mod skips steps 2-4, OPS-6513). Mirrors the backend's
-    // Step4CompletionRequiredForApprovalRequestRule.
-    const isStep4Completed =
-        step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
+    // The steps before Pre-Award are done: Step 4 (Evaluation) is completed, or it's skipped (every
+    // contract mod skips it, OPS-6712) and each earlier step is completed or skipped. Mirrors the
+    // backend's Step4CompletionRequiredForApprovalRequestRule.
+    const isDone = (/** @type {any} */ step) =>
+        step?.status === PROCUREMENT_STEP_STATUS.COMPLETED || step?.status === PROCUREMENT_STEP_STATUS.SKIPPED;
+    const arePrerequisiteStepsDone =
+        step4?.status === PROCUREMENT_STEP_STATUS.COMPLETED ||
+        (step4?.status === PROCUREMENT_STEP_STATUS.SKIPPED &&
+            (activeTracker?.steps ?? []).every((/** @type {any} */ step) => step.step_number >= 4 || isDone(step)));
 
     // Only PLANNED and IN_EXECUTION budget lines require pre-award validation.
     // DRAFT lines aren't yet committed for approval; OBLIGATED lines have already
@@ -186,8 +197,8 @@ export default function useRequestPreAwardApproval(agreementId) {
         if (blocker.state === "blocked") {
             setShowModal(true);
             setModalProps({
-                heading: "Are you sure you want to cancel your pre-award request? Your progress will not be saved.",
-                actionButtonText: "Cancel Pre-Award",
+                heading: `Are you sure you want to cancel your ${approvalName.toLowerCase()} request? Your progress will not be saved.`,
+                actionButtonText: `Cancel ${approvalName}`,
                 secondaryButtonText: "Continue editing",
                 handleConfirm: () => {
                     setShowModal(false);
@@ -202,7 +213,7 @@ export default function useRequestPreAwardApproval(agreementId) {
                 }
             });
         }
-    }, [blocker.state, blocker]);
+    }, [blocker.state, blocker, approvalName]);
 
     const handleFileChange = (/** @type {any} */ e) => {
         const file = e.target.files[0];
@@ -290,9 +301,13 @@ export default function useRequestPreAwardApproval(agreementId) {
             });
             setAlert({
                 type: "success",
-                heading: "Agreement Sent to Pre-Award Approval",
-                message:
-                    "This agreement has been successfully sent to your Division Director to review. After it's approved, the Budget Team will submit the requisition, and then you can upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS).",
+                // A contract mod's copy comes from the Figma "COR Request Submitted" frame (OPS-6513).
+                heading: isContractMod
+                    ? "Agreement Modification Sent to Pre-Execution Approval"
+                    : "Agreement Sent to Pre-Award Approval",
+                message: isContractMod
+                    ? "This agreement has been successfully sent to your Division Director to review. After it's approved, you can continue your progress in the Procurement Tracker."
+                    : "This agreement has been successfully sent to your Division Director to review. After it's approved, the Budget Team will submit the requisition, and then you can upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS).",
                 redirectUrl: `/agreements/${agreementId}/procurement-tracker`
             });
         } catch {
@@ -304,8 +319,8 @@ export default function useRequestPreAwardApproval(agreementId) {
     const handleCancel = () => {
         setShowModal(true);
         setModalProps({
-            heading: "Are you sure you want to cancel your pre-award request? Your progress will not be saved.",
-            actionButtonText: "Cancel Pre-Award",
+            heading: `Are you sure you want to cancel your ${approvalName.toLowerCase()} request? Your progress will not be saved.`,
+            actionButtonText: `Cancel ${approvalName}`,
             secondaryButtonText: "Continue editing",
             handleConfirm: () => {
                 setShowModal(false);
@@ -356,7 +371,7 @@ export default function useRequestPreAwardApproval(agreementId) {
         isApprovalPending,
         hasApprovalBeenRequested,
         hasBLIInReview,
-        isStep4Completed,
+        arePrerequisiteStepsDone,
         showModal,
         setShowModal,
         modalProps,
@@ -365,6 +380,9 @@ export default function useRequestPreAwardApproval(agreementId) {
         hasBLIError,
         pageErrors,
         isAlertActive,
-        setIsAlertActive
+        setIsAlertActive,
+        isContractMod,
+        awardRecord,
+        modificationRecord
     };
 }

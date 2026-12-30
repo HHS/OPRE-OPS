@@ -26,7 +26,30 @@ import { PROCUREMENT_STEP_STATUS } from "../ProcurementTracker.constants";
  * @property {import("../../../../types/BudgetLineTypes").BudgetLine[] | undefined} [budgetLineItems] - Array of budget line items
  * @property {((stepNumber: number) => void) | undefined} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's instructions use the modification wording
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
+ * @property {number} [stepNumber=6] - The step's displayed number (3 on an As-Is contract mod's tracker)
  */
+
+const MOD_INSTRUCTIONS =
+    "Once the COR receives the signed award from the Procurement Shop, they will send the award document to the Budget Team, update CLINs as they appear in the award if needed, and check this step as complete. The Budget Team will confirm all entries are correct before changing the agreement to Awarded in OPS, which also moves executing budget lines to obligated status.";
+
+const STEP_COPY = {
+    award: {
+        targetDateHint: "mm/dd/yyyy",
+        instructions:
+            "Once you receive the signed award, please send it to the Budget Team and click Request Award Approval below. During this process you will add CLINs, and update the Vendor and Vendor Type. The budget team will review everything has been entered correctly before changing the agreement to Awarded in OPS. Enter the Target Completion Date as the date you expect to receive the signed award, and once you Request Award Approval, check this step as complete.",
+        completedInstructions:
+            "Once you receive the signed award, please send it to the Budget Team and click Request Award Approval below. During this process you will add CLINs, and update the Vendor and Vendor Type. The budget team will review everything has been entered correctly before changing the agreement to Awarded in OPS."
+    },
+    mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
+        instructions: MOD_INSTRUCTIONS,
+        // Not in the designs: the completed view repeats the active step's instructions.
+        completedInstructions: MOD_INSTRUCTIONS
+    }
+};
 
 /**
  * @component
@@ -44,8 +67,13 @@ const ProcurementTrackerStepSix = ({
     budgetLineItems,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
-    isReadOnly = false
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
+    isReadOnly = false,
+    isContractMod = false,
+    stepNumber = 6
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const navigateToApproval = useNavigateToApproval({
         agreementId,
         agreementName,
@@ -80,7 +108,13 @@ const ProcurementTrackerStepSix = ({
         handleSaveNotes,
         isStepPatchInFlight,
         handleStepSixComplete
-    } = useProcurementTrackerStepSix(stepSixData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepSix(
+        stepSixData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Disabled flags for form controls
     const isApprovalRequested =
@@ -138,13 +172,7 @@ const ProcurementTrackerStepSix = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <>
-                        <p className="margin-top-0">
-                            Once you receive the signed award, please send it to the Budget Team and click Request Award
-                            Approval below. During this process you will add CLINs, and update the Vendor and Vendor
-                            Type. The budget team will review everything has been entered correctly before changing the
-                            agreement to Awarded in OPS. Enter the Target Completion Date as the date you expect to
-                            receive the signed award, and once you Request Award Approval, check this step as complete.
-                        </p>
+                        <p className="margin-top-0">{copy.instructions}</p>
 
                         <div className="display-flex flex-align-end margin-bottom-2">
                             {stepSixTargetCompletionDateLabel ? (
@@ -159,7 +187,8 @@ const ProcurementTrackerStepSix = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
+                                        keepInputWidth
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {
@@ -211,8 +240,8 @@ const ProcurementTrackerStepSix = ({
                             >
                                 <div className="usa-alert__body">
                                     <p className="usa-alert__text">
-                                        This agreement has been submitted for Award Approval. Please complete step 6
-                                        below.
+                                        This agreement{isContractMod ? " modification" : ""} has been submitted for
+                                        Award Approval. Please complete step {stepNumber} below.
                                     </p>
                                 </div>
                             </div>
@@ -241,7 +270,7 @@ const ProcurementTrackerStepSix = ({
                             </div>
 
                             {/* Task Completed By and Date Completed */}
-                            <div className="display-flex flex-align-center">
+                            <div className="display-flex flex-align-end">
                                 <UsersComboBox
                                     className="width-card-lg margin-top-5"
                                     selectedUser={selectedUser}
@@ -311,7 +340,7 @@ const ProcurementTrackerStepSix = ({
                                     }
                                     data-cy="complete-step-6"
                                 >
-                                    {isSubmitting ? "Completing..." : "Complete Step 6"}
+                                    {isSubmitting ? "Completing..." : `Complete Step ${stepNumber}`}
                                 </button>
                             </div>
                         </fieldset>
@@ -321,12 +350,7 @@ const ProcurementTrackerStepSix = ({
             {/* State 3: Completed Non-ReadOnly View */}
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        Once you receive the signed award, please send it to the Budget Team and click Request Award
-                        Approval below. During this process you will add CLINs, and update the Vendor and Vendor Type.
-                        The budget team will review everything has been entered correctly before changing the agreement
-                        to Awarded in OPS.
-                    </p>
+                    <p>{copy.completedInstructions}</p>
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}

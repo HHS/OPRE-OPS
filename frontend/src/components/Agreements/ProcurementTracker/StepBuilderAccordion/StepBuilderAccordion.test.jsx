@@ -48,6 +48,21 @@ describe("StepBuilderAccordion", () => {
         expect(screen.getByTestId("step-builder-heading-5")).toHaveTextContent(/2\s+of\s+3\s+Pre Award/);
     });
 
+    it("shows the given label instead of the step type's name (OPS-6712)", () => {
+        render(
+            <StepBuilderAccordion
+                step={{ ...baseStep, id: 2, step_number: 2, step_type: "PRE_SOLICITATION" }}
+                totalSteps={5}
+                label="Review & Submit to Vendor"
+            />
+        );
+
+        expect(screen.getByTestId("step-builder-heading-2")).toHaveTextContent(
+            /2\s+of\s+5\s+Review & Submit to Vendor/
+        );
+        expect(screen.queryByText("Pre Solicitation")).not.toBeInTheDocument();
+    });
+
     it("maps COMPLETED status to completed heading class", () => {
         render(
             <StepBuilderAccordion

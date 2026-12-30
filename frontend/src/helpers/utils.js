@@ -84,13 +84,21 @@ export const formatDateNeeded = (dateNeeded, isObe = false) => {
 
 /**
  * Formats a date string into a date string in the format MMM DD, YYYY ie May 19, 2023.
+ * A plain date ("2023-05-19") is shown as written. A timestamp ("2023-05-19T21:05:52") is a UTC
+ * moment from the backend, so it's shown on the user's local calendar day; one with no timezone is
+ * read as UTC.
  * @param {string} date - The date string to format. This parameter is required.
  * @returns {string|null} The formatted date string or null if date is null/undefined.
  * @example formatDateToMonthDayYear("2023-05-19")
  */
 export const formatDateToMonthDayYear = (date) => {
     if (!date) return null;
-    return new Date(date).toLocaleString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+    const options = { month: "long", day: "numeric", year: "numeric" };
+    if (typeof date === "string" && date.includes("T")) {
+        const hasTimezone = /(Z|[+-]\d{2}:?\d{2})$/.test(date);
+        return new Date(hasTimezone ? date : `${date}Z`).toLocaleString("en-US", options);
+    }
+    return new Date(date).toLocaleString("en-US", { ...options, timeZone: "UTC" });
 };
 
 // List of BLI statuses which are considered Draft, this used to include UNDER_REVIEW which no longer exists

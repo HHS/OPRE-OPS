@@ -284,7 +284,7 @@ The production environment performance test executed two distinct load scenarios
 
 **Note:** Budget line items filtering endpoint is the slowest - potential optimization target.
 
-#### CANs (Contract Account Numbers)
+#### CANs (Common Accounting Numbers)
 | Endpoint | Baseline Avg | Normal Load Avg | Requests (Normal) |
 |----------|--------------|-----------------|-------------------|
 | `/api/v1/cans/` | 434ms | 796ms | 105 |

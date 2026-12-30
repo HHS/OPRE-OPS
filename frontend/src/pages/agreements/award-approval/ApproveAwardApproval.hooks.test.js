@@ -12,6 +12,7 @@ vi.mock("../../../api/opsAPI", () => ({
     useGetGrantNumbersListQuery: vi.fn(),
     useUpdateProcurementTrackerStepMutation: vi.fn(),
     useGetDocumentsByAgreementIdQuery: vi.fn(),
+    useGetAgreementAwardHistoryByIdQuery: () => ({ data: undefined }),
     useGetProcurementTrackersByAgreementIdQuery: vi.fn()
 }));
 
@@ -311,7 +312,47 @@ describe("useApproveAwardApproval — handleApprove", () => {
 
         expect(setAlert).toHaveBeenCalledWith(
             expect.objectContaining({
+                heading: "Agreement Approved for Award",
                 message: 'Agreement "Study &lt;b&gt;pilot&lt;/b&gt; &amp; Co" has been successfully approved for Award.'
+            })
+        );
+    });
+
+    it("uses the modification wording for a contract mod's award (OPS-6513)", async () => {
+        const mockUpdate = vi.fn().mockReturnValue({ unwrap: vi.fn().mockResolvedValue({}) });
+        useUpdateProcurementTrackerStepMutation.mockReturnValue([mockUpdate, {}]);
+        const setAlert = vi.fn();
+        useAlert.mockReturnValue({ setAlert });
+        useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({
+            data: {
+                data: [
+                    {
+                        status: "ACTIVE",
+                        award_type: "MODIFICATION",
+                        agreement_mod_id: 4,
+                        budget_line_item_ids: [],
+                        steps: [mockStep6]
+                    }
+                ]
+            }
+        });
+
+        const { result } = setup();
+
+        act(() => {
+            result.current.setObligatedDate("09/30/2024");
+        });
+        act(() => {
+            result.current.handleApprove();
+        });
+        await act(async () => {
+            await result.current.modalProps.handleConfirm();
+        });
+
+        expect(setAlert).toHaveBeenCalledWith(
+            expect.objectContaining({
+                heading: "Agreement Modification Approved for Award",
+                message: 'Agreement "Test Agreement" modification has been successfully approved for Award.'
             })
         );
     });

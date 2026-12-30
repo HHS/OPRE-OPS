@@ -26,9 +26,54 @@ import { PROCUREMENT_STEP_STATUS, ProcurementTrackerPreAwardApprovalStatus } fro
  * @property {string} [agreementName] - The agreement name, shown in the approval page's breadcrumb
  * @property {import("../../../../types/BudgetLineTypes").BudgetLine[] | undefined} [budgetLineItems] - Array of budget line items
  * @property {number} [previousStepNumber=4] - The displayed number of the step before Pre-Award (1 on an As-Is contract mod's tracker)
+ * @property {number} [stepNumber=5] - The step's displayed number (2 on an As-Is contract mod's tracker)
  * @property {((stepNumber: number) => void) | undefined} [handleSetCompletedStepNumber] - Optional callback to set completed step number
  * @property {boolean} [isReadOnly] - Whether to render in read-only mode (plain text, no form controls)
+ * @property {boolean} [isContractMod] - A contract mod's tracker: the step's text and alerts use the
+ *   modification copy from the Figma "Step 2 - Pre-Award" frames (OPS-6513)
+ * @property {SafeUser} [defaultCompletedBy] - Pre-selected as Task Completed By
+ * @property {string} [defaultDateCompleted] - Pre-filled Date Completed (MM/DD/YYYY)
  */
+
+/** The step's copy for the initial award and for a contract mod (OPS-6513). */
+const STEP_COPY = {
+    award: {
+        targetDateHint: "mm/dd/yyyy",
+        instructions: [
+            "All agreements need Pre-Award Approval before the Final Consensus Memo can be sent to the Procurement Shop. Review the Vendor Price Sheet and make any edits or budget line status changes as needed. After final edits are approved by the Division Director(s), come back here and click Request Pre-Award Approval.",
+            "Once you receive Pre-Award Approval, and the Budget Team submits the requisition, upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and check this step as complete. If you have a target completion date for when the Final Consensus Memo will be sent, enter it below."
+        ],
+        completed:
+            "The Agreement was edited to match the Vendor Price Sheet and any final Budget Changes were approved, if needed. Pre-Award Approval was received and the Final Consensus Memo has been sent to the HHS Consolidated Acquisition Solution (HCAS).",
+        checkbox:
+            "The Agreement was edited to match the Vendor Price Sheet and any final Budget Changes were approved, if needed. I received Pre-Award Approval and the Final Consensus Memo has been sent to the HHS Consolidated Acquisition Solution (HCAS).",
+        declined:
+            "This agreement has been declined for Pre-Award. Please do not upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS) until changes have been made and re-submitted for approval above.",
+        inReview: "This agreement is In Review for Pre-Award Approval. Edits or changes cannot be made at this time.",
+        approved:
+            "This agreement has been approved for Pre-Award. Please upload the Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and continue your progress in the Procurement Tracker.",
+        approvalName: "Pre-Award Approval"
+    },
+    mod: {
+        targetDateHint: "The date you expect this step to be completed (mm/dd/yyyy)",
+        instructions: [
+            "The COR will make any edits or budget line status changes in OPS as needed to reflect the expected modification award. The COR will submit a requisition request via email to their Division Director, who will then submit it through ORBIT. Once the Budget Team submits the funded requisition to the Procurement Shop, this step will be complete."
+        ],
+        // Not in the designs: the checkbox statement, in the past tense, as the initial award's does.
+        completed:
+            "Any needed edits or budget line status changes were made in OPS and the requisition request was sent to the Division Director. The Budget Team has submitted the funded requisition to the Procurement Shop.",
+        checkbox:
+            "I made any needed edits or budget line status changes in OPS and sent the requisition request to my Division Director. The Budget Team has submitted the funded requisition to the Procurement Shop.",
+        declined:
+            "This agreement modification has been declined for Pre-Execution. Please make any necessary changes and resubmit for approval above.",
+        inReview:
+            "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time.",
+        approved:
+            "This agreement modification has been approved for Pre-Execution. The Division Director has approved and the Budget Team has submitted the requisition. Please continue your progress in the Procurement Tracker.",
+        // A contract mod's step 5 is Pre-Execution (OPS-6712).
+        approvalName: "Pre-Execution Approval"
+    }
+};
 
 /**
  * @component
@@ -45,10 +90,15 @@ const ProcurementTrackerStepFive = ({
     agreementName,
     budgetLineItems,
     previousStepNumber = 4,
+    stepNumber = 5,
     handleSetCompletedStepNumber,
     onDirtyChange = undefined,
-    isReadOnly = false
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = "",
+    isReadOnly = false,
+    isContractMod = false
 }) => {
+    const copy = isContractMod ? STEP_COPY.mod : STEP_COPY.award;
     const navigateToApproval = useNavigateToApproval({
         agreementId,
         agreementName,
@@ -82,7 +132,13 @@ const ProcurementTrackerStepFive = ({
         handleSaveNotes,
         isStepPatchInFlight,
         handleStepFiveComplete
-    } = useProcurementTrackerStepFive(stepFiveData, handleSetCompletedStepNumber, onDirtyChange);
+    } = useProcurementTrackerStepFive(
+        stepFiveData,
+        handleSetCompletedStepNumber,
+        onDirtyChange,
+        defaultCompletedBy,
+        defaultDateCompleted
+    );
 
     // Disabled flags for form controls
     const isApprovalDeclined = stepFiveData?.approval_status === "DECLINED";
@@ -120,19 +176,19 @@ const ProcurementTrackerStepFive = ({
     const getPreAwardTooltipMessage = () => {
         // Most actionable: user can resolve BLI reviews immediately
         if (hasBLIInReview) {
-            return "Budget lines In Review Status must be approved or declined before you can request pre-award approval";
+            return `Budget lines In Review Status must be approved or declined before you can request ${copy.approvalName.toLowerCase()}`;
         }
         // Less actionable: user typically waits for reviewer (but can be explicit about the state)
         if (stepFiveData?.approval_requested && stepFiveData?.approval_status !== "DECLINED") {
-            return "Pre-Award Approval has already been requested";
+            return `${copy.approvalName} has already been requested`;
         }
         // Requires completing prior step, usually obvious from UI
         if (!isActiveStep) {
-            return `Complete Step ${previousStepNumber} before requesting Pre-Award Approval`;
+            return `Complete Step ${previousStepNumber} before requesting ${copy.approvalName}`;
         }
         // Generic fallback for global disabled state (no tracker, agreement not editable, etc.)
         if (isDisabled) {
-            return "Pre-Award Approval cannot be requested at this time";
+            return `${copy.approvalName} cannot be requested at this time`;
         }
         return ""; // No tooltip when button is enabled
     };
@@ -150,18 +206,9 @@ const ProcurementTrackerStepFive = ({
             )}
             {isReadOnly && (
                 <div>
-                    <p>
-                        All agreements need Pre-Award Approval before the Final Consensus Memo can be sent to the
-                        Procurement Shop. Review the Vendor Price Sheet and make any edits or budget line status changes
-                        as needed. After final edits are approved by the Division Director(s), come back here and click
-                        Request Pre-Award Approval.
-                    </p>
-                    <p>
-                        Once you receive Pre-Award Approval, and the Budget Team submits the requisition, upload the
-                        Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and check this step as
-                        complete. If you have a target completion date for when the Final Consensus Memo will be sent,
-                        enter it below.
-                    </p>
+                    {copy.instructions.map((paragraph) => (
+                        <p key={paragraph}>{paragraph}</p>
+                    ))}
                     {stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                         <div className="display-flex flex-align-center margin-top-5">
                             <FontAwesomeIcon
@@ -170,11 +217,7 @@ const ProcurementTrackerStepFive = ({
                                 className="margin-right-1 flex-shrink-0 text-primary-darker"
                                 aria-hidden="true"
                             />
-                            <p className="margin-y-0">
-                                The Agreement was edited to match the Vendor Price Sheet and any final Budget Changes
-                                were approved, if needed. Pre-Award Approval was received and the Final Consensus Memo
-                                has been sent to the HHS Consolidated Acquisition Solution (HCAS).
-                            </p>
+                            <p className="margin-y-0">{copy.completed}</p>
                         </div>
                     )}
                     <dl className="display-flex flex-wrap">
@@ -203,18 +246,9 @@ const ProcurementTrackerStepFive = ({
             {!isReadOnly &&
                 (stepStatus === PROCUREMENT_STEP_STATUS.PENDING || stepStatus === PROCUREMENT_STEP_STATUS.ACTIVE) && (
                     <fieldset className="usa-fieldset">
-                        <p>
-                            All agreements need Pre-Award Approval before the Final Consensus Memo can be sent to the
-                            Procurement Shop. Review the Vendor Price Sheet and make any edits or budget line status
-                            changes as needed. After final edits are approved by the Division Director(s), come back
-                            here and click Request Pre-Award Approval.
-                        </p>
-                        <p>
-                            Once you receive Pre-Award Approval, and the Budget Team submits the requisition, upload the
-                            Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and check this
-                            step as complete. If you have a target completion date for when the Final Consensus Memo
-                            will be sent, enter it below.
-                        </p>
+                        {copy.instructions.map((paragraph) => (
+                            <p key={paragraph}>{paragraph}</p>
+                        ))}
 
                         <div className="display-flex flex-align-end margin-bottom-4">
                             {stepFiveData?.target_completion_date ? (
@@ -229,7 +263,8 @@ const ProcurementTrackerStepFive = ({
                                         name="targetCompletionDate"
                                         label="Target Completion Date (optional)"
                                         messages={validatorRes.getErrors("targetCompletionDate") || []}
-                                        hint="mm/dd/yyyy"
+                                        hint={copy.targetDateHint}
+                                        keepInputWidth
                                         value={targetCompletionDate}
                                         onChange={
                                             /** @param {any} e */ (e) => {
@@ -269,7 +304,7 @@ const ProcurementTrackerStepFive = ({
                                         disabled={isRequestBtnDisabled}
                                         data-cy="request-pre-award-approval-btn"
                                     >
-                                        Request Pre-Award Approval
+                                        Request {copy.approvalName}
                                     </button>
                                 </Tooltip>
                                 {isApprovalDeclined && (
@@ -278,11 +313,7 @@ const ProcurementTrackerStepFive = ({
                                         role="alert"
                                     >
                                         <div className="usa-alert__body">
-                                            <p className="usa-alert__text">
-                                                This agreement has been declined for Pre-Award. Please do not upload the
-                                                Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS)
-                                                until changes have been made and re-submitted for approval above.
-                                            </p>
+                                            <p className="usa-alert__text">{copy.declined}</p>
                                         </div>
                                     </div>
                                 )}
@@ -292,10 +323,7 @@ const ProcurementTrackerStepFive = ({
                                         role="status"
                                     >
                                         <div className="usa-alert__body">
-                                            <p className="usa-alert__text">
-                                                This agreement is In Review for Pre-Award Approval. Edits or changes
-                                                cannot be made at this time.
-                                            </p>
+                                            <p className="usa-alert__text">{copy.inReview}</p>
                                         </div>
                                     </div>
                                 )}
@@ -305,11 +333,7 @@ const ProcurementTrackerStepFive = ({
                                         role="status"
                                     >
                                         <div className="usa-alert__body">
-                                            <p className="usa-alert__text">
-                                                This agreement has been approved for Pre-Award. Please upload the Final
-                                                Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and
-                                                continue your progress in the Procurement Tracker.
-                                            </p>
+                                            <p className="usa-alert__text">{copy.approved}</p>
                                         </div>
                                     </div>
                                 )}
@@ -331,12 +355,10 @@ const ProcurementTrackerStepFive = ({
                                 className="usa-checkbox__label"
                                 htmlFor="step-5-checkbox"
                             >
-                                The Agreement was edited to match the Vendor Price Sheet and any final Budget Changes
-                                were approved, if needed. I received Pre-Award Approval and the Final Consensus Memo has
-                                been sent to the HHS Consolidated Acquisition Solution (HCAS).
+                                {copy.checkbox}
                             </label>
                         </div>
-                        <div className="display-flex flex-align-center">
+                        <div className="display-flex flex-align-end">
                             <UsersComboBox
                                 className="width-card-lg margin-top-5"
                                 label={"Task Completed By"}
@@ -401,7 +423,7 @@ const ProcurementTrackerStepFive = ({
                                 }}
                                 disabled={isStep5SubmitDisabled}
                             >
-                                Complete Step 5
+                                Complete Step {stepNumber}
                             </button>
                         </div>
                     </fieldset>
@@ -409,18 +431,9 @@ const ProcurementTrackerStepFive = ({
 
             {!isReadOnly && stepStatus === PROCUREMENT_STEP_STATUS.COMPLETED && (
                 <div>
-                    <p>
-                        All agreements need Pre-Award Approval before the Final Consensus Memo can be sent to the
-                        Procurement Shop. Review the Vendor Price Sheet and make any edits or budget line status changes
-                        as needed. After final edits are approved by the Division Director(s), come back here and click
-                        Request Pre-Award Approval.
-                    </p>
-                    <p>
-                        Once you receive Pre-Award Approval, and the Budget Team submits the requisition, upload the
-                        Final Consensus Memo to the HHS Consolidated Acquisition Solution (HCAS), and check this step as
-                        complete. If you have a target completion date for when the Final Consensus Memo will be sent,
-                        enter it below.
-                    </p>
+                    {copy.instructions.map((paragraph) => (
+                        <p key={paragraph}>{paragraph}</p>
+                    ))}
                     <div className="display-flex flex-align-center margin-top-5">
                         <FontAwesomeIcon
                             icon={faCircleCheck}
@@ -429,11 +442,7 @@ const ProcurementTrackerStepFive = ({
                             style={{ color: "#162e51" }}
                             aria-hidden="true"
                         />
-                        <p className="margin-y-0">
-                            The Agreement was edited to match the Vendor Price Sheet and any final Budget Changes were
-                            approved, if needed. Pre-Award Approval was received and the Final Consensus Memo has been
-                            sent to the HHS Consolidated Acquisition Solution (HCAS).
-                        </p>
+                        <p className="margin-y-0">{copy.completed}</p>
                     </div>
                     <dl className="display-flex flex-wrap">
                         <div className="width-full">

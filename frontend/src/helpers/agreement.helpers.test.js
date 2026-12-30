@@ -817,9 +817,21 @@ describe("getEditDisabledTooltip", () => {
         );
     });
 
+    it("returns the Pre-Execution message when a contract mod's approval is in review", () => {
+        expect(getEditDisabledTooltip({ canUserEdit: true, isPreAwardInReview: true, isContractMod: true })).toBe(
+            "This agreement is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time"
+        );
+    });
+
     it("returns the award message when award is in review", () => {
         expect(getEditDisabledTooltip({ canUserEdit: true, isAwardInReview: true })).toBe(
             EDIT_DISABLED_TOOLTIPS.awardInReview
+        );
+    });
+
+    it("returns the Pre-Execution locked message when a contract mod is post-approval locked", () => {
+        expect(getEditDisabledTooltip({ canUserEdit: true, isPostPreAwardLocked: true, isContractMod: true })).toBe(
+            "This agreement has completed Pre-Execution Approval and is locked from further edits"
         );
     });
 

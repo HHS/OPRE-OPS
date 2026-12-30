@@ -16,16 +16,27 @@ import useSaveNotes from "../useSaveNotes";
  * Custom hook to manage the state and logic for Procurement Tracker Step Four (Evaluation).
  * @param {ProcurementTrackerEvaluationStep | undefined} stepFourData - The data for step four of the procurement tracker.
  * @param {Function | undefined} handleSetCompletedStepNumber - Function to set the completed step number.
+ * @param {import("../../../../types/UserTypes").SafeUser} [defaultCompletedBy] - Pre-selects this user as Task Completed By.
+ * @param {string} [defaultDateCompleted] - Pre-fills Date Completed (MM/DD/YYYY).
  */
 export default function useProcurementTrackerStepFour(
     stepFourData,
     handleSetCompletedStepNumber,
-    onDirtyChange = undefined
+    onDirtyChange = undefined,
+    defaultCompletedBy = undefined,
+    defaultDateCompleted = ""
 ) {
     const [isEvaluationComplete, setIsEvaluationComplete] = React.useState(false);
-    const [selectedUser, setSelectedUser] = React.useState(/** @type {SafeUser | undefined} */ (undefined));
+    const [selectedUser, setSelectedUser] = React.useState(/** @type {SafeUser | undefined} */ (defaultCompletedBy));
+    // Pre-select the user filling out the tracker; they can still pick someone else.
+    React.useEffect(() => {
+        if (defaultCompletedBy) setSelectedUser(defaultCompletedBy);
+    }, [defaultCompletedBy]);
     const [targetCompletionDate, setTargetCompletionDate] = React.useState("");
-    const [step4DateCompleted, setStep4DateCompleted] = React.useState("");
+    const [step4DateCompleted, setStep4DateCompleted] = React.useState(defaultDateCompleted);
+    React.useEffect(() => {
+        if (defaultDateCompleted) setStep4DateCompleted(defaultDateCompleted);
+    }, [defaultDateCompleted]);
     const [showModal, setShowModal] = React.useState(false);
     const [modalProps, setModalProps] = React.useState({
         heading: "",
@@ -69,9 +80,9 @@ export default function useProcurementTrackerStepFour(
 
     const hasChanges = Boolean(
         isEvaluationComplete ||
-        selectedUser?.id ||
+        (selectedUser?.id && selectedUser.id !== defaultCompletedBy?.id) ||
         targetCompletionDate ||
-        step4DateCompleted ||
+        (step4DateCompleted && step4DateCompleted !== defaultDateCompleted) ||
         step4Notes.trim() !== (stepFourData?.notes ?? "").trim()
     );
     React.useEffect(() => {
@@ -144,9 +155,9 @@ export default function useProcurementTrackerStepFour(
 
     const cancelStepFour = () => {
         setIsEvaluationComplete(false);
-        setSelectedUser(undefined);
+        setSelectedUser(defaultCompletedBy);
         setTargetCompletionDate("");
-        setStep4DateCompleted("");
+        setStep4DateCompleted(defaultDateCompleted);
         // No argument: restore the last committed note. Passing the raw
         // stepFourData?.notes prop would wipe a just-saved note during the window
         // before the invalidation refetch lands.

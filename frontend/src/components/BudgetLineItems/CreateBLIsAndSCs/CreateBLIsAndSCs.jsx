@@ -417,7 +417,10 @@ export const CreateBLIsAndSCs = ({
                             procurementShopFee={selectedProcurementShop?.fee_percentage}
                             isGrant={isGrant}
                         />
-                        <BLIsByFYSummaryCard budgetLineItems={tempBudgetLines} />
+                        <BLIsByFYSummaryCard
+                            budgetLineItems={tempBudgetLines}
+                            currentProcShopFeePercentage={selectedProcurementShop?.fee_percentage ?? 0}
+                        />
                     </div>
                 </>
             )}
@@ -471,7 +474,10 @@ export const CreateBLIsAndSCs = ({
                             procurementShopFee={selectedProcurementShop?.fee_percentage}
                             isGrant={isGrant}
                         />
-                        <BLIsByFYSummaryCard budgetLineItems={budgetLinesForCards} />
+                        <BLIsByFYSummaryCard
+                            budgetLineItems={budgetLinesForCards}
+                            currentProcShopFeePercentage={selectedProcurementShop?.fee_percentage ?? 0}
+                        />
                     </div>
                 </>
             )}

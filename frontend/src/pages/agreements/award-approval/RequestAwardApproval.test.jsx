@@ -23,7 +23,16 @@ vi.mock("../../../components/UI/PageHeader", () => ({
 }));
 
 vi.mock("../../../components/Agreements/AgreementMetaAccordion", () => ({
-    default: () => <div data-testid="agreement-meta-accordion">Agreement Details</div>
+    default: ({ awardRecord, modificationRecord, instructions }) => (
+        <div
+            data-testid="agreement-meta-accordion"
+            data-award-record={JSON.stringify(awardRecord ?? null)}
+            data-modification-record={JSON.stringify(modificationRecord ?? null)}
+        >
+            Agreement Details
+            <p>{instructions}</p>
+        </div>
+    )
 }));
 
 vi.mock("../../../components/Agreements/AwardRequestForm", () => ({
@@ -155,6 +164,13 @@ describe("RequestAwardApproval", () => {
         expect(screen.getByText("Step 5 Not Completed")).toBeInTheDocument();
     });
 
+    it("names Pre-Execution, not Step 5, when a contract mod hasn't completed it", () => {
+        renderPage({ isStep5Completed: false, isContractModAward: true });
+        expect(screen.getByRole("heading", { name: "Pre-Execution Not Completed" })).toBeInTheDocument();
+        expect(screen.getByText(/The Pre-Execution step must be completed/)).toBeInTheDocument();
+        expect(screen.queryByText(/Step 5/)).not.toBeInTheDocument();
+    });
+
     it("shows the Budget Line Items In Review alert when hasBLIInReview is true", () => {
         renderPage({ hasBLIInReview: true });
         expect(screen.getByText("Budget Line Items In Review")).toBeInTheDocument();
@@ -164,5 +180,66 @@ describe("RequestAwardApproval", () => {
         renderPage();
         expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Send to Approval" })).toBeInTheDocument();
+    });
+
+    describe("modification version (OPS-6513)", () => {
+        it("keeps the initial award's details without Modification fields", () => {
+            renderPage();
+            const meta = screen.getByTestId("agreement-meta-accordion");
+            expect(meta).toHaveAttribute("data-award-record", "null");
+            expect(meta).toHaveAttribute("data-modification-record", "null");
+        });
+
+        it("shows a contract mod's title, wording and Modification details", () => {
+            const awardRecord = { is_modification: false, contract_number: "CT-1" };
+            const modificationRecord = { is_modification: true, agreement_mod_id: 2 };
+            renderPage({ isContractModAward: true, awardRecord, modificationRecord });
+
+            expect(
+                screen.getByRole("heading", { level: 1, name: "Request Modification Award Approval" })
+            ).toBeInTheDocument();
+            expect(screen.getByText(/make sure everything matches the modification award exactly/)).toBeInTheDocument();
+            expect(
+                screen.getByText(/Add the CLINs for each budget line, the vendor and award information/)
+            ).toBeInTheDocument();
+            const meta = screen.getByTestId("agreement-meta-accordion");
+            expect(meta).toHaveTextContent("Please review the agreement details below.");
+            expect(meta).toHaveAttribute("data-award-record", JSON.stringify(awardRecord));
+            expect(meta).toHaveAttribute("data-modification-record", JSON.stringify(modificationRecord));
+        });
+    });
+
+    describe("button for a contract mod's award (OPS-6513)", () => {
+        // Only the fields a mod's form shows; vendor, contract #, title, PO # and TO # stay empty.
+        const modFields = {
+            modificationNumber: "P00001",
+            awardAmount: "5000",
+            awardDate: "12/16/2026",
+            hasMissingCLINs: false
+        };
+
+        it("turns on once the CLINs and Modification fields are filled", () => {
+            renderPage({ isContractModAward: true, ...modFields });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeEnabled();
+        });
+
+        it("stays off while a mod's budget line has no CLIN", () => {
+            renderPage({ isContractModAward: true, ...modFields, hasMissingCLINs: true });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeDisabled();
+        });
+
+        it("stays off while a Modification field is empty", () => {
+            renderPage({ isContractModAward: true, ...modFields, awardAmount: "" });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeDisabled();
+        });
+
+        it("still needs the vendor, contract #, title, PO # and TO # for the initial award", () => {
+            renderPage({ isContractModAward: false, ...modFields });
+
+            expect(screen.getByRole("button", { name: "Send to Approval" })).toBeDisabled();
+        });
     });
 });

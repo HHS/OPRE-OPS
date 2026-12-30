@@ -25,6 +25,7 @@ import Tooltip from "../../../components/UI/USWDS/Tooltip";
 import {
     calculateAgreementTotal,
     EDIT_DISABLED_TOOLTIPS,
+    getEditDisabledTooltip,
     getAgreementFeesFromBackend,
     getAgreementSubTotal
 } from "../../../helpers/agreement.helpers";
@@ -67,6 +68,7 @@ import icons from "../../../uswds/img/sprite.svg";
  * @param {boolean} props.isAgreementNotDeveloped - Whether the agreement is not yet developed.
  * @param {boolean} props.isAgreementAwarded - Whether the agreement is awarded.
  * @param {boolean} [props.isPreAwardInReview] - if the agreement is in review for pre-award approval
+ * @param {boolean} [props.isContractMod] - if the active tracker is a contract mod's
  * @param {boolean} [props.isAwardInReview] - if the agreement is in review for award approval
  * @param {boolean} [props.isPostPreAwardLocked] - if the agreement is permanently locked after full pre-award approval
  * @param {boolean} [props.isAgreementFetching] - Whether the agreement query is (re)fetching, e.g. right after a save.
@@ -80,6 +82,7 @@ const AgreementBudgetLines = ({
     isAgreementNotDeveloped,
     isAgreementAwarded,
     isPreAwardInReview = false,
+    isContractMod = false,
     isAwardInReview = false,
     isPostPreAwardLocked = false,
     isAgreementFetching = false
@@ -161,24 +164,31 @@ const AgreementBudgetLines = ({
     const filteredBlis = includeDrafts ? blis : blis.filter((bli) => !draftBudgetLineStatuses.includes(bli.status));
     const currentFiscalYear = getCurrentFiscalYear();
 
-    // Reuse the centralized tooltip strings so this button stays in sync with the Edit button.
+    // Share the Edit button's reasons (getEditDisabledTooltip) so the two stay in sync; only the
+    // Budget Lines tab's own reasons are handled here. The condition below must list every reason
+    // flag the helper checks: a reason added there but not here would show this tab's fallback.
     const toolTipLabel = () => {
-        switch (true) {
-            case isAgreementNotDeveloped:
-                return EDIT_DISABLED_TOOLTIPS.notDeveloped;
-            case isPreAwardInReview:
-                return EDIT_DISABLED_TOOLTIPS.preAwardInReview;
-            case isAwardInReview:
-                return EDIT_DISABLED_TOOLTIPS.awardInReview;
-            case isPostPreAwardLocked:
-                return EDIT_DISABLED_TOOLTIPS.postPreAwardLocked;
-            case allBudgetLinesInReview:
-                return EDIT_DISABLED_TOOLTIPS.allBudgetLinesInReview;
-            case blocksPlannedToExecuting && !hasDraftBLI:
-                return EDIT_DISABLED_TOOLTIPS.awardedNoDraftBLIs;
-            default:
-                return EDIT_DISABLED_TOOLTIPS.notTeamMemberBLStatus;
+        if (
+            isAgreementNotDeveloped ||
+            isPreAwardInReview ||
+            isAwardInReview ||
+            isPostPreAwardLocked ||
+            allBudgetLinesInReview
+        ) {
+            return getEditDisabledTooltip({
+                canUserEdit: true,
+                isAgreementNotDeveloped,
+                isPreAwardInReview,
+                isContractMod,
+                isAwardInReview,
+                isPostPreAwardLocked,
+                allBudgetLinesInReview
+            });
         }
+        if (blocksPlannedToExecuting && !hasDraftBLI) {
+            return EDIT_DISABLED_TOOLTIPS.awardedNoDraftBLIs;
+        }
+        return EDIT_DISABLED_TOOLTIPS.notTeamMemberBLStatus;
     };
 
     const totals = {
@@ -291,6 +301,7 @@ const AgreementBudgetLines = ({
                         isAgreementNotDeveloped={isAgreementNotDeveloped}
                         allBudgetLinesInReview={allBudgetLinesInReview}
                         isPreAwardInReview={isPreAwardInReview}
+                        isContractMod={isContractMod}
                         isAwardInReview={isAwardInReview}
                         isPostPreAwardLocked={isPostPreAwardLocked}
                         showEditButton={canEditByRole}

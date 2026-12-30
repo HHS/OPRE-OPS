@@ -83,6 +83,13 @@ describe("AgreementDetailHeader", () => {
         expect(screen.getByTestId("tooltip-label")).toHaveTextContent(EDIT_DISABLED_TOOLTIPS.preAwardInReview);
     });
 
+    it("calls it Pre-Execution when the approval in review is a contract mod's", () => {
+        renderHeader({ isEditable: false, canUserEdit: true, isPreAwardInReview: true, isContractMod: true });
+        expect(screen.getByTestId("tooltip-label")).toHaveTextContent(
+            "This agreement is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time"
+        );
+    });
+
     it("shows the award tooltip when a team member views an award-review agreement", () => {
         renderHeader({ isEditable: false, canUserEdit: true, isAwardInReview: true });
         expect(screen.getByTestId("tooltip-label")).toHaveTextContent(EDIT_DISABLED_TOOLTIPS.awardInReview);

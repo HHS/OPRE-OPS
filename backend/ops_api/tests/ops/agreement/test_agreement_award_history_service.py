@@ -59,6 +59,7 @@ class TestAgreementAwardHistoryService:
         assert records[0]["fiscal_year_label"] == "FY 2024 Award"
         assert records[0]["modification_number"] == "Base"
         assert records[0]["is_modification"] is False
+        assert records[0]["agreement_mod_id"] is None
         assert records[1]["fiscal_year_label"] == "FY 2025 Contract Modification (01/15/2025)"
         assert records[1]["modification_number"] == "Mod 1"
         assert records[1]["is_modification"] is True
@@ -585,13 +586,14 @@ class TestAgreementAwardHistoryService:
     def test_contract_mod_is_listed_from_approval_with_award_fields_empty(self, loaded_db, app_ctx):
         """OPS-6513: a contract mod shows from the Division Director's approval, labeled with
         the approval date, before its award is approved."""
-        agreement, _ = self._contract_mod_in_procurement(loaded_db, "Award History Mod In Procurement Test")
+        agreement, mod = self._contract_mod_in_procurement(loaded_db, "Award History Mod In Procurement Test")
         loaded_db.commit()
 
         try:
             records = AgreementAwardHistoryService(loaded_db).get_award_history(agreement.id)
             assert len(records) == 1
             record = records[0]
+            assert record["agreement_mod_id"] == mod.id
             assert record["fiscal_year_label"] == "FY 2026 Contract Modification (03/01/2026)"
             assert record["award_date"] is None
             assert record["award_amount"] is None

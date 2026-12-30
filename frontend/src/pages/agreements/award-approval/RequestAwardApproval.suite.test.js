@@ -110,4 +110,55 @@ describe("RequestAwardApproval.suite", () => {
             expect(res.hasErrors()).toBe(false);
         });
     });
+
+    describe("contract mod (OPS-6513)", () => {
+        it("asks a mod only for its Modification #, Amount and Date, with Modification labels", () => {
+            const res = suite.run({ isContractMod: true, modificationNumber: "", awardAmount: "", awardDate: "" });
+
+            expect(res.getErrors("modificationNumber")).toContain("Modification # is required");
+            expect(res.getErrors("awardAmount")).toContain("Modification Amount is required");
+            expect(res.getErrors("awardDate")).toContain("Modification Date is required");
+            for (const field of [
+                "vendor",
+                "agreementTitle",
+                "purchaseOrderNumber",
+                "taskOrderNumber",
+                "contractNumber"
+            ]) {
+                expect(res.hasErrors(field)).toBe(false);
+            }
+        });
+
+        it("passes a mod with only its three fields filled", () => {
+            const res = suite.run({
+                isContractMod: true,
+                modificationNumber: "P00001",
+                awardAmount: "250000",
+                awardDate: "05/01/2026"
+            });
+
+            expect(res.hasErrors()).toBe(false);
+        });
+
+        it("drops the initial award's errors when the same suite then runs for a mod", () => {
+            suite.run({});
+            expect(suite.get().hasErrors("vendor")).toBe(true);
+
+            const res = suite.run({
+                isContractMod: true,
+                modificationNumber: "P00001",
+                awardAmount: "250000",
+                awardDate: "05/01/2026"
+            });
+
+            expect(res.hasErrors()).toBe(false);
+        });
+
+        it("keeps the Award labels for the initial award", () => {
+            const res = suite.run({ awardAmount: "", awardDate: "" });
+
+            expect(res.getErrors("awardAmount")).toContain("Award Amount is required");
+            expect(res.getErrors("awardDate")).toContain("Award Date is required");
+        });
+    });
 });

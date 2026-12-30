@@ -1161,6 +1161,32 @@ def test_mod_type_follows_the_bundled_edits(edit_types, budget_line_items, expec
     assert mod_type(request) == expected
 
 
+@pytest.mark.parametrize(
+    "edit_types, budget_line_items, expected_step_count",
+    [
+        # A mod that combines types goes through the most steps any of its types needs (OPS-6712).
+        ([ModificationEditType.DE_OBLIGATION, ModificationEditType.MODIFIED_LOE], [], 5),
+        ([ModificationEditType.ADMIN_CHANGE, ModificationEditType.MODIFIED_LOE], [object()], 5),
+        # As-Is (budget lines to execute) with an Admin change.
+        ([ModificationEditType.ADMIN_CHANGE], [object()], 3),
+        ([ModificationEditType.ADMIN_CHANGE, ModificationEditType.DE_OBLIGATION], [], 3),
+        ([ModificationEditType.DE_OBLIGATION], [object()], 3),
+    ],
+)
+def test_a_combined_mod_goes_through_the_most_steps_its_types_need(edit_types, budget_line_items, expected_step_count):
+    from types import SimpleNamespace
+
+    from models.procurement_tracker import ProcurementTrackerStepType
+    from models.procurement_workflow import skipped_step_types_for_mod
+    from ops_api.ops.services.contract_modification_requests import mod_type
+
+    request = SimpleNamespace(
+        edits=[SimpleNamespace(modification_type=t) for t in edit_types], budget_line_items=budget_line_items
+    )
+    skipped = skipped_step_types_for_mod(mod_type(request))
+    assert len(set(ProcurementTrackerStepType) - skipped) == expected_step_count
+
+
 def test_agreement_meta_says_why_the_cor_is_locked_while_its_change_is_in_review(
     cor_change_in_review, basic_user_auth_client, division_director_auth_client, app_ctx
 ):

@@ -131,7 +131,7 @@ class NoUpdatingCompletedProcurementStepRule(ValidationRule):
         return "No Updating Completed Procurement Step"
 
     def validate(self, procurement_tracker_step: ProcurementTrackerStep, context: ValidationContext) -> None:
-        # A SKIPPED step (e.g. steps 2-4 of an As-Is contract mod, OPS-6513) isn't part of this
+        # A SKIPPED step (e.g. Evaluation on a contract mod, OPS-6712) isn't part of this
         # procurement cycle, so nothing on it can be filled in.
         if procurement_tracker_step.status == ProcurementTrackerStepStatus.SKIPPED:
             raise ValidationError({"status": "Cannot update a procurement tracker step that is skipped."})
@@ -704,13 +704,31 @@ class Step4CompletionRequiredForApprovalRequestRule(ValidationRule):
                 }
             )
 
-        # Step 4 must be completed, or skipped by this cycle (an As-Is contract mod, OPS-6513)
+        # Step 4 must be completed, or skipped by this cycle (every contract mod skips it, OPS-6712)
         if step_4.status not in (ProcurementTrackerStepStatus.COMPLETED, ProcurementTrackerStepStatus.SKIPPED):
             raise ValidationError(
                 {
                     "approval_requested": f"Cannot request pre-award approval: Step 4 (Evaluation) must be completed first. Current status: {step_4.status}"
                 }
             )
+
+        # A skipped Step 4 says nothing about the steps before it: a contract mod skips it from the
+        # start. So every earlier step this cycle goes through must be completed too (OPS-6712).
+        # Only contract mods skip Step 4, so the message uses their name for the step.
+        if step_4.status == ProcurementTrackerStepStatus.SKIPPED:
+            unfinished = sorted(
+                step.step_number
+                for step in procurement_tracker.steps
+                if step.step_number < procurement_tracker_step.step_number
+                and step.status not in (ProcurementTrackerStepStatus.COMPLETED, ProcurementTrackerStepStatus.SKIPPED)
+            )
+            if unfinished:
+                raise ValidationError(
+                    {
+                        "approval_requested": "Cannot request pre-execution approval: complete step "
+                        f"{', '.join(str(number) for number in unfinished)} first."
+                    }
+                )
 
 
 class PreAwardApprovalResponseAuthorizationRule(ValidationRule):

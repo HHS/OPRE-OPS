@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    canEditEarlierLineClin,
     DEFAULT_MODIFICATION_NUMBER,
     getModificationNumberOptions,
     getSeededAwardFields,
@@ -135,5 +136,27 @@ describe("hasMissingClins", () => {
 
     it("is false when there are no lines", () => {
         expect(hasMissingClins([], {})).toBe(false);
+    });
+});
+
+describe("canEditEarlierLineClin (OPS-6513)", () => {
+    const budgetTeam = { isBudgetTeam: true, isSuperUser: false };
+    const superUser = { isBudgetTeam: false, isSuperUser: true };
+    const otherUser = { isBudgetTeam: false, isSuperUser: false };
+
+    it.each(["PLANNED", "IN_EXECUTION"])("lets the Budget Team edit a %s line's CLIN", (status) => {
+        expect(canEditEarlierLineClin({ status }, budgetTeam)).toBe(true);
+    });
+
+    it("keeps an Obligated line's CLIN from the Budget Team", () => {
+        expect(canEditEarlierLineClin({ status: "OBLIGATED" }, budgetTeam)).toBe(false);
+    });
+
+    it.each(["PLANNED", "IN_EXECUTION", "OBLIGATED"])("lets a super user edit a %s line's CLIN", (status) => {
+        expect(canEditEarlierLineClin({ status }, superUser)).toBe(true);
+    });
+
+    it.each(["PLANNED", "IN_EXECUTION", "OBLIGATED"])("keeps a %s line's CLIN from anyone else", (status) => {
+        expect(canEditEarlierLineClin({ status }, otherUser)).toBe(false);
     });
 });

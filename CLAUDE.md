@@ -23,7 +23,7 @@ Each major directory has its own `CLAUDE.md` with detailed commands, architectur
 
 PostgreSQL with SQLAlchemy ORM. Key domain entities:
 
-- **CANs** (Contract Account Numbers): Funding sources with budgets and fiscal year tracking
+- **CANs** (Common Accounting Numbers): Funding sources with budgets and fiscal year tracking
 - **Agreements**: Contracts or grants with budget line items
 - **Projects**: Organizational units that group agreements
 - **Portfolios**: Top-level organizational structure

@@ -22,6 +22,20 @@ export const PROCUREMENT_STEP_LABELS = Object.freeze({
  */
 export const PROCUREMENT_STEP_ORDER = Object.freeze(Object.keys(PROCUREMENT_STEP_LABELS));
 
+/**
+ * Display names for a contract mod's tracker steps, by step type (OPS-6712). A mod reuses the award
+ * step rows but has its own five steps; it always skips EVALUATION, which has no mod step.
+ * @type {Readonly<Record<string, string>>}
+ */
+export const MOD_PROCUREMENT_STEP_LABELS = Object.freeze({
+    ACQUISITION_PLANNING: "Modification Planning",
+    PRE_SOLICITATION: "Review & Submit to Vendor",
+    SOLICITATION: "Clarification & Review",
+    EVALUATION: "Evaluation",
+    PRE_AWARD: "Pre-Execution",
+    AWARD: "Execution"
+});
+
 /** A contract mod's Modification #: P00001 to P00020 (OPS-5892). */
 const MOD_NUMBER_PATTERN = /^P(\d{5})$/;
 const MAX_MOD_NUMBER = 20;
@@ -55,14 +69,40 @@ export const isContractModTracker = (tracker) =>
  * @param {ProcurementTracker[] | undefined | null} trackers
  * @returns {ProcurementTracker | undefined}
  */
-export const getCurrentProcurementTracker = (trackers) =>
+export const getCurrentProcurementTracker = (trackers) => getViewableProcurementTrackers(trackers)[0];
+
+/**
+ * The trackers the Procurement Tracker tab's Modification # select offers, newest first: every
+ * active or completed one (the initial award's and each contract mod's, OPS-6513).
+ * @param {ProcurementTracker[] | undefined | null} trackers
+ * @returns {ProcurementTracker[]}
+ */
+export const getViewableProcurementTrackers = (trackers) =>
     [...(trackers ?? [])]
         .filter(
             (tracker) =>
                 tracker.status === PROCUREMENT_TRACKER_STATUS.ACTIVE ||
                 tracker.status === PROCUREMENT_TRACKER_STATUS.COMPLETED
         )
-        .sort(newestFirst)[0];
+        .sort(newestFirst);
+
+/**
+ * A tracker's name in the Modification # select: "Base" for the initial award's, and a contract
+ * mod's Modification # (P00001…). The COR picks the number when requesting the mod's award approval,
+ * which saves it on the Award step; it's copied to the mod (`mod_number`) at award approval. Until
+ * the request is sent the mod has no number, so it shows "TBD".
+ * @param {ProcurementTracker} tracker
+ * @returns {string}
+ */
+export const getTrackerModificationLabel = (tracker) => {
+    if (!isContractModTracker(tracker)) {
+        return "Base";
+    }
+    const awardStepNumber = (tracker.steps ?? [])
+        .map((step) => /** @type {any} */ (step).modification_number ?? "")
+        .find((number) => MOD_NUMBER_PATTERN.test(number));
+    return awardStepNumber || tracker.mod_number || "TBD";
+};
 
 /**
  * One tracker per agreement, for views that list agreements by tracker (the procurement
@@ -84,8 +124,8 @@ export const getCurrentTrackerPerAgreement = (trackers) => {
 };
 
 /**
- * The steps this tracker's procurement cycle needs, in order. An As-Is contract mod skips steps
- * 2-4, so it has three (OPS-6513); every other tracker has all six.
+ * The steps this tracker's procurement cycle needs, in order. A contract mod skips step 4, and
+ * steps 2-3 too unless it's Modified LOE, so it has five or three (OPS-6712); an award has all six.
  * @param {ProcurementTracker | undefined | null} tracker
  * @returns {ProcurementTracker["steps"]}
  */
@@ -96,7 +136,8 @@ export const getRequiredSteps = (tracker) =>
 
 /**
  * The step types this tracker's procurement cycle needs, in order: every type except the ones the
- * tracker marks SKIPPED (steps 2-4 of an As-Is contract mod, OPS-6513). With no tracker, all six.
+ * tracker marks SKIPPED (step 4 of every contract mod, and 2-3 of all but Modified LOE, OPS-6712).
+ * With no tracker, all six.
  * @param {ProcurementTracker | undefined | null} tracker
  * @returns {string[]}
  */
@@ -153,4 +194,23 @@ export const getNextModificationNumber = (trackers, currentTracker) => {
     );
     const next = (used.length ? Math.max(...used) : 0) + 1;
     return next > MAX_MOD_NUMBER ? "" : `P${String(next).padStart(5, "0")}`;
+};
+
+/**
+ * The Award & Modification History records an approval page's agreement details show for a tracker:
+ * the initial award's (Contract #, Vendor), and for a contract mod's tracker that mod's own entry, whose
+ * date, number and amount stay TBD until its award is approved (OPS-6513).
+ * @param {any[] | undefined | null} awardHistory - The agreement's award history records
+ * @param {ProcurementTracker | undefined | null} tracker
+ * @returns {{ awardRecord: any, modificationRecord: any }} `modificationRecord` is null for the
+ *   initial award's tracker, and an empty object when the mod's entry hasn't loaded.
+ */
+export const getTrackerAwardRecords = (awardHistory, tracker) => {
+    const records = awardHistory ?? [];
+    const awardRecord = records.find((record) => !record.is_modification) ?? {};
+    if (!isContractModTracker(tracker)) {
+        return { awardRecord, modificationRecord: null };
+    }
+    const modificationRecord = records.find((record) => record.agreement_mod_id === tracker?.agreement_mod_id) ?? {};
+    return { awardRecord, modificationRecord };
 };

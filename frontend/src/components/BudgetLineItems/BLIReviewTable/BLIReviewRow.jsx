@@ -41,7 +41,8 @@ import React, { memo } from "react";
  * @property {boolean} [showColumn] - Whether to show the CLIN column (awarded contract agreements only).
  * @property {Object} [assignments] - Map of budgetLineId to locally-assigned CLIN number (Award Approval flow).
  * @property {Function} [onAddClick] - Callback when the "+ CLIN" button is clicked with budgetLine.id.
- * @property {boolean} [readOnly] - Read-only CLIN display: missing non-draft CLIN renders "—" with no error styling (Change BL Status page). Default false keeps the Award Approval behavior ("TBD" + error styling to prompt CLIN assignment).
+ * @property {boolean | ((budgetLine: BudgetLine) => boolean)} [readOnly] - Read-only CLIN display: missing non-draft CLIN renders "—" with no error styling (Change BL Status page). Default false keeps the Award Approval behavior ("TBD" + error styling to prompt CLIN assignment). A function decides per line (a contract mod's earlier lines, OPS-6513).
+ * @property {(budgetLine: BudgetLine) => boolean} [canEdit] - Whether this line shows the "+ CLIN" button. Defaults to every line when `onAddClick` is set.
  */
 
 /**
@@ -79,8 +80,11 @@ const BLIReviewRow = ({
         showColumn: showCLINColumn = false,
         assignments: clinAssignments = {},
         onAddClick: onAddCLINClick = undefined,
-        readOnly: clinReadOnly = false
+        readOnly: clinReadOnlyRule = false,
+        canEdit: canEditCLIN = undefined
     } = clin;
+    const clinReadOnly = typeof clinReadOnlyRule === "function" ? clinReadOnlyRule(budgetLine) : clinReadOnlyRule;
+    const showCLINButton = Boolean(onAddCLINClick) && (canEditCLIN ? canEditCLIN(budgetLine) : true);
 
     // When errorStatuses is provided, inline errors only apply to rows whose status is in the list.
     // Suppress by pretending we're not in review mode — the existing helpers gate all error styling on that flag.
@@ -292,7 +296,7 @@ const BLIReviewRow = ({
                 <td>{formatCurrency(feeValue)}</td>
                 <td>{formatCurrency(totalWithFees)}</td>
                 <td className={statusHighlightClasses || undefined}>
-                    {isRowActive && onAddCLINClick && showCLINColumn && !isDraftStatus ? (
+                    {isRowActive && showCLINButton && showCLINColumn && !isDraftStatus ? (
                         <button
                             className="usa-button usa-button--unstyled text-primary"
                             onClick={() => onAddCLINClick(budgetLine.id)}

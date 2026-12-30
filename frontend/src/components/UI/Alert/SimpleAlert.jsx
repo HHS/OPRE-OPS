@@ -59,6 +59,20 @@ const restoreFocus = (candidates) => {
 */
 
 /**
+ * Keeps the line breaks inside a paragraph (e.g. multi-line notes). Applied per paragraph, not to the
+ * whole message, so the newline Markdown leaves between paragraphs doesn't add an extra blank line.
+ * @param {Object} props
+ * @param {React.ReactNode} props.children
+ */
+// eslint-disable-next-line no-unused-vars
+const MarkdownParagraph = ({ node, ...props }) => (
+    <p
+        style={{ whiteSpace: "pre-wrap" }}
+        {...props}
+    />
+);
+
+/**
  * @component - A simple alert component.
  * @param {SimpleAlertProps} props - The props for the component.
  * @returns {React.ReactElement | null} - The rendered alert component.
@@ -140,13 +154,11 @@ const SimpleAlert = ({
             >
                 <div>
                     {heading && React.createElement(headingTag, { className: "usa-alert__heading" }, heading)}
-                    <div
-                        className="usa-alert__text"
-                        style={{ whiteSpace: "pre-wrap" }}
-                    >
+                    <div className="usa-alert__text">
                         <ReactMarkdown
                             components={{
-                                a: MarkdownLink
+                                a: MarkdownLink,
+                                p: MarkdownParagraph
                             }}
                         >
                             {message}

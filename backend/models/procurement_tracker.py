@@ -201,8 +201,8 @@ class ProcurementTracker(BaseModel):
                 break
 
     def unskip_steps(self, step_types: frozenset["ProcurementTrackerStepType"]) -> bool:
-        """Bring back SKIPPED steps of the given types, e.g. steps 2-4 once an As-Is contract mod
-        takes on work that needs them (OPS-6513).
+        """Bring back SKIPPED steps of the given types, e.g. steps 2-3 once an As-Is contract mod
+        takes on a Modified LOE edit (OPS-6712).
 
         They become PENDING. If the tracker had already moved past the first of them (an As-Is
         mod sits on Pre-Award once step 1 is done), that step goes back to PENDING, keeping its

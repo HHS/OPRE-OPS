@@ -1575,4 +1575,66 @@ describe("ProcurementTrackerStepTwo", () => {
             expect(screen.getAllByTestId("term-tag").length).toBeGreaterThan(0);
         });
     });
+
+    describe("Contract mod wording", () => {
+        const MOD_TEXT =
+            "The COR will work with the Contracting Officer on any feedback from the Procurement Shop and make edits to the modification package if needed. Once the package has been sent to the vendor, the COR will check this step as complete.";
+
+        const renderStep = (stepStatus, props = {}) =>
+            render(
+                <ProcurementTrackerStepTwo
+                    stepStatus={stepStatus}
+                    stepTwoData={mockStepData}
+                    authorizedUsers={mockAllUsers}
+                    isActiveStep={true}
+                    isDisabled={false}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("shows the mod's instructions on the %s step", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.getByText(MOD_TEXT)).toBeInTheDocument();
+            expect(screen.queryByText(/Edit the pre-solicitation package/)).not.toBeInTheDocument();
+        });
+
+        it("uses Review & Submit to Vendor's checkbox wording on the mod's step (OPS-6712)", () => {
+            renderStep("ACTIVE");
+
+            expect(
+                screen.getByLabelText("The modification package has been reviewed and sent to the vendor")
+            ).toBeInTheDocument();
+            expect(screen.queryByLabelText(/pre-solicitation package has been finalized/i)).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ["active", "ACTIVE", {}],
+            ["completed", "COMPLETED", {}],
+            ["read-only", "COMPLETED", { isReadOnly: true }]
+        ])("doesn't ask for a Draft Solicitation Date on the mod's %s step (OPS-6712)", (_label, stepStatus, props) => {
+            renderStep(stepStatus, props);
+
+            expect(screen.queryByText(/Draft Solicitation Date/)).not.toBeInTheDocument();
+        });
+
+        it("shows the mod's Target Completion Date hint", () => {
+            renderStep("ACTIVE", { stepTwoData: { ...mockStepData, target_completion_date: null } });
+
+            expect(screen.getByText("The date you expect this step to be completed (mm/dd/yyyy)")).toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            renderStep("ACTIVE", { isContractMod: false });
+
+            expect(screen.getByText(/Edit the pre-solicitation package/)).toBeInTheDocument();
+            expect(screen.queryByText(MOD_TEXT)).not.toBeInTheDocument();
+        });
+    });
 });

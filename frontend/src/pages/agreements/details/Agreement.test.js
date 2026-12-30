@@ -27,6 +27,7 @@ vi.mock("./AgreementDetails", () => ({
     default: (props) => (
         <div
             data-testid="agreement-details-mock"
+            data-contract-mod={String(props.isContractMod)}
             data-post-pre-award-locked={String(props.isPostPreAwardLocked)}
             data-agreement-fetching={String(props.isAgreementFetching)}
         />
@@ -36,6 +37,7 @@ vi.mock("./AgreementBudgetLines", () => ({
     default: (props) => (
         <div
             data-testid="agreement-budget-lines-mock"
+            data-contract-mod={String(props.isContractMod)}
             data-post-pre-award-locked={String(props.isPostPreAwardLocked)}
             data-agreement-fetching={String(props.isAgreementFetching)}
         />
@@ -795,5 +797,138 @@ describe("Agreement page — agreement-wide Contract Modification In Review aler
         await renderWithRequests([{ id: 1, status: "APPROVED", can_review: false }]);
 
         expect(screen.queryByText("Contract Modification In Review")).not.toBeInTheDocument();
+    });
+});
+
+describe("Agreement page — Pre-Award Approval In Review alert (OPS-6513)", () => {
+    const awardedContract = {
+        id: 46,
+        name: "Awarded Contract",
+        display_name: "Awarded Contract",
+        agreement_type: "CONTRACT",
+        project: { title: "Some Project" },
+        budget_line_items: [],
+        is_awarded: true,
+        change_requests_in_review: []
+    };
+    const preAwardInReview = { step_type: "PRE_AWARD", approval_requested: true, approval_status: null };
+
+    const renderWithTracker = async (tracker, tab = "") => {
+        const opsAPI = await import("../../../api/opsAPI");
+        opsAPI.useGetAgreementByIdQuery.mockReturnValue({
+            data: awardedContract,
+            error: undefined,
+            isLoading: false,
+            isSuccess: true
+        });
+        opsAPI.useGetNotificationsByUserIdAndAgreementIdQuery.mockReturnValue({ data: [] });
+        opsAPI.useGetProcurementShopByIdQuery.mockReturnValue({ data: undefined });
+        opsAPI.useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({ data: { data: [tracker] } });
+        opsAPI.useGetAgreementContractModificationsByIdQuery.mockReturnValue({ data: [] });
+        render(
+            <Provider store={store}>
+                <MemoryRouter initialEntries={[`/agreements/${awardedContract.id}${tab}`]}>
+                    <Routes>
+                        <Route
+                            path="/agreements/:id/*"
+                            element={<Agreement />}
+                        />
+                    </Routes>
+                </MemoryRouter>
+            </Provider>
+        );
+        await screen.findByRole("heading", { level: 1 });
+    };
+
+    it("uses the modification wording for a contract mod's Pre-Award request", async () => {
+        await renderWithTracker({
+            status: "ACTIVE",
+            award_type: "MODIFICATION",
+            agreement_mod_id: 7,
+            steps: [preAwardInReview]
+        });
+
+        expect(screen.getByText("Modification Pre-Execution Approval In Review")).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "This agreement modification is In Review for Pre-Execution Approval. Edits or changes cannot be made at this time."
+            )
+        ).toBeInTheDocument();
+        // The Details tab gets told it's a mod, so its Edit tooltip says Pre-Execution too.
+        expect(screen.getByTestId("agreement-details-mock")).toHaveAttribute("data-contract-mod", "true");
+    });
+
+    it("keeps the initial award's wording", async () => {
+        await renderWithTracker({ status: "ACTIVE", award_type: "NEW_AWARD", steps: [preAwardInReview] });
+
+        expect(screen.getByText("Pre-Award Approval In Review")).toBeInTheDocument();
+        expect(screen.queryByText("Modification Pre-Execution Approval In Review")).not.toBeInTheDocument();
+        expect(screen.getByTestId("agreement-details-mock")).toHaveAttribute("data-contract-mod", "false");
+    });
+
+    it("tells the Budget Lines tab it's a contract mod, so its tooltips say Pre-Execution", async () => {
+        await renderWithTracker(
+            { status: "ACTIVE", award_type: "MODIFICATION", agreement_mod_id: 7, steps: [preAwardInReview] },
+            "/budget-lines"
+        );
+
+        expect(screen.getByTestId("agreement-budget-lines-mock")).toHaveAttribute("data-contract-mod", "true");
+    });
+});
+
+describe("Agreement page — Award Approval In Review alert (OPS-6513)", () => {
+    const renderInAwardReview = async (tracker) => {
+        const opsAPI = await import("../../../api/opsAPI");
+        opsAPI.useGetAgreementByIdQuery.mockReturnValue({
+            data: {
+                id: 46,
+                name: "Awarded Contract",
+                display_name: "Awarded Contract",
+                agreement_type: "CONTRACT",
+                project: { title: "Some Project" },
+                budget_line_items: [],
+                is_awarded: true,
+                is_award_approval_requested: true,
+                change_requests_in_review: []
+            },
+            error: undefined,
+            isLoading: false,
+            isSuccess: true
+        });
+        opsAPI.useGetNotificationsByUserIdAndAgreementIdQuery.mockReturnValue({ data: [] });
+        opsAPI.useGetProcurementShopByIdQuery.mockReturnValue({ data: undefined });
+        opsAPI.useGetProcurementTrackersByAgreementIdQuery.mockReturnValue({ data: { data: [tracker] } });
+        opsAPI.useGetAgreementContractModificationsByIdQuery.mockReturnValue({ data: [] });
+        render(
+            <Provider store={store}>
+                <MemoryRouter initialEntries={["/agreements/46"]}>
+                    <Routes>
+                        <Route
+                            path="/agreements/:id/*"
+                            element={<Agreement />}
+                        />
+                    </Routes>
+                </MemoryRouter>
+            </Provider>
+        );
+        await screen.findByRole("heading", { level: 1 });
+    };
+
+    it("uses the modification wording for a contract mod's award request", async () => {
+        await renderInAwardReview({ status: "ACTIVE", award_type: "MODIFICATION", agreement_mod_id: 7, steps: [] });
+
+        expect(screen.getByText("Modification Award Approval In Review")).toBeInTheDocument();
+        expect(
+            screen.getByText(
+                "This agreement modification is In Review for Award Approval. Edits or changes cannot be made at this time."
+            )
+        ).toBeInTheDocument();
+    });
+
+    it("keeps the initial award's wording", async () => {
+        await renderInAwardReview({ status: "ACTIVE", award_type: "NEW_AWARD", steps: [] });
+
+        expect(screen.getByText("Award Approval In Review")).toBeInTheDocument();
+        expect(screen.queryByText("Modification Award Approval In Review")).not.toBeInTheDocument();
     });
 });

@@ -1510,4 +1510,63 @@ describe("ProcurementTrackerStepOne", () => {
             expect(screen.getAllByTestId("term-tag").length).toBeGreaterThan(0);
         });
     });
+
+    describe("Contract mod wording", () => {
+        const renderStep = (stepStatus, props = {}) =>
+            render(
+                <ProcurementTrackerStepOne
+                    stepStatus={stepStatus}
+                    stepOneData={mockStepOneData}
+                    isActiveStep={true}
+                    handleSetCompletedStepNumber={mockHandleSetCompletedStepNumber}
+                    authorizedUsers={mockAllUsers}
+                    isContractMod={true}
+                    {...props}
+                />
+            );
+
+        it("shows the mod's instructions and checkbox on the active step", () => {
+            renderStep("ACTIVE");
+
+            expect(
+                screen.getByText(
+                    "Once the initial acquisition package (requirements document, market research, IGCE, and acquisition plan) is drafted, the COR will submit it to the Procurement Shop via HCAS and check this step as complete."
+                )
+            ).toBeInTheDocument();
+            expect(
+                screen.getByLabelText(
+                    "The initial acquisition package has been sent to the Procurement Shop for review"
+                )
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/pre-solicitation package/)).not.toBeInTheDocument();
+        });
+
+        it("shows the mod's wording on the completed step", () => {
+            renderStep("COMPLETED");
+
+            expect(screen.getByText(/the COR will submit it to the Procurement Shop via HCAS/)).toBeInTheDocument();
+            expect(
+                screen.getByText("The initial acquisition package has been sent to the Procurement Shop for review")
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/pre-solicitation package/)).not.toBeInTheDocument();
+        });
+
+        it("shows the mod's wording in read-only mode", () => {
+            renderStep("COMPLETED", { isReadOnly: true });
+
+            expect(screen.getByText(/the COR will submit it to the Procurement Shop via HCAS/)).toBeInTheDocument();
+            expect(
+                screen.getByText("The initial acquisition package has been sent to the Procurement Shop for review")
+            ).toBeInTheDocument();
+        });
+
+        it("keeps the initial award's wording without the flag", () => {
+            renderStep("ACTIVE", { isContractMod: false });
+
+            expect(
+                screen.getByLabelText("The pre-solicitation package has been sent to the Procurement Shop for review")
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/initial acquisition package/)).not.toBeInTheDocument();
+        });
+    });
 });

@@ -2,6 +2,7 @@ import datePicker from "@uswds/uswds/js/usa-date-picker";
 import cx from "clsx";
 import React, { useEffect, useRef } from "react";
 import IsRequiredHelper from "../../Form/IsRequiredHelper";
+import styles from "./DatePicker.module.scss";
 
 /**
  * DatePicker component for selecting dates.
@@ -23,6 +24,9 @@ import IsRequiredHelper from "../../Form/IsRequiredHelper";
  * @param {boolean} [props.isRequired=false] - If true, indicates that the date picker is required.
  * @param {boolean} [props.isRequiredNoShow=false] - If true, indicates that the date picker is required but does not visually show it.
  * @param {boolean} [props.isDisabled]
+ * @param {boolean} [props.keepInputWidth=false] - Keep the input at its standard width when the hint is
+ *   wider than it: the hint runs past the input on one line instead of stretching the input and
+ *   pushing what's beside it (e.g. a Save link) to the right. Narrow screens wrap the hint as usual.
  * @returns {React.ReactElement} The rendered DatePicker component.
  */
 function DatePicker({
@@ -39,7 +43,8 @@ function DatePicker({
     messages = [],
     isRequired = false,
     isRequiredNoShow = false,
-    isDisabled = false
+    isDisabled = false,
+    keepInputWidth = false
 }) {
     const datePickerRef = useRef(null);
     const inputRef = useRef(null);
@@ -143,7 +148,7 @@ function DatePicker({
             )}
             {hint && messages.length === 0 && (
                 <div
-                    className="usa-hint"
+                    className={cx("usa-hint", keepInputWidth && styles.hintPastInput)}
                     id={`${id}-hint`}
                 >
                     {hint}
@@ -151,7 +156,8 @@ function DatePicker({
             )}
             <div
                 ref={datePickerRef}
-                className="usa-date-picker"
+                // Set once per instance: USWDS adds its own classes to this node, so it mustn't change.
+                className={cx("usa-date-picker", keepInputWidth && "display-inline-block")}
                 {...datePickerAttributes}
             >
                 <input

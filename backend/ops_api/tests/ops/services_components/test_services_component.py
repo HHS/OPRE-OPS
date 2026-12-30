@@ -854,6 +854,55 @@ def test_delete_sc_blocked_with_in_review_bli_via_api(auth_client, loaded_db, te
     loaded_db.commit()
 
 
+def test_delete_sc_locks_the_sc_then_its_budget_lines_before_the_guards(auth_client, loaded_db, test_service_component):
+    """Without the budget line locks, a concurrent save could move a line to Executing (or open a
+    change request on it) after the guards read it, and the delete would unassign it. So both the
+    Executing guard and the in-review change request guard must run after the line locks. The SC is
+    locked before its budget lines, the order the edit bundle takes them in, to avoid a deadlock."""
+    from sqlalchemy import event
+
+    bli = ContractBudgetLineItem(
+        line_description="Planned BLI locked by SC deletion",
+        agreement_id=test_service_component.agreement_id,
+        services_component_id=test_service_component.id,
+        amount=10000.00,
+        status=BudgetLineItemStatus.PLANNED,
+        created_by=1,
+    )
+    loaded_db.add(bli)
+    loaded_db.commit()
+    bli_id = bli.id
+
+    statements = []
+
+    def _capture(conn, cursor, statement, *args):
+        statements.append(" ".join(statement.split()))
+
+    engine = loaded_db.get_bind()
+    event.listen(engine, "before_cursor_execute", _capture)
+    try:
+        response = auth_client.delete(url_for("api.services-component-item", id=test_service_component.id))
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    assert response.status_code == 200, response.json
+    bli_lock = next(
+        i for i, sql in enumerate(statements) if "FROM budget_line_item WHERE" in sql and sql.endswith("FOR UPDATE")
+    )
+    sc_lock = next(
+        i for i, sql in enumerate(statements) if "FROM services_component WHERE" in sql and sql.endswith("FOR UPDATE")
+    )
+    executing_guard = next(
+        i for i, sql in enumerate(statements) if "budget_line_item.status IN" in sql and not sql.endswith("FOR UPDATE")
+    )
+    in_review_guard = next(i for i, sql in enumerate(statements) if "FROM change_request JOIN budget_line_item" in sql)
+    assert sc_lock < bli_lock < executing_guard
+    assert bli_lock < in_review_guard
+
+    loaded_db.delete(loaded_db.get(ContractBudgetLineItem, bli_id))
+    loaded_db.commit()
+
+
 def test_cannot_create_duplicate_sc_numbers_via_api(auth_client, loaded_db, test_project):
     """
     Test that creating Services Components with duplicate numbers via API fails.
