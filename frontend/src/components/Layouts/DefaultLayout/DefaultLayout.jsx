@@ -1,5 +1,7 @@
+import { useSelector } from "react-redux";
 import useAlert from "../../../hooks/use-alert.hooks";
 import Alert from "../../UI/Alert";
+import ToastAnnouncer from "../../UI/Alert/ToastAnnouncer";
 import SlimAlert from "../../UI/Alert/SlimAlert";
 import Footer from "../../UI/Footer";
 import Header from "../../UI/Header";
@@ -16,6 +18,7 @@ import Breadcrumb from "../../UI/Header/Breadcrumb";
  */
 const DefaultLayout = ({ children, breadCrumbName, breadCrumbParent }) => {
     const { isAlertActive } = useAlert();
+    const isToastMessage = useSelector((state) => state.alert.isToastMessage);
 
     return (
         <div className="bg-ops-shell">
@@ -44,8 +47,11 @@ const DefaultLayout = ({ children, breadCrumbName, breadCrumbParent }) => {
                         parentCrumb={breadCrumbParent}
                     />
                 ) : null}
-                {isAlertActive && <Alert />}
+                <ToastAnnouncer />
+                {isAlertActive && !isToastMessage && <Alert />}
                 {children}
+                {/* A toast shows at the bottom of the window, so it comes after the page in tab order too */}
+                {isAlertActive && isToastMessage && <Alert />}
             </main>
             <Footer />
         </div>

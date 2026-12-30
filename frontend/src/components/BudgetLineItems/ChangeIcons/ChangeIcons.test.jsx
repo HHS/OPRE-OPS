@@ -56,6 +56,8 @@ describe("ChangeIcons", () => {
         expect(screen.getByTestId("edit-row")).toBeInTheDocument();
         expect(screen.getByTestId("delete-row")).toBeInTheDocument();
         expect(screen.getByTestId("duplicate-row")).toBeInTheDocument();
+        // useCreateBLIsAndSCs returns focus to this id after Update Budget Line.
+        expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("id", "edit-123");
     });
 
     it("renders disabled icons when item is not editable", () => {

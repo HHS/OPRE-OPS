@@ -195,6 +195,21 @@ describe("BudgetLinesForm Validation Integration", () => {
         vi.clearAllMocks();
     });
 
+    it("hands the Add Budget Line button to addButtonRef, so focus can move there after a delete", () => {
+        const addButtonRef = { current: null };
+        render(
+            <Provider store={createMockStore()}>
+                <BudgetLinesForm
+                    {...defaultProps}
+                    isEditing={false}
+                    addButtonRef={addButtonRef}
+                />
+            </Provider>
+        );
+
+        expect(addButtonRef.current).toBe(screen.getByRole("button", { name: "Add Budget Line" }));
+    });
+
     // OPS-6488: an Obligated line can only be edited to de-obligate, so the amount is the only field.
     describe("De-obligation mode", () => {
         beforeEach(() => {
