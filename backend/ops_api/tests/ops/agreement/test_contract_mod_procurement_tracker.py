@@ -915,7 +915,6 @@ def test_a_budget_line_edit_on_an_agreement_pop_mod_in_procurement_brings_back_t
     response = basic_user_auth_client.patch(f"/api/v1/budget-line-items/{seeded.id}", json={"amount": 550000.0})
 
     assert response.status_code == 200, response.json
-    loaded_db.expire_all()
     mod = _mod_of(loaded_db, tracker)
     (edit,) = [e for e in _edits_of(loaded_db, agreement.id) if e.budget_line_item_id == seeded.id]
     assert edit.modification_type == ModificationEditType.MODIFIED_LOE

@@ -2,11 +2,11 @@
 
 Once an Agreement is Awarded, a money/time edit made in OPS (a "Modified Level of Effort", or an
 "Agreement PoP" change for a Services Component add/delete/period change) still has to be carried
-into the actual contract via a Contract Modification. Most edits (budget line
-amount/CAN/Obligate By, Draft -> Planned, delete, Services Component add/delete) apply directly
-when saved and are recorded here with no approver (OPS-3072/OPS-3268: DD approval is needed only
-to execute a Planned budget line, via contract_modification_requests.py). A legacy change request
-approved before that change shipped is still recorded on approval.
+into the actual contract via a Contract Modification. Most edits (budget line amount/CAN/Obligate
+By, Draft -> Planned, delete, Services Component add/delete) apply directly when saved and are
+recorded here with no approver (OPS-3072/OPS-3268: DD approval is needed only to execute a Planned
+budget line, via contract_modification_requests.py). A legacy change request approved before that
+change shipped is still recorded on approval.
 """
 
 import functools

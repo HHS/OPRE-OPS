@@ -95,7 +95,7 @@ def _open_version_type(connection, edit_id):
 
 def _open_mod_version_type(connection, mod_id):
     return connection.execute(
-        text("SELECT mod_type::text FROM ops.agreement_mod_version " "WHERE id = :id AND end_transaction_id IS NULL"),
+        text("SELECT mod_type::text FROM ops.agreement_mod_version WHERE id = :id AND end_transaction_id IS NULL"),
         {"id": mod_id},
     ).scalar_one()
 

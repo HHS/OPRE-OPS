@@ -33,8 +33,7 @@ const CAN_REVIEW_INSTRUCTIONS =
 /**
  * @component - Start a Contract Modification (#3268, #3269): review the edits that require a
  * modification (Modified LOE edits, Agreement PoP edits and Admin Changes such as a COR change),
- * pick Planned budget
- * lines to execute, and send it to approval.
+ * pick Planned budget lines to execute, and send it to approval.
  * @returns {React.ReactElement}
  */
 export const StartModification = () => {
