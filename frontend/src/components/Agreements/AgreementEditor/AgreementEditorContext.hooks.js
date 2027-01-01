@@ -298,14 +298,20 @@ export function editAgreementReducer(state, action) {
         // never route a further edit to it through `update`, silently dropping the edit. Patching
         // the real id/`created_on` in lets the existing `created_on`-presence checks in
         // buildEditBundleSlice handle both cases correctly with no extra bookkeeping.
+        // Also clears the budget line deletes that call committed (`sentDeletedIds`), the same way
+        // CONFIRM_SERVICES_COMPONENTS_CREATED does below, so a retry doesn't resend them and 404.
         case "CONFIRM_BUDGET_LINE_ITEMS_CREATED": {
-            const byTempId = new Map(action.payload.map((entry) => [entry.tempId, entry]));
+            const byTempId = new Map(action.payload.created.map((entry) => [entry.tempId, entry]));
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds);
             return {
                 ...state,
                 budget_line_items: state.budget_line_items.map((bli) => {
                     const confirmed = byTempId.get(bli.id);
                     return confirmed ? { ...bli, id: confirmed.id, created_on: confirmed.created_on } : bli;
-                })
+                }),
+                deleted_budget_line_items_ids: state.deleted_budget_line_items_ids.filter(
+                    (id) => !sentDeletedIds.has(id)
+                )
             };
         }
         // Same problem, and the same fix, as CONFIRM_BUDGET_LINE_ITEMS_CREATED above, but for a
@@ -318,7 +324,7 @@ export function editAgreementReducer(state, action) {
         // not be silently discarded just because it happens to be in state when this resolves.
         case "CONFIRM_SERVICES_COMPONENTS_CREATED": {
             const byNumber = new Map(action.payload.created.map((entry) => [entry.number, entry]));
-            const sentDeletedIds = new Set(action.payload.sentDeletedIds ?? []);
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds);
             return {
                 ...state,
                 services_components: state.services_components.map((sc) => {
@@ -333,7 +339,7 @@ export function editAgreementReducer(state, action) {
         // Same as CONFIRM_SERVICES_COMPONENTS_CREATED, for grant numbers.
         case "CONFIRM_GRANT_NUMBERS_CREATED": {
             const byNumber = new Map(action.payload.created.map((entry) => [entry.number, entry]));
-            const sentDeletedIds = new Set(action.payload.sentDeletedIds ?? []);
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds);
             return {
                 ...state,
                 grant_numbers: state.grant_numbers.map((gn) => {

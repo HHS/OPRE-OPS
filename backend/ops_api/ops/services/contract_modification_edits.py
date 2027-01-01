@@ -555,7 +555,7 @@ class ContractModificationEditService:
             ProcurementTrackerStep,
         )
         for row in session.dirty:
-            if isinstance(row, tracked_types) and hasattr(row, "updated_by"):
+            if isinstance(row, tracked_types):
                 row.updated_by = user_id
         for rows, event_type in (
             (session.dirty, OpsDBHistoryType.UPDATED),

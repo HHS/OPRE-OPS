@@ -37,8 +37,9 @@ vi.mock("../BudgetLinesForm", () => ({
 }));
 vi.mock("../BudgetLinesTable", () => ({ default: () => null }));
 const dispatchMock = vi.fn();
+let mockEditorState = {};
 vi.mock("../../Agreements/AgreementEditor/AgreementEditorContext.hooks", () => ({
-    useEditAgreement: () => ({}),
+    useEditAgreement: () => mockEditorState,
     useEditAgreementDispatch: () => dispatchMock
 }));
 
@@ -228,7 +229,10 @@ describe("CreateBLIsAndSCs bundleSliceRef (OPS-6552 follow-up, S0/S1)", () => {
         });
         expect(dispatchMock).toHaveBeenCalledWith({
             type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
-            payload: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-01-02T00:00:00Z" }]
+            payload: {
+                created: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-01-02T00:00:00Z" }],
+                sentDeletedIds: []
+            }
         });
 
         // Simulate the dispatched patch landing in context (a real AgreementEditorProvider's
@@ -241,6 +245,44 @@ describe("CreateBLIsAndSCs bundleSliceRef (OPS-6552 follow-up, S0/S1)", () => {
         const secondSlice = bundleSliceRef.current.getSlice();
         expect(secondSlice.budget_line_items.create).toEqual([]);
         expect(secondSlice.budget_line_items.update).toEqual([expect.objectContaining({ id: 9001, amount: 2000 })]);
+    });
+
+    it("confirmBudgetLineItemsCreated passes on the deleted ids the last getSlice call sent", () => {
+        dispatchMock.mockClear();
+        mockEditorState = { deleted_services_components_ids: [99], deleted_grant_numbers_ids: [77] };
+        try {
+            const bundleSliceRef = { current: null };
+            renderComponent(
+                { tempBudgetLines: [], deletedBudgetLines: [42] },
+                {
+                    bundleSliceRef,
+                    budgetLines: [],
+                    selectedAgreement: { id: 1, agreement_type: "CONTRACT" },
+                    isEditMode: true,
+                    isReviewMode: true,
+                    workflow: "agreement"
+                }
+            );
+
+            const slice = bundleSliceRef.current.getSlice();
+            expect(slice.budget_line_items.delete).toEqual([42]);
+            bundleSliceRef.current.confirmBudgetLineItemsCreated({});
+
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                payload: { created: [], sentDeletedIds: [42] }
+            });
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+                payload: { created: [], sentDeletedIds: [99] }
+            });
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_GRANT_NUMBERS_CREATED",
+                payload: { created: [], sentDeletedIds: [77] }
+            });
+        } finally {
+            mockEditorState = {};
+        }
     });
 });
 

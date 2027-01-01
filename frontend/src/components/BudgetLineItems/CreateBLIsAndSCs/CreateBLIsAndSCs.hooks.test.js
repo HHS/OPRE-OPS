@@ -542,7 +542,10 @@ describe("useCreateBLIsAndSCs", () => {
             // can tell this line apart from a still-unsaved one (OPS-6552 follow-up, S1).
             expect(dispatchMock).toHaveBeenCalledWith({
                 type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
-                payload: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-01-02T00:00:00Z" }]
+                payload: {
+                    created: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-01-02T00:00:00Z" }],
+                    sentDeletedIds: []
+                }
             });
             rerender();
 
@@ -633,6 +636,39 @@ describe("useCreateBLIsAndSCs", () => {
                 payload: { created: [], sentDeletedIds: [99] }
             });
             expect(useEditAgreementMock().deleted_services_components_ids).toEqual([200]);
+        });
+
+        // A budget line delete that committed in the edit-bundle must not be resent on a retry
+        // after the de-obligation bundle fails (the backend would 404 the whole edit-bundle).
+        it("clears a committed budget line delete so a retry after a failed de-obligation doesn't resend it", async () => {
+            const rtkError = Object.freeze({
+                status: 400,
+                data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
+            });
+            submitDeObligationBundleMock.mockReturnValue({ unwrap: () => Promise.reject(rtkError) });
+            const draftLine = { id: 99, status: "DRAFT", amount: 1000, created_on: "2024-01-01" };
+            const { result, rerender } = renderSubject({
+                budgetLines: [obligatedLine, draftLine],
+                deletedBudgetLineIds: [draftLine.id],
+                servicesComponents: [],
+                selectedAgreement: { agreement_type: "CONTRACT", is_awarded: true }
+            });
+            startDeObligation(result);
+            stageDeObligation(result, 100000);
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            expect(updateAgreementEditBundleMock.mock.calls.at(-1)[0].data.budget_line_items.delete).toEqual([99]);
+            expect(useEditAgreementMock().deleted_budget_line_items_ids).toEqual([]);
+            rerender();
+
+            await act(async () => {
+                await result.current.handleSave(false);
+            });
+
+            expect(updateAgreementEditBundleMock.mock.calls.at(-1)[0].data.budget_line_items.delete).toEqual([]);
         });
 
         // OPS-6552 follow-up (S1): the id-exclusion alone (without patching local state) would
@@ -1379,14 +1415,9 @@ describe("useCreateBLIsAndSCs", () => {
                     { type: "error", heading: "Error", message: "Locked: in a modification in review." }
                 ],
                 [
-                    "still sends an unexplained failure to the error page",
+                    "keeps an unexplained failure on the page, with no error-page redirect",
                     { status: 500, data: {} },
-                    {
-                        type: "error",
-                        heading: "Error",
-                        message: "An error occurred while saving. Please try again.",
-                        redirectUrl: "/error"
-                    }
+                    { type: "error", heading: "Error", message: "An error occurred while saving. Please try again." }
                 ]
             ])("%s (OPS-3268)", async (_label, rejection, expectedAlert) => {
                 useEditAgreementMock.mockReturnValue({
@@ -1405,13 +1436,9 @@ describe("useCreateBLIsAndSCs", () => {
                 expect(setAlertMock).toHaveBeenLastCalledWith(expectedAlert);
             });
 
-            // Regression (OPS-6552 review, S1): an unexplained failure keeps hasUnsavedChanges true
-            // (AC2) so the user can retry with their input intact, but its redirectUrl must still
-            // navigate straight to /error, not get intercepted by useBlocker's own "Save changes
-            // before leaving?" dialog -- the user never asked to navigate away, Alert's own effect
-            // did. Without the bypass, confirming that unwanted dialog's own retry could even land a
-            // SUCCESSFUL save on the generic error page (blocker.location stays stale at "/error").
-            it("bypasses the unsaved-changes blocker for its own /error redirect on an unexplained failure", async () => {
+            // AC2: a failure with no reason (a bare 500 or a dropped connection) keeps the user on
+            // the page with their edits, and the unsaved-changes guard stays on.
+            it("keeps unsaved edits and the leave-page guard after an unexplained failure", async () => {
                 useEditAgreementMock.mockReturnValue({
                     ...editAgreementMockData,
                     services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]
@@ -1431,26 +1458,21 @@ describe("useCreateBLIsAndSCs", () => {
                 expect(setAlertMock).toHaveBeenLastCalledWith({
                     type: "error",
                     heading: "Error",
-                    message: "An error occurred while saving. Please try again.",
-                    redirectUrl: "/error"
+                    message: "An error occurred while saving. Please try again."
                 });
-                // hasUnsavedChanges stays true (AC2) -- the bypass ref, not a cleared flag, is what
-                // must prevent the blocker from intercepting this specific redirect.
+                expect(setIsEditModeMock).not.toHaveBeenCalledWith(false);
                 expect(result.current.hasUnsavedChanges).toBe(true);
                 expect(
                     lastBlockerPredicate({
                         currentLocation: { pathname: "/agreements/1/budget-lines" },
-                        nextLocation: { pathname: "/error" }
+                        nextLocation: { pathname: "/agreements" }
                     })
-                ).toBe(false);
+                ).toBe(true);
             });
 
-            // Regression (OPS-6552 review, S1 follow-up): the bypass above is scoped to the
-            // unexplained-failure branch only. A backend-message failure never sets redirectUrl and
-            // the user stays on the page with real unsaved changes -- the blocker must still warn
-            // before they navigate away, or that warning is silently gone for the rest of this
-            // component's lifetime (isBypassingRef is never reset to false).
-            it("still blocks navigation after a backend-message failure, which never redirects", async () => {
+            // A backend-message failure also stays on the page with real unsaved changes, so the
+            // blocker must still warn before the user navigates away.
+            it("still blocks navigation after a backend-message failure", async () => {
                 useEditAgreementMock.mockReturnValue({
                     ...editAgreementMockData,
                     services_components: [{ id: 11, number: 1, created_on: "2026-01-01", has_changed: true }]

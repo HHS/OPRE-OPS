@@ -49,6 +49,50 @@ describe("editAgreementReducer - RESEED_GRANT_NUMBERS", () => {
     });
 });
 
+describe("editAgreementReducer - CONFIRM_BUDGET_LINE_ITEMS_CREATED", () => {
+    it("patches a just-created budget line's id/created_on by temp id, and clears the sent deleted id", () => {
+        const state = {
+            ...defaultState,
+            budget_line_items: [
+                { id: "client-temp-id", line_description: "new line" },
+                { id: 7, created_on: "2026-01-01", line_description: "existing" }
+            ],
+            deleted_budget_line_items_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+            payload: {
+                created: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-02-01" }],
+                sentDeletedIds: [99]
+            }
+        });
+
+        expect(next.budget_line_items).toEqual([
+            { id: 9001, created_on: "2026-02-01", line_description: "new line" },
+            { id: 7, created_on: "2026-01-01", line_description: "existing" }
+        ]);
+        // The delete committed in the same edit-bundle call, so a retry after a failed
+        // de-obligation must not resend it (the backend would 404).
+        expect(next.deleted_budget_line_items_ids).toEqual([]);
+    });
+
+    it("keeps a budget line delete queued after this save started", () => {
+        const state = {
+            ...defaultState,
+            budget_line_items: [],
+            deleted_budget_line_items_ids: [99, 100]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+            payload: { created: [], sentDeletedIds: [99] }
+        });
+
+        expect(next.deleted_budget_line_items_ids).toEqual([100]);
+    });
+});
+
 describe("editAgreementReducer - CONFIRM_SERVICES_COMPONENTS_CREATED", () => {
     it("patches a just-created SC's id/created_on by number, and clears the sent deleted id", () => {
         const state = {

@@ -258,6 +258,7 @@ export const CreateBLIsAndSCs = ({
     // the next save, not be silently dropped just because it's in state when this resolves.
     const pendingDeletedScIdsRef = useRef([]);
     const pendingDeletedGnIdsRef = useRef([]);
+    const pendingDeletedBudgetLineIdsRef = useRef([]);
     useEffect(() => {
         if (!bundleSliceRef) return;
         bundleSliceRef.current = {
@@ -276,7 +277,7 @@ export const CreateBLIsAndSCs = ({
                     .map((gn) => gn.number);
                 pendingDeletedScIdsRef.current = deletedServicesComponentsIds;
                 pendingDeletedGnIdsRef.current = deletedGrantNumbersIds;
-                return buildEditBundleSlice({
+                const slice = buildEditBundleSlice({
                     servicesComponents,
                     grantNumbers,
                     tempBudgetLines,
@@ -286,6 +287,8 @@ export const CreateBLIsAndSCs = ({
                     deletedBudgetLines,
                     isGrant
                 });
+                pendingDeletedBudgetLineIdsRef.current = slice.budget_line_items.delete;
+                return slice;
             },
             // Call once the edit-bundle call that read the slice above has actually succeeded,
             // passing its response, so the budget lines/SCs/grant numbers it just created are
@@ -299,16 +302,19 @@ export const CreateBLIsAndSCs = ({
             // S1/S2).
             confirmBudgetLineItemsCreated: (result) => {
                 const createdBudgetLineItems = result?.created_budget_line_items ?? [];
-                const pendingIds = pendingNewBudgetLineItemIdsRef.current;
-                if (pendingIds.length > 0 && createdBudgetLineItems.length > 0) {
-                    dispatch({
-                        type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
-                        payload: pendingIds.map((tempId, index) => ({
-                            tempId,
-                            ...createdBudgetLineItems[index]
-                        }))
-                    });
-                }
+                dispatch({
+                    type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                    payload: {
+                        created:
+                            createdBudgetLineItems.length > 0
+                                ? pendingNewBudgetLineItemIdsRef.current.map((tempId, index) => ({
+                                      tempId,
+                                      ...createdBudgetLineItems[index]
+                                  }))
+                                : [],
+                        sentDeletedIds: pendingDeletedBudgetLineIdsRef.current
+                    }
+                });
                 const createdServicesComponents = result?.created_services_components ?? [];
                 dispatch({
                     type: "CONFIRM_SERVICES_COMPONENTS_CREATED",

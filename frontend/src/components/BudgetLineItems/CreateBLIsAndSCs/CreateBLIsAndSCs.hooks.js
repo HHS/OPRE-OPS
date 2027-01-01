@@ -474,19 +474,24 @@ const useCreateBLIsAndSCs = (
             deletedBudgetLines,
             isGrant
         });
+        const sentDeletedBudgetLineIds = bundle.budget_line_items.delete;
         return updateAgreementEditBundle({ id: selectedAgreement?.id, data: bundle })
             .unwrap()
             .then((result) => {
                 const createdBudgetLineItems = result?.created_budget_line_items ?? [];
-                if (pendingNewBudgetLineItemIds.length > 0 && createdBudgetLineItems.length > 0) {
-                    dispatch({
-                        type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
-                        payload: pendingNewBudgetLineItemIds.map((tempId, index) => ({
-                            tempId,
-                            ...createdBudgetLineItems[index]
-                        }))
-                    });
-                }
+                dispatch({
+                    type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                    payload: {
+                        created:
+                            createdBudgetLineItems.length > 0
+                                ? pendingNewBudgetLineItemIds.map((tempId, index) => ({
+                                      tempId,
+                                      ...createdBudgetLineItems[index]
+                                  }))
+                                : [],
+                        sentDeletedIds: sentDeletedBudgetLineIds
+                    }
+                });
                 // Dispatched unconditionally (not just when something was created): the edit-
                 // bundle's SC/grant-number deletes committed in this same call, so
                 // deleted_services_components_ids/deleted_grant_numbers_ids must be cleared here
@@ -1095,37 +1100,18 @@ const useCreateBLIsAndSCs = (
                 // retry (AC2), rather than silently discarding it.
                 const editBundleAlreadySaved = Boolean(error?.editBundleAlreadySaved);
                 // A rejected save (e.g. a Services Component locked by a contract modification in
-                // review, OPS-3268) says why; show that here rather than the generic error page.
+                // review, OPS-3268) says why; show that reason.
                 const backendMessage = extractBackendErrorMessage(error);
                 const partialSavePrefix = editBundleAlreadySaved ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX : "";
-                // Only the unexplained-failure branch below (no backendMessage, no partialSavePrefix)
-                // sets redirectUrl -- it navigates immediately via Alert's own effect, not because the
-                // user chose to leave, so, like the other intentional-navigate call sites in this file
-                // (showSuccessMessage/handleCancel), it must bypass the blocker here too, or
-                // useBlocker intercepts it with an unwanted "Save changes before leaving?" dialog
-                // (reachable since this branch, unlike a success, no longer clears hasUnsavedChanges --
-                // OPS-6552 review, S1). Without this, confirming that dialog's own retry can even land
-                // a SUCCESSFUL save on the generic error page, since its handler still navigates to
-                // this stashed destination afterward. Gate on backendMessage too (not just
-                // partialSavePrefix) -- isBypassingRef is never reset to false, so setting it on the
-                // backendMessage branch (which never redirects and must stay blockable) would silently
-                // disable the unsaved-changes guard for the rest of this component's lifetime, even
-                // with real unsaved changes still on the page (OPS-6552 review, S1 follow-up).
-                if (!partialSavePrefix && !backendMessage) {
-                    isBypassingRef.current = true;
+                // Every failure stays on the page, even one with no reason (a bare 500 or a dropped
+                // connection), so the user's unsaved edits are kept for a retry (AC2).
+                let message = "An error occurred while saving. Please try again.";
+                if (backendMessage) {
+                    message = escapeHtml(partialSavePrefix + backendMessage);
+                } else if (partialSavePrefix) {
+                    message = `${partialSavePrefix}An error occurred. Please try again.`;
                 }
-                setAlert(
-                    backendMessage
-                        ? { type: "error", heading: "Error", message: escapeHtml(partialSavePrefix + backendMessage) }
-                        : {
-                              type: "error",
-                              heading: "Error",
-                              message: partialSavePrefix
-                                  ? `${partialSavePrefix}An error occurred. Please try again.`
-                                  : "An error occurred while saving. Please try again.",
-                              redirectUrl: partialSavePrefix ? undefined : "/error"
-                          }
-                );
+                setAlert({ type: "error", heading: "Error", message });
             } finally {
                 scrollToTop();
             }

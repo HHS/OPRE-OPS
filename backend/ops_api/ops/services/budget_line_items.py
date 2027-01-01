@@ -1187,12 +1187,8 @@ class BudgetLineItemService:
         if commit:
             self.db_session.commit()
         else:
-            # record_de_obligation_request's own internal flush already recorded and cleared its
-            # amount/edit history. The real commit happens later, in the bundle, so this flush
-            # needs its own before_commit-equivalent for whatever's dirtied since then -- the
-            # line_description set above, and any AgreementMod/ProcurementTracker/Step change from
-            # a joined contract mod -- or this flush clears it silently, with no history row and a
-            # stale updated_by (OPS-6552 review).
+            # Record what's dirtied since record_de_obligation_request's own flush (the description,
+            # a joined mod's changes), or this flush clears it before the bundle's commit sees it.
             edit_service._record_history_before_flush(user.id)
             self.db_session.flush()
         return budget_line_item, already_applied
