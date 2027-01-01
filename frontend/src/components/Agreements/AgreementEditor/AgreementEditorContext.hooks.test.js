@@ -49,6 +49,145 @@ describe("editAgreementReducer - RESEED_GRANT_NUMBERS", () => {
     });
 });
 
+describe("editAgreementReducer - CONFIRM_BUDGET_LINE_ITEMS_CREATED", () => {
+    it("patches a just-created budget line's id/created_on by temp id, and clears the sent deleted id", () => {
+        const state = {
+            ...defaultState,
+            budget_line_items: [
+                { id: "client-temp-id", line_description: "new line" },
+                { id: 7, created_on: "2026-01-01", line_description: "existing" }
+            ],
+            deleted_budget_line_items_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+            payload: {
+                created: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-02-01" }],
+                sentDeletedIds: [99]
+            }
+        });
+
+        expect(next.budget_line_items).toEqual([
+            { id: 9001, created_on: "2026-02-01", line_description: "new line" },
+            { id: 7, created_on: "2026-01-01", line_description: "existing" }
+        ]);
+        // The delete committed in the same edit-bundle call, so a retry after a failed
+        // de-obligation must not resend it (the backend would 404).
+        expect(next.deleted_budget_line_items_ids).toEqual([]);
+    });
+
+    it("keeps a budget line delete queued after this save started", () => {
+        const state = {
+            ...defaultState,
+            budget_line_items: [],
+            deleted_budget_line_items_ids: [99, 100]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+            payload: { created: [], sentDeletedIds: [99] }
+        });
+
+        expect(next.deleted_budget_line_items_ids).toEqual([100]);
+    });
+});
+
+describe("editAgreementReducer - CONFIRM_SERVICES_COMPONENTS_CREATED", () => {
+    it("patches a just-created SC's id/created_on by number, and clears the sent deleted id", () => {
+        const state = {
+            ...defaultState,
+            services_components: [
+                { number: 1, optional: false }, // not-yet-persisted: no `created_on`
+                { id: 11, number: 2, created_on: "2026-01-01", optional: false } // already persisted
+            ],
+            deleted_services_components_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+            payload: { created: [{ number: 1, id: 21, created_on: "2026-02-01" }], sentDeletedIds: [99] }
+        });
+
+        expect(next.services_components).toEqual([
+            { number: 1, optional: false, id: 21, created_on: "2026-02-01" },
+            { id: 11, number: 2, created_on: "2026-01-01", optional: false }
+        ]);
+        // Critical: the SC create committed in the same edit-bundle call as this delete, so a
+        // retry must not resend it (OPS-6552 review, S2).
+        expect(next.deleted_services_components_ids).toEqual([]);
+    });
+
+    it("clears the sent deleted id even when nothing was created", () => {
+        const state = {
+            ...defaultState,
+            services_components: [{ id: 11, number: 2, created_on: "2026-01-01" }],
+            deleted_services_components_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+            payload: { created: [], sentDeletedIds: [99] }
+        });
+
+        expect(next.services_components).toEqual(state.services_components);
+        expect(next.deleted_services_components_ids).toEqual([]);
+    });
+
+    it("keeps a delete queued for a different SC after this save started, instead of silently dropping it (OPS-6552 review, S1)", () => {
+        // id 99 was in flight when the request was sent (captured in sentDeletedIds); id 100 was
+        // queued for a DIFFERENT SC after the request was sent but before it resolved.
+        const state = {
+            ...defaultState,
+            services_components: [{ id: 11, number: 2, created_on: "2026-01-01" }],
+            deleted_services_components_ids: [99, 100]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+            payload: { created: [], sentDeletedIds: [99] }
+        });
+
+        expect(next.deleted_services_components_ids).toEqual([100]);
+    });
+});
+
+describe("editAgreementReducer - CONFIRM_GRANT_NUMBERS_CREATED", () => {
+    it("patches a just-created grant number's id/created_on by number, and clears the sent deleted id", () => {
+        const state = {
+            ...defaultState,
+            grant_numbers: [{ number: 1 }, { id: 11, number: 2, created_on: "2026-01-01" }],
+            deleted_grant_numbers_ids: [99]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_GRANT_NUMBERS_CREATED",
+            payload: { created: [{ number: 1, id: 21, created_on: "2026-02-01" }], sentDeletedIds: [99] }
+        });
+
+        expect(next.grant_numbers).toEqual([
+            { number: 1, id: 21, created_on: "2026-02-01" },
+            { id: 11, number: 2, created_on: "2026-01-01" }
+        ]);
+        expect(next.deleted_grant_numbers_ids).toEqual([]);
+    });
+
+    it("keeps a delete queued for a different grant number after this save started, instead of silently dropping it (OPS-6552 review, S1)", () => {
+        const state = {
+            ...defaultState,
+            grant_numbers: [{ id: 11, number: 2, created_on: "2026-01-01" }],
+            deleted_grant_numbers_ids: [99, 100]
+        };
+
+        const next = editAgreementReducer(state, {
+            type: "CONFIRM_GRANT_NUMBERS_CREATED",
+            payload: { created: [], sentDeletedIds: [99] }
+        });
+
+        expect(next.deleted_grant_numbers_ids).toEqual([100]);
+    });
+});
+
 describe("editAgreementReducer - CLEAR_SERVICES_COMPONENTS", () => {
     it("empties services_components and appends their ids to deleted_services_components_ids", () => {
         const state = {

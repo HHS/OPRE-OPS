@@ -36,8 +36,11 @@ vi.mock("../BudgetLinesForm", () => ({
     )
 }));
 vi.mock("../BudgetLinesTable", () => ({ default: () => null }));
+const dispatchMock = vi.fn();
+let mockEditorState = {};
 vi.mock("../../Agreements/AgreementEditor/AgreementEditorContext.hooks", () => ({
-    useEditAgreement: () => ({})
+    useEditAgreement: () => mockEditorState,
+    useEditAgreementDispatch: () => dispatchMock
 }));
 
 // Real ConfirmationModal/SaveChangesAndExitModal render `id="ops-modal"` / `aria-labelledby`
@@ -105,24 +108,25 @@ const baseHookReturn = {
     allowPastObligateByDates: false
 };
 
-const renderComponent = (hookOverrides = {}, propOverrides = {}, store = makeStore()) => {
+const buildElement = (extraProps = {}) => (
+    <CreateBLIsAndSCs
+        wizardSteps={["Project", "Agreement", "Budget Lines"]}
+        currentStep={2}
+        budgetLines={[]}
+        continueBtnText="Create Agreement"
+        isEditMode={false}
+        isReviewMode={false}
+        setIsEditMode={vi.fn()}
+        workflow="none"
+        includeDrafts={false}
+        setIncludeDrafts={vi.fn()}
+        {...extraProps}
+    />
+);
+
+const renderComponent = (hookOverrides = {}, extraProps = {}, store = makeStore()) => {
     useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, ...hookOverrides });
-    return render(
-        <CreateBLIsAndSCs
-            wizardSteps={["Project", "Agreement", "Budget Lines"]}
-            currentStep={2}
-            budgetLines={[]}
-            continueBtnText="Create Agreement"
-            isEditMode={false}
-            isReviewMode={false}
-            setIsEditMode={vi.fn()}
-            workflow="none"
-            includeDrafts={false}
-            setIncludeDrafts={vi.fn()}
-            {...propOverrides}
-        />,
-        store
-    );
+    return render(buildElement(extraProps), store);
 };
 
 // [S1] fix (OPS-1081): the in-step ConfirmationModal (Delete/Cancel) and the browser-back
@@ -185,6 +189,100 @@ describe("CreateBLIsAndSCs modal state", () => {
         });
 
         expect(screen.getByText("Save changes before leaving?")).toBeInTheDocument();
+    });
+});
+
+// OPS-6552 follow-up (S1): exercises the real bundleSliceRef.getSlice/confirmBudgetLineItemsCreated
+// closures declared directly in CreateBLIsAndSCs.jsx (not the mocked-out useCreateBLIsAndSCs hook),
+// since a bug in this component's own copy of the exclusion logic would otherwise go uncaught by
+// every other test in this suite, which mocks the component or the hook, never both unmocked.
+describe("CreateBLIsAndSCs bundleSliceRef (OPS-6552 follow-up, S0/S1)", () => {
+    it("confirmBudgetLineItemsCreated patches a just-created line so a later getSlice call routes a further edit to update, not create", () => {
+        dispatchMock.mockClear();
+        const newBli = {
+            id: "client-temp-id",
+            amount: 1000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            line_description: "new line",
+            status: "DRAFT"
+        };
+        const bundleSliceRef = { current: null };
+        const extraProps = {
+            bundleSliceRef,
+            budgetLines: [newBli],
+            selectedAgreement: { id: 1, agreement_type: "CONTRACT" },
+            isEditMode: true,
+            isReviewMode: true,
+            workflow: "agreement",
+            includeDrafts: true
+        };
+        const { rerender } = renderComponent({ tempBudgetLines: [newBli] }, extraProps);
+
+        const firstSlice = bundleSliceRef.current.getSlice();
+        expect(firstSlice.budget_line_items.create).toEqual([
+            expect.objectContaining({ line_description: "new line" })
+        ]);
+
+        bundleSliceRef.current.confirmBudgetLineItemsCreated({
+            created_budget_line_items: [{ id: 9001, created_on: "2026-01-02T00:00:00Z" }]
+        });
+        expect(dispatchMock).toHaveBeenCalledWith({
+            type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+            payload: {
+                created: [{ tempId: "client-temp-id", id: 9001, created_on: "2026-01-02T00:00:00Z" }],
+                sentDeletedIds: []
+            }
+        });
+
+        // Simulate the dispatched patch landing in context (a real AgreementEditorProvider's
+        // reducer would re-render every consumer here) and the user then editing the line's
+        // amount before the next save.
+        const patchedBli = { ...newBli, id: 9001, created_on: "2026-01-02T00:00:00Z", amount: 2000 };
+        useCreateBLIsAndSCs.mockReturnValue({ ...baseHookReturn, tempBudgetLines: [patchedBli] });
+        rerender(buildElement(extraProps));
+
+        const secondSlice = bundleSliceRef.current.getSlice();
+        expect(secondSlice.budget_line_items.create).toEqual([]);
+        expect(secondSlice.budget_line_items.update).toEqual([expect.objectContaining({ id: 9001, amount: 2000 })]);
+    });
+
+    it("confirmBudgetLineItemsCreated passes on the deleted ids the last getSlice call sent", () => {
+        dispatchMock.mockClear();
+        mockEditorState = { deleted_services_components_ids: [99], deleted_grant_numbers_ids: [77] };
+        try {
+            const bundleSliceRef = { current: null };
+            renderComponent(
+                { tempBudgetLines: [], deletedBudgetLines: [42] },
+                {
+                    bundleSliceRef,
+                    budgetLines: [],
+                    selectedAgreement: { id: 1, agreement_type: "CONTRACT" },
+                    isEditMode: true,
+                    isReviewMode: true,
+                    workflow: "agreement"
+                }
+            );
+
+            const slice = bundleSliceRef.current.getSlice();
+            expect(slice.budget_line_items.delete).toEqual([42]);
+            bundleSliceRef.current.confirmBudgetLineItemsCreated({});
+
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_BUDGET_LINE_ITEMS_CREATED",
+                payload: { created: [], sentDeletedIds: [42] }
+            });
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_SERVICES_COMPONENTS_CREATED",
+                payload: { created: [], sentDeletedIds: [99] }
+            });
+            expect(dispatchMock).toHaveBeenCalledWith({
+                type: "CONFIRM_GRANT_NUMBERS_CREATED",
+                payload: { created: [], sentDeletedIds: [77] }
+            });
+        } finally {
+            mockEditorState = {};
+        }
     });
 });
 

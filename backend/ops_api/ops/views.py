@@ -51,6 +51,7 @@ from ops_api.ops.resources.agreements import (
 from ops_api.ops.resources.azure import SasToken
 from ops_api.ops.resources.budget_line_items import (
     BudgetLineItemDeObligationAPI,
+    BudgetLineItemDeObligationBundleAPI,
     BudgetLineItemsBatchAPI,
     BudgetLineItemsItemAPI,
     BudgetLineItemsListAPI,
@@ -211,6 +212,9 @@ BUDGET_LINE_ITEMS_LIST_FILTER_OPTION_API_VIEW_FUNC = BudgetLineItemsListFilterOp
 )
 BUDGET_LINE_ITEM_DE_OBLIGATION_API_VIEW_FUNC = BudgetLineItemDeObligationAPI.as_view(
     "budget-line-item-de-obligation", BudgetLineItem
+)
+BUDGET_LINE_ITEM_DE_OBLIGATION_BUNDLE_API_VIEW_FUNC = BudgetLineItemDeObligationBundleAPI.as_view(
+    "budget-line-item-de-obligation-bundle", BudgetLineItem
 )
 
 

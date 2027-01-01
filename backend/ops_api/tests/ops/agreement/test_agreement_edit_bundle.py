@@ -183,6 +183,67 @@ def test_bundle_creates_sc_and_references_it_from_new_bli(auth_client, bundle_co
     assert new_bli.services_component.number == 2
 
 
+def test_bundle_returns_created_budget_line_items_for_client_correlation(auth_client, bundle_contract, loaded_db):
+    """The client has no server id for a line it just asked to create (OPS-6552 follow-up, S1):
+    without this, it can't tell that line apart from one still unsaved on a later retry, and
+    either re-sends it as a duplicate create or can never route a further edit to it through
+    `update`. `created_budget_line_items` must echo back the id/created_on, in request order, so
+    the client can patch its local copy."""
+    response = auth_client.patch(
+        _bundle_url(bundle_contract.id),
+        json={
+            "budget_line_items": {
+                "create": [
+                    {
+                        "line_description": "First new line",
+                        "amount": 100000.00,
+                        "can_id": 500,
+                        "status": "DRAFT",
+                    },
+                    {
+                        "line_description": "Second new line",
+                        "amount": 200000.00,
+                        "can_id": 500,
+                        "status": "DRAFT",
+                    },
+                ],
+            },
+        },
+    )
+    assert response.status_code == 200
+    created = response.json["created_budget_line_items"]
+    assert len(created) == 2
+
+    first_bli = loaded_db.scalar(select(BudgetLineItem).where(BudgetLineItem.line_description == "First new line"))
+    second_bli = loaded_db.scalar(select(BudgetLineItem).where(BudgetLineItem.line_description == "Second new line"))
+    assert created[0]["id"] == first_bli.id
+    assert created[1]["id"] == second_bli.id
+    assert created[0]["created_on"] is not None
+    assert created[1]["created_on"] is not None
+
+
+def test_bundle_returns_created_services_components_for_client_correlation(auth_client, bundle_contract, loaded_db):
+    """Same correlation problem as `created_budget_line_items` (OPS-6552 follow-up, S2), but for
+    a newly-created SC: the client has no server id for it until this comes back, so a client-side
+    retry after a later partial failure can't tell it apart from one still unsaved, and either
+    re-sends it as a duplicate create or never routes a further edit to it through `update`."""
+    response = auth_client.patch(
+        _bundle_url(bundle_contract.id),
+        json={"services_components": {"create": [{"ref": "sc2", "number": 2, "optional": False}]}},
+    )
+    assert response.status_code == 200
+    created = response.json["created_services_components"]
+    assert len(created) == 1
+
+    new_sc = loaded_db.scalar(
+        select(ServicesComponent).where(
+            ServicesComponent.agreement_id == bundle_contract.id, ServicesComponent.number == 2
+        )
+    )
+    assert created[0]["id"] == new_sc.id
+    assert created[0]["created_on"] is not None
+
+
 def test_bundle_updates_existing_sc_and_bli(auth_client, bundle_contract, loaded_db):
     sc = bundle_contract.services_components[0]
     bli = bundle_contract.budget_line_items[0]
@@ -348,6 +409,10 @@ def test_bundle_deletes_planned_bli_routes_to_change_request(budget_team_auth_cl
     assert cr is not None
     assert cr.has_delete_change is True
     assert cr.budget_line_item_id == planned_bli_id
+    # Guards ChangeRequestService.create's commit=False branch (budget_team_auth_client's id):
+    # the review-outcome notification depends on created_by being set before this request's
+    # early flush, not left NULL by handle_create_update_by_attrs (OPS-6552 review).
+    assert cr.created_by == 523
 
 
 def test_bundle_deletes_planned_bli_and_its_sc_when_the_delete_routes_to_approval(

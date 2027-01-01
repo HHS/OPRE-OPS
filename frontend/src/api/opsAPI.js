@@ -733,6 +733,24 @@ export const opsApi = createApi({
             // not just the budget line and its pending mod card.
             invalidatesTags: ["ContractModifications", "BudgetLineItems", "Agreements", "AgreementHistory"]
         }),
+        submitDeObligationBundle: builder.mutation({
+            // De-obligating several lines in the same save atomically (OPS-6552): kept as its own
+            // endpoint, separate from updateAgreementEditBundle, since Obligated lines are never
+            // editable through that generic agreement/BLI bundle.
+            query: (items) => ({
+                url: `/budget-line-items/de-obligation-bundle/`,
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: {
+                    de_obligations: items.map(({ id, requestedAmount, lineDescription }) => ({
+                        id,
+                        requested_amount: requestedAmount || null,
+                        ...(lineDescription !== undefined && { line_description: lineDescription || null })
+                    }))
+                }
+            }),
+            invalidatesTags: ["ContractModifications", "BudgetLineItems", "Agreements", "AgreementHistory"]
+        }),
         reviewContractModification: builder.mutation({
             query: ({ requestId, action, reviewerNotes }) => ({
                 url: `/contract-modification-requests/${requestId}/`,
@@ -1548,6 +1566,7 @@ export const {
     useGetAgreementContractModificationsByIdQuery,
     useSubmitContractModificationMutation,
     useSubmitDeObligationMutation,
+    useSubmitDeObligationBundleMutation,
     useReviewContractModificationMutation,
     useGetProcurementTrackersByAgreementIdQuery,
     useGetProcurementTrackersByAgreementIdsQuery,

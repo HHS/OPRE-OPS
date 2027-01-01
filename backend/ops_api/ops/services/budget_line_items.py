@@ -1202,8 +1202,42 @@ class BudgetLineItemService:
         if commit:
             self.db_session.commit()
         else:
+            # Record what's dirtied since record_de_obligation_request's own flush (the description,
+            # a joined mod's changes), or this flush clears it before the bundle's commit sees it.
+            edit_service._record_history_before_flush(user.id)
             self.db_session.flush()
         return budget_line_item, already_applied
+
+    def submit_de_obligation_bundle(self, items: list[dict[str, Any]]) -> list[tuple[BudgetLineItem, Decimal]]:
+        """Submit (or clear) de-obligation requests on multiple Obligated budget lines in one
+        transaction (OPS-6552).
+
+        Kept as its own endpoint, separate from ``AgreementEditBundleService`` -- Obligated
+        lines are never editable through the generic agreement/BLI bundle, and folding a
+        status-dependent special case into that resource-agnostic orchestrator would muddy it.
+        Delegates each item to ``submit_de_obligation`` with ``commit=False`` (which itself
+        only flushes), so a validation failure on any one line rolls back every line in the
+        same bundle rather than leaving some de-obligations applied and others not.
+
+        Each item is ``{"id": <bli_id>, "requested_amount": <float|None>, "line_description": <str>}``,
+        with ``line_description`` optional (omitted keeps the current description, matching
+        ``submit_de_obligation``). Returns each line paired with its previous de-obligation
+        amount, matching ``submit_de_obligation``'s own return shape, so a caller can record the
+        same before/after history ``BudgetLineItemDeObligationAPI`` does per line (OPS-6674).
+        """
+        budget_line_items = []
+        try:
+            for item in items:
+                line_description = item["line_description"] if "line_description" in item else _KEEP_DESCRIPTION
+                bli, previous_amount = self.submit_de_obligation(
+                    item["id"], item.get("requested_amount"), commit=False, line_description=line_description
+                )
+                budget_line_items.append((bli, previous_amount))
+            self.db_session.commit()
+        except Exception:
+            self.db_session.rollback()
+            raise
+        return budget_line_items
 
     def _validate_not_in_review_modification(self, budget_line_item: BudgetLineItem) -> None:
         # Not gated by ENABLE_MODIFIED_LOE_EDITS: a request already in review stays locked (#6585).

@@ -10,6 +10,7 @@ import {
 } from "../../../helpers/agreement.helpers";
 import useAlert from "../../../hooks/use-alert.hooks";
 import { extractBackendErrorMessage } from "../../../helpers/utils";
+import { PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX } from "./CreateBLIsAndSCs.helpers";
 
 /**
  * Prompt to save (or discard) unsaved changes when the user navigates away mid-edit, via
@@ -139,10 +140,18 @@ const useCreateBLIsAndSCsSaveBlocker = ({
                     } catch (error) {
                         console.error("Error saving before leaving:", error);
                         const backendMessage = extractBackendErrorMessage(error);
+                        // Set when the edit-bundle already committed before the de-obligation
+                        // bundle then failed (OPS-6552 review, S2): say so here too, matching
+                        // handleSave's own alert, instead of reading like nothing was saved.
+                        const partialSavePrefix = error?.editBundleAlreadySaved
+                            ? PARTIAL_SAVE_DE_OBLIGATION_FAILED_PREFIX
+                            : "";
                         setAlertRef.current({
                             type: "error",
                             heading: "Error",
-                            message: backendMessage ?? "An error occurred while saving. Please try again."
+                            message: backendMessage
+                                ? partialSavePrefix + backendMessage
+                                : `${partialSavePrefix}An error occurred while saving. Please try again.`
                         });
                         blockerRef.current.reset();
                     }

@@ -48,6 +48,11 @@ let mockGrantNumbersResult = { data: [], error: null, isLoading: false };
 const updateBundleMock = vi.fn();
 let nextBundleResult = { resolveWith: { ok: true } };
 
+// Spy + result for the separate de-obligation bundle endpoint (OPS-6552). Only
+// called when CreateBLIsAndSCs' bundleSliceRef reports pending de-obligations.
+const submitDeObligationBundleMock = vi.fn();
+let nextDeObligationBundleResult = { resolveWith: {} };
+
 vi.mock("../../../api/opsAPI", () => ({
     useGetAgreementByIdQuery: () => mockAgreementResult,
     useGetServicesComponentsListQuery: () => mockServicesComponentsResult,
@@ -61,6 +66,19 @@ vi.mock("../../../api/opsAPI", () => ({
                         return Promise.reject(nextBundleResult.rejectWith);
                     }
                     return Promise.resolve(nextBundleResult.resolveWith);
+                }
+            };
+        }
+    ],
+    useSubmitDeObligationBundleMutation: () => [
+        (...args) => {
+            submitDeObligationBundleMock(...args);
+            return {
+                unwrap: () => {
+                    if (nextDeObligationBundleResult.rejectWith) {
+                        return Promise.reject(nextDeObligationBundleResult.rejectWith);
+                    }
+                    return Promise.resolve(nextDeObligationBundleResult.resolveWith);
                 }
             };
         }
@@ -80,8 +98,15 @@ vi.mock("../../../App", () => ({
     )
 }));
 
+// Captures the reseed-key props on every render so tests can assert whether a failure
+// reseeded a given slice (discarding its unsaved edits) or left it alone (OPS-6552).
+const editAgreementProviderPropsMock = vi.fn();
+
 vi.mock("../../../components/Agreements/AgreementEditor/AgreementEditorContext", () => ({
-    EditAgreementProvider: ({ children }) => <div data-testid="edit-agreement-provider">{children}</div>
+    EditAgreementProvider: ({ children, ...props }) => {
+        editAgreementProviderPropsMock(props);
+        return <div data-testid="edit-agreement-provider">{children}</div>;
+    }
 }));
 
 // Each child mock immediately registers a `getSlice` getter on the bundleSliceRef so
@@ -92,6 +117,12 @@ let blisSlice = {
     services_components: { create: [], update: [], delete: [] },
     budget_line_items: { create: [], update: [], delete: [] }
 };
+// Tests set this to simulate a staged de-obligation on the Budget Lines child.
+let blisDeObligations = [];
+// OPS-6552 follow-up (S0): asserts the page confirms a budget-line create as persisted
+// right after the edit-bundle call that sent it succeeds, before firing the separate
+// de-obligation bundle call.
+const confirmBudgetLineItemsCreatedMock = vi.fn();
 
 // simulateProcurementShopChange is set by tests to trigger onProcurementShopChangeStateChange.
 let simulateProcurementShopChange = false;
@@ -156,7 +187,11 @@ vi.mock("../../../components/BudgetLineItems/CreateBLIsAndSCs", async () => {
     }) {
         useEffect(() => {
             if (bundleSliceRef) {
-                bundleSliceRef.current = { getSlice: () => blisSlice };
+                bundleSliceRef.current = {
+                    getSlice: () => blisSlice,
+                    getDeObligations: () => blisDeObligations,
+                    confirmBudgetLineItemsCreated: confirmBudgetLineItemsCreatedMock
+                };
             }
         });
         // Report financial change state; dependency array mirrors the real component.
@@ -223,11 +258,14 @@ describe("EditAgreementAndBudgetLines", () => {
     beforeEach(() => {
         navigateMock.mockReset();
         updateBundleMock.mockReset();
+        submitDeObligationBundleMock.mockReset();
+        editAgreementProviderPropsMock.mockReset();
         blockerResetMock.mockReset();
         blockerProceedMock.mockResolvedValue(undefined);
         blockerState = "idle";
         blockerLocation = null;
         nextBundleResult = { resolveWith: { ok: true } };
+        nextDeObligationBundleResult = { resolveWith: {} };
         simulateFinancialChange = false;
         simulateProcurementShopChange = false;
         simulateCorChange = false;
@@ -238,6 +276,8 @@ describe("EditAgreementAndBudgetLines", () => {
             services_components: { create: [], update: [], delete: [] },
             budget_line_items: { create: [], update: [], delete: [] }
         };
+        blisDeObligations = [];
+        confirmBudgetLineItemsCreatedMock.mockClear();
         mockAgreementResult = { data: mockAgreement, error: null, isLoading: false };
         mockServicesComponentsResult = { data: [], error: null, isLoading: false };
         mockGrantNumbersResult = { data: [], error: null, isLoading: false };
@@ -397,6 +437,103 @@ describe("EditAgreementAndBudgetLines", () => {
         });
         await waitFor(() => {
             expect(screen.getByRole("button", { name: "Save changes" })).not.toBeDisabled();
+        });
+    });
+
+    // OPS-6552 regression: a staged de-obligation is never part of getSlice()'s edit-bundle
+    // payload (Obligated lines aren't editable through it), so this page must send it
+    // separately or it's silently dropped even though the page reports "Changes Saved".
+    describe("de-obligation bundle (OPS-6552)", () => {
+        it("does not call the de-obligation endpoint when there are no pending de-obligations", async () => {
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            expect(submitDeObligationBundleMock).not.toHaveBeenCalled();
+        });
+
+        it("sends staged de-obligations through the separate bundle endpoint after the edit-bundle succeeds", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: "Reduced scope" }];
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            expect(submitDeObligationBundleMock).toHaveBeenCalledWith([
+                { id: 710, requestedAmount: 100000, lineDescription: "Reduced scope" }
+            ]);
+            await waitFor(() => {
+                expect(screen.getByRole("button", { name: "Save changes" })).not.toBeDisabled();
+            });
+        });
+
+        it("discloses that the edit-bundle already saved when the de-obligation call fails after it succeeds", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
+            // RTK Query hands back its errors frozen -- model that here so a fix that mutates
+            // the rejection in place (throwing a TypeError instead of the real error) fails.
+            nextDeObligationBundleResult = {
+                rejectWith: Object.freeze({ status: 400, data: { error: "Amount too large" } })
+            };
+            const { store } = renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => expect(store.getState().alert.type).toBe("error"));
+            expect(store.getState().alert.message).toBe(
+                "Some of your agreement edits were saved. " +
+                    "However, the de-obligation request could not be processed: Amount too large"
+            );
+        });
+
+        // Regression (OPS-6552 review, S2): services components / grant numbers used to reseed
+        // here unconditionally, even though they committed as part of the same edit-bundle call.
+        // Reseeding pulls from the query's still-stale pre-save cache, so it would silently
+        // revert the SC/grant-number edits that just saved -- orphaning what the bundle created
+        // and making a retry re-send (and collide on) a create or delete that already landed.
+        it("does not reseed anything (discarding the committed SC/grant-number edits or the rejected de-obligation input) when the edit-bundle already saved", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
+            nextDeObligationBundleResult = {
+                rejectWith: Object.freeze({ status: 400, data: { error: "Amount too large" } })
+            };
+            renderPage();
+            const before = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            const after = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+            expect(after.servicesComponentsReseedKey).toBe(before.servicesComponentsReseedKey);
+            expect(after.grantNumbersReseedKey).toBe(before.grantNumbersReseedKey);
+            expect(after.budgetLinesReseedKey).toBe(before.budgetLinesReseedKey);
+        });
+
+        it("still reseeds everything when the edit-bundle itself fails (nothing committed)", async () => {
+            nextBundleResult = { rejectWith: { data: { error: "boom" } } };
+            renderPage();
+            const before = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            await waitFor(() => {
+                const after = editAgreementProviderPropsMock.mock.calls.at(-1)[0];
+                expect(after.budgetLinesReseedKey).toBe(before.budgetLinesReseedKey + 1);
+                expect(after.servicesComponentsReseedKey).toBe(before.servicesComponentsReseedKey + 1);
+                expect(after.grantNumbersReseedKey).toBe(before.grantNumbersReseedKey + 1);
+            });
+        });
+
+        // OPS-6552 follow-up (S0): without this, a budget line the edit-bundle just created
+        // would be re-sent as a create on a retry (e.g. after fixing a rejected de-obligation
+        // and saving again), silently duplicating it -- budget_line_item has no unique
+        // constraint to catch that.
+        it("confirms budget lines as created right after the edit-bundle succeeds, before the de-obligation call", async () => {
+            blisDeObligations = [{ id: 710, requestedAmount: 100000, lineDescription: null }];
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(submitDeObligationBundleMock).toHaveBeenCalledTimes(1));
+            expect(confirmBudgetLineItemsCreatedMock).toHaveBeenCalledTimes(1);
+        });
+
+        it("does not confirm budget lines as created when the edit-bundle itself fails", async () => {
+            nextBundleResult = { rejectWith: { data: { error: "boom" } } };
+            renderPage();
+            fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+            await waitFor(() => expect(updateBundleMock).toHaveBeenCalledTimes(1));
+            expect(confirmBudgetLineItemsCreatedMock).not.toHaveBeenCalled();
         });
     });
 

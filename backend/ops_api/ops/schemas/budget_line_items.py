@@ -89,6 +89,28 @@ class DeObligationRequestSchema(Schema):
     line_description = fields.Str(allow_none=True, validate=Length(max=150))
 
 
+class DeObligationBundleItemSchema(Schema):
+    """One budget line's de-obligation request within a bundle (OPS-6552). Same fields as
+    ``DeObligationRequestSchema`` plus the target line's id."""
+
+    id = fields.Integer(required=True)
+    requested_amount = fields.Float(allow_none=True, load_default=None)
+    line_description = fields.Str(allow_none=True, validate=Length(max=150))
+
+
+class DeObligationBundleRequestSchema(Schema):
+    """Submit de-obligation requests on multiple budget lines atomically (OPS-6552): every
+    item is applied, or (on any failure) none are -- kept as its own endpoint, separate from
+    ``AgreementEditBundleRequestSchema``, since Obligated lines are never editable through the
+    generic agreement/BLI bundle."""
+
+    de_obligations = fields.List(
+        fields.Nested(DeObligationBundleItemSchema),
+        required=True,
+        validate=Length(min=1, max=50, error="de_obligations must contain between 1 and 50 items"),
+    )
+
+
 class NestedBudgetLineItemRequestSchema(RequestBodySchema):
     """
     Schema for budget line items nested in agreement creation requests.

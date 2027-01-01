@@ -273,5 +273,43 @@ describe("useCreateBLIsAndSCsSaveBlocker", () => {
             expect(setAlertMock).toHaveBeenCalledWith(expect.objectContaining({ type: "error", heading: "Error" }));
             expect(reset).toHaveBeenCalled();
         });
+
+        // Regression (OPS-6552 review, S2): this path used to show only the backend's rejection
+        // reason, with no indication that the edit-bundle itself had already committed -- same
+        // bug as handleSave's own alert, just not fixed here too.
+        it("discloses that the edit-bundle already saved when that error is set on the rejection", async () => {
+            const navigate = vi.fn();
+            const reset = vi.fn();
+            const rtkError = {
+                editBundleAlreadySaved: true,
+                data: { errors: { requested_de_obligation_amount: ["Amount too large"] } }
+            };
+            const handleSave = vi.fn().mockRejectedValue(rtkError);
+            const setSaveModalProps = vi.fn();
+            renderHook(() =>
+                useCreateBLIsAndSCsSaveBlocker({
+                    blocker: { state: "blocked", location: { pathname: "/agreements/1" }, reset },
+                    handleSave,
+                    requiresFinancialApproval: false,
+                    requiresContractModification: false,
+                    navigate,
+                    setIsEditMode: vi.fn(),
+                    setHasUnsavedChanges: vi.fn(),
+                    setShowSaveChangesModal: vi.fn(),
+                    setSaveModalProps
+                })
+            );
+            const { handleConfirm } = setSaveModalProps.mock.calls.at(-1)[0];
+            await act(async () => {
+                await handleConfirm();
+            });
+
+            expect(setAlertMock).toHaveBeenCalledWith({
+                type: "error",
+                heading: "Error",
+                message:
+                    "Some of your agreement edits were saved. However, the de-obligation request could not be processed: Amount too large"
+            });
+        });
     });
 });

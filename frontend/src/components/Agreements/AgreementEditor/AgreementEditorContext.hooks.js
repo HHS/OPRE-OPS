@@ -290,6 +290,65 @@ export function editAgreementReducer(state, action) {
                 deleted_budget_line_items_ids: []
             };
         }
+        // Patches a just-created budget line's client-temp id/`created_on` with the real,
+        // server-assigned values from the edit-bundle response (OPS-6552 follow-up, S1). Without
+        // this, local state has no way to tell a just-created line apart from a still-unsaved
+        // one on a later retry (e.g. after the separate de-obligation bundle rejects): it either
+        // gets re-sent as a duplicate create, or -- if tracked as "already sent" instead -- can
+        // never route a further edit to it through `update`, silently dropping the edit. Patching
+        // the real id/`created_on` in lets the existing `created_on`-presence checks in
+        // buildEditBundleSlice handle both cases correctly with no extra bookkeeping.
+        // Also clears the budget line deletes that call committed (`sentDeletedIds`), the same way
+        // CONFIRM_SERVICES_COMPONENTS_CREATED does below, so a retry doesn't resend them and 404.
+        case "CONFIRM_BUDGET_LINE_ITEMS_CREATED": {
+            const byTempId = new Map(action.payload.created.map((entry) => [entry.tempId, entry]));
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds);
+            return {
+                ...state,
+                budget_line_items: state.budget_line_items.map((bli) => {
+                    const confirmed = byTempId.get(bli.id);
+                    return confirmed ? { ...bli, id: confirmed.id, created_on: confirmed.created_on } : bli;
+                }),
+                deleted_budget_line_items_ids: state.deleted_budget_line_items_ids.filter(
+                    (id) => !sentDeletedIds.has(id)
+                )
+            };
+        }
+        // Same problem, and the same fix, as CONFIRM_BUDGET_LINE_ITEMS_CREATED above, but for a
+        // just-created SC (OPS-6552 review, S2): a not-yet-persisted SC has no id at all (only
+        // `number`, its stable local identity -- see makeUpdateCase/makeDeleteCase), so it's
+        // matched by number here instead. Also clears deleted_services_components_ids, but only
+        // the ids the caller stashed as actually part of that same edit-bundle call (`sentDeletedIds`)
+        // -- not the whole current list (OPS-6552 review, S1): a delete queued for a DIFFERENT SC
+        // while this save was still in flight is still pending and must survive to the next save,
+        // not be silently discarded just because it happens to be in state when this resolves.
+        case "CONFIRM_SERVICES_COMPONENTS_CREATED": {
+            const byNumber = new Map(action.payload.created.map((entry) => [entry.number, entry]));
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds);
+            return {
+                ...state,
+                services_components: state.services_components.map((sc) => {
+                    const confirmed = byNumber.get(sc.number);
+                    return confirmed ? { ...sc, id: confirmed.id, created_on: confirmed.created_on } : sc;
+                }),
+                deleted_services_components_ids: state.deleted_services_components_ids.filter(
+                    (id) => !sentDeletedIds.has(id)
+                )
+            };
+        }
+        // Same as CONFIRM_SERVICES_COMPONENTS_CREATED, for grant numbers.
+        case "CONFIRM_GRANT_NUMBERS_CREATED": {
+            const byNumber = new Map(action.payload.created.map((entry) => [entry.number, entry]));
+            const sentDeletedIds = new Set(action.payload.sentDeletedIds);
+            return {
+                ...state,
+                grant_numbers: state.grant_numbers.map((gn) => {
+                    const confirmed = byNumber.get(gn.number);
+                    return confirmed ? { ...gn, id: confirmed.id, created_on: confirmed.created_on } : gn;
+                }),
+                deleted_grant_numbers_ids: state.deleted_grant_numbers_ids.filter((id) => !sentDeletedIds.has(id))
+            };
+        }
         case "SET_RESEARCH_METHODOLOGIES": {
             return {
                 ...state,

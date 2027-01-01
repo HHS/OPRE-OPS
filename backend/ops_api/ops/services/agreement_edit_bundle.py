@@ -64,6 +64,19 @@ class BundleResult:
     budget_line_items_created: int = 0
     budget_line_items_updated: int = 0
     budget_line_items_deleted: int = 0
+    # One entry per budget line created by this bundle, in the same order as the request's
+    # `budget_line_items.create`, so the client can correlate each one back to its local
+    # (not-yet-persisted) copy and patch in the real id/created_on. Without this, a client-side
+    # retry after a later partial failure (e.g. the separate de-obligation bundle rejecting) has
+    # no way to tell this line apart from a still-unsaved one, and either re-sends it as a
+    # duplicate create or (if it tracks "already sent" itself) can never route a further edit to
+    # it through `update` either (OPS-6552 follow-up, S0/S1).
+    created_budget_line_items: list[dict[str, Any]] = field(default_factory=list)
+    # Same correlation problem (and same OPS-6552 follow-up, S2) as created_budget_line_items,
+    # but for SCs/grant numbers: one entry per item created by this bundle, in the same order as
+    # the request's `services_components.create` / `grant_numbers.create`.
+    created_services_components: list[dict[str, Any]] = field(default_factory=list)
+    created_grant_numbers: list[dict[str, Any]] = field(default_factory=list)
     change_request_ids: list[int] = field(default_factory=list)
     # IDs of change requests that committed successfully but whose post-commit reviewer
     # notification failed. Surfacing these lets the client tell the user "saved, but the
@@ -124,25 +137,30 @@ class AgreementEditBundleService:
 
             # 2. SC creates → flush to populate IDs so later BLI creates can resolve
             #    services_component_ref to the new SC ids.
-            sc_ref_map, created_sc_count = self._create_services_components(
+            sc_ref_map, created_sc_count, created_scs = self._create_services_components(
                 agreement_id, sc_payload.get("create", []) or []
             )
             result.services_components_created = created_sc_count
+            result.created_services_components = created_scs
 
             # 3. SC updates
             result.services_components_updated = self._update_services_components(sc_payload.get("update", []) or [])
 
             # 3b. Grant number creates/updates. Flush creates to populate IDs so later BLI
             #     creates/updates can resolve grant_number_ref → new grant number ids.
-            gn_ref_map, created_gn_count = self._create_grant_numbers(agreement_id, gn_payload.get("create", []) or [])
+            gn_ref_map, created_gn_count, created_gns = self._create_grant_numbers(
+                agreement_id, gn_payload.get("create", []) or []
+            )
             result.grant_numbers_created = created_gn_count
+            result.created_grant_numbers = created_gns
             result.grant_numbers_updated = self._update_grant_numbers(agreement_id, gn_payload.get("update", []) or [])
 
             # 4. BLI creates (resolves services_component_ref / grant_number_ref)
-            created_count, create_change_request_ids = self._create_budget_line_items(
+            created_count, create_change_request_ids, created_blis = self._create_budget_line_items(
                 agreement, bli_payload.get("create", []) or [], sc_ref_map, gn_ref_map
             )
             result.budget_line_items_created = created_count
+            result.created_budget_line_items = created_blis
             result.change_request_ids.extend(create_change_request_ids)
             deferred_notifications.extend(create_change_request_ids)
 
@@ -258,8 +276,11 @@ class AgreementEditBundleService:
     # Services Components
     # ------------------------------------------------------------------
 
-    def _create_services_components(self, agreement_id: int, items: list[dict[str, Any]]) -> tuple[dict[str, int], int]:
+    def _create_services_components(
+        self, agreement_id: int, items: list[dict[str, Any]]
+    ) -> tuple[dict[str, int], int, list[dict[str, Any]]]:
         sc_ref_map: dict[str, int] = {}
+        created_scs: list[dict[str, Any]] = []
         sc_create_schema = NestedServicesComponentRequestSchema()
         agreement = self.db_session.get(Agreement, agreement_id)
         track_history = agreement_tracks_contract_modifications(agreement)
@@ -269,9 +290,10 @@ class AgreementEditBundleService:
             loaded["agreement_id"] = agreement_id
             new_sc = self._scs.create(loaded, commit=False)
             sc_ref_map[temp_ref] = new_sc.id
+            created_scs.append({"id": new_sc.id, "created_on": new_sc.created_on.isoformat()})
             if track_history:
                 self.budget_line_history.append((OpsEventType.CREATE_SERVICES_COMPONENT, {"new_sc": new_sc.to_dict()}))
-        return sc_ref_map, len(items)
+        return sc_ref_map, len(items), created_scs
 
     def _update_services_components(self, items: list[dict[str, Any]]) -> int:
         sc_update_schema = ServicesComponentUpdateSchema()
@@ -315,8 +337,11 @@ class AgreementEditBundleService:
     # Grant Numbers
     # ------------------------------------------------------------------
 
-    def _create_grant_numbers(self, agreement_id: int, items: list[dict[str, Any]]) -> tuple[dict[str, int], int]:
+    def _create_grant_numbers(
+        self, agreement_id: int, items: list[dict[str, Any]]
+    ) -> tuple[dict[str, int], int, list[dict[str, Any]]]:
         gn_ref_map: dict[str, int] = {}
+        created_gns: list[dict[str, Any]] = []
         gn_create_schema = NestedGrantNumberRequestSchema()
         for idx, gn_data in enumerate(items):
             loaded = gn_create_schema.load(gn_data, unknown=EXCLUDE)
@@ -324,7 +349,8 @@ class AgreementEditBundleService:
             loaded["agreement_id"] = agreement_id
             new_gn = self._grant_numbers.create(loaded, commit=False)
             gn_ref_map[temp_ref] = new_gn.id
-        return gn_ref_map, len(items)
+            created_gns.append({"id": new_gn.id, "created_on": new_gn.created_on.isoformat()})
+        return gn_ref_map, len(items), created_gns
 
     def _assert_gn_belongs_to_agreement(self, gn_id: int, agreement_id: int) -> None:
         """Reject a grant number id that belongs to a different agreement than the bundle target.
@@ -368,11 +394,12 @@ class AgreementEditBundleService:
         items: list[dict[str, Any]],
         sc_ref_map: dict[str, int],
         gn_ref_map: dict[str, int] | None = None,
-    ) -> tuple[int, list[int]]:
+    ) -> tuple[int, list[int], list[dict[str, Any]]]:
         # NestedBudgetLineItemRequestSchema converts string enums (status) to enum
         # values and supports services_component_ref / grant_number_ref. agreement_id is set by us.
         gn_ref_map = gn_ref_map or {}
         change_request_ids: list[int] = []
+        created_blis: list[dict[str, Any]] = []
         bli_create_schema = NestedBudgetLineItemRequestSchema()
         for bli_data in items:
             loaded = bli_create_schema.load(bli_data, unknown=EXCLUDE)
@@ -403,9 +430,10 @@ class AgreementEditBundleService:
                     )
                 loaded["grant_number_id"] = gn_ref_map[grant_number_ref]
             loaded["agreement_id"] = agreement.id
-            _, ids = self._blis.create_with_change_request_ids(loaded, commit=False)
+            new_bli, ids = self._blis.create_with_change_request_ids(loaded, commit=False)
+            created_blis.append({"id": new_bli.id, "created_on": new_bli.created_on.isoformat()})
             change_request_ids.extend(ids)
-        return len(items), change_request_ids
+        return len(items), change_request_ids, created_blis
 
     def _update_budget_line_items(
         self, items: list[dict[str, Any]], sc_ref_map: dict[str, int], gn_ref_map: dict[str, int] | None = None

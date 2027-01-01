@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLI_STATUS } from "../../../helpers/budgetLines.helpers";
 import {
+    buildEditBundleSlice,
     buildEditedBudgetLinePayload,
     buildSaveSuccessAlert,
     clearDeletedServicesComponentLink,
@@ -379,5 +380,288 @@ describe("clearDeletedServicesComponentLink", () => {
         ["there's no saved line", undefined, [5]]
     ])("leaves the line as-is when %s", (_label, budgetLine, deletedIds) => {
         expect(clearDeletedServicesComponentLink(budgetLine, deletedIds)).toBe(budgetLine);
+    });
+});
+
+describe("buildEditBundleSlice (OPS-6552)", () => {
+    const sc1 = { id: 11, number: 1, created_on: "2026-01-01" };
+    const sc2Changed = {
+        id: 12,
+        number: 2,
+        created_on: "2026-01-01",
+        has_changed: true,
+        description: "updated desc",
+        display_title: "SC 2",
+        popStartDate: "2026-01-01",
+        popEndDate: "2026-06-30",
+        mode: "edit"
+    };
+    const sc3New = { number: 3, display_title: "SC 3", description: "new sc" };
+
+    const baseArgs = {
+        servicesComponents: [],
+        grantNumbers: [],
+        tempBudgetLines: [],
+        budgetLines: [],
+        deletedServicesComponentsIds: [],
+        deletedGrantNumbersIds: [],
+        deletedBudgetLines: [],
+        isGrant: false
+    };
+
+    it("strips UI-only fields from a new SC and assigns it a ref for in-bundle BLI linking", () => {
+        const bundle = buildEditBundleSlice({ ...baseArgs, servicesComponents: [sc3New] });
+
+        expect(bundle.services_components.create).toEqual([{ number: 3, description: "new sc", ref: "SC 3" }]);
+    });
+
+    it("strips UI-only fields from a changed, already-persisted SC and keeps its id", () => {
+        const bundle = buildEditBundleSlice({ ...baseArgs, servicesComponents: [sc1, sc2Changed] });
+
+        expect(bundle.services_components.update).toEqual([
+            { id: 12, number: 2, created_on: "2026-01-01", description: "updated desc" }
+        ]);
+    });
+
+    it("does not include an already-persisted SC that hasn't changed in create or update", () => {
+        const bundle = buildEditBundleSlice({ ...baseArgs, servicesComponents: [sc1] });
+
+        expect(bundle.services_components.create).toEqual([]);
+        expect(bundle.services_components.update).toEqual([]);
+    });
+
+    it("applies the same create/update stripping rules to grant numbers", () => {
+        const gn1 = { id: 21, number: 1, created_on: "2026-01-01" };
+        const gn2Changed = {
+            id: 22,
+            number: 2,
+            created_on: "2026-01-01",
+            has_changed: true,
+            description: "gn desc update",
+            display_title: "GN 2"
+        };
+        const gn3New = { number: 3, display_title: "GN 3" };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            grantNumbers: [gn1, gn2Changed, gn3New]
+        });
+
+        expect(bundle.grant_numbers.create).toEqual([{ number: 3, ref: "GN 3" }]);
+        expect(bundle.grant_numbers.update).toEqual([
+            { id: 22, number: 2, created_on: "2026-01-01", description: "gn desc update" }
+        ]);
+    });
+
+    it("links a new budget line to an already-persisted SC by id", () => {
+        const newBli = {
+            line_description: "new line",
+            amount: 1000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            services_component_number: 1
+        };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1],
+            tempBudgetLines: [newBli]
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([expect.objectContaining({ services_component_id: 11 })]);
+        expect(bundle.budget_line_items.create[0].services_component_ref).toBeUndefined();
+    });
+
+    it("links a new budget line to a not-yet-persisted (in-bundle) SC by ref", () => {
+        const newBli = {
+            line_description: "new line",
+            amount: 1000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            services_component_number: 3
+        };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc3New],
+            tempBudgetLines: [newBli]
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([expect.objectContaining({ services_component_ref: "SC 3" })]);
+        expect(bundle.budget_line_items.create[0].services_component_id).toBeUndefined();
+    });
+
+    it("links a new grant budget line to an already-persisted grant number by id", () => {
+        const gn1 = { id: 21, number: 1, created_on: "2026-01-01" };
+        const newBli = {
+            line_description: "new grant line",
+            amount: 1000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            grant_number_number: 1
+        };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            isGrant: true,
+            grantNumbers: [gn1],
+            tempBudgetLines: [newBli]
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([expect.objectContaining({ grant_number_id: 21 })]);
+    });
+
+    it("excludes an unchanged existing budget line from update (dirty check)", () => {
+        const baseline = {
+            id: 100,
+            created_on: "2026-01-01",
+            services_component_id: 11,
+            amount: 5000,
+            date_needed: "2026-01-01",
+            can_id: 5,
+            line_description: "line one"
+        };
+        const current = { ...baseline, services_component_number: 1 };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1],
+            tempBudgetLines: [current],
+            budgetLines: [baseline]
+        });
+
+        expect(bundle.budget_line_items.update).toEqual([]);
+    });
+
+    it("includes an existing budget line in update when its amount changed", () => {
+        const baseline = {
+            id: 101,
+            created_on: "2026-01-01",
+            services_component_id: 11,
+            amount: 5000,
+            date_needed: "2026-01-01",
+            can_id: 5,
+            line_description: "line one"
+        };
+        const current = { ...baseline, amount: 6000, services_component_number: 1 };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1],
+            tempBudgetLines: [current],
+            budgetLines: [baseline]
+        });
+
+        expect(bundle.budget_line_items.update).toEqual([expect.objectContaining({ id: 101, amount: 6000 })]);
+    });
+
+    it("re-links an existing budget line onto a not-yet-persisted SC, dropping the stale id", () => {
+        const baseline = {
+            id: 103,
+            created_on: "2026-01-01",
+            services_component_id: 11,
+            amount: 5000,
+            date_needed: "2026-01-01",
+            can_id: 5,
+            line_description: "line one"
+        };
+        const current = { ...baseline, services_component_number: 3 };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1, sc3New],
+            tempBudgetLines: [current],
+            budgetLines: [baseline]
+        });
+
+        expect(bundle.budget_line_items.update).toEqual([
+            expect.objectContaining({ id: 103, services_component_ref: "SC 3" })
+        ]);
+        expect(bundle.budget_line_items.update[0].services_component_id).toBeUndefined();
+    });
+
+    it("treats an existing line's own SC-link clearing as a no-op when nothing else changed", () => {
+        const baseline = {
+            id: 102,
+            created_on: "2026-01-01",
+            services_component_id: 11,
+            amount: 5000,
+            date_needed: "2026-01-01",
+            can_id: 5,
+            line_description: "line one"
+        };
+        // The editor has already cleared the link client-side because SC 11 is being deleted.
+        const current = { ...baseline, services_component_id: null, services_component_number: undefined };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            tempBudgetLines: [current],
+            budgetLines: [baseline],
+            deletedServicesComponentsIds: [11]
+        });
+
+        expect(bundle.budget_line_items.update).toEqual([]);
+    });
+
+    it("excludes a de-obligation-changed budget line from both create and update", () => {
+        const baseline = {
+            id: 104,
+            created_on: "2026-01-01",
+            status: BLI_STATUS.OBLIGATED,
+            amount: 5000,
+            date_needed: "2026-01-01",
+            can_id: 5,
+            line_description: "line one"
+        };
+        const current = { ...baseline, deObligationChanged: true, requested_de_obligation_amount: 1000 };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            tempBudgetLines: [current],
+            budgetLines: [baseline]
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([]);
+        expect(bundle.budget_line_items.update).toEqual([]);
+    });
+
+    it("routes a budget line already patched with a real id/created_on to update, not create, after a confirmed partial save (OPS-6552 follow-up, S1)", () => {
+        // Simulates what CONFIRM_BUDGET_LINE_ITEMS_CREATED patches onto local state once the
+        // edit-bundle response confirms the create: the line now carries a real id and
+        // created_on, so a further edit to it (the amount, here) is correctly sent as an update
+        // instead of being re-sent as a duplicate create or silently dropped.
+        const confirmedBli = {
+            id: 4001,
+            created_on: "2026-01-01T00:00:00Z",
+            line_description: "new line",
+            amount: 2000,
+            can_id: 5,
+            date_needed: "2026-01-01",
+            services_component_number: 1
+        };
+        const baselineBli = { ...confirmedBli, amount: 1000 };
+
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            servicesComponents: [sc1],
+            tempBudgetLines: [confirmedBli],
+            budgetLines: [baselineBli]
+        });
+
+        expect(bundle.budget_line_items.create).toEqual([]);
+        expect(bundle.budget_line_items.update).toEqual([expect.objectContaining({ id: 4001, amount: 2000 })]);
+    });
+
+    it("passes deleted SC, grant number, and budget line ids straight through", () => {
+        const bundle = buildEditBundleSlice({
+            ...baseArgs,
+            deletedServicesComponentsIds: [11],
+            deletedGrantNumbersIds: [22],
+            deletedBudgetLines: [5, { id: 6 }]
+        });
+
+        expect(bundle.services_components.delete).toEqual([11]);
+        expect(bundle.grant_numbers.delete).toEqual([22]);
+        expect(bundle.budget_line_items.delete).toEqual([5, 6]);
     });
 });
