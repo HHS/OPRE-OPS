@@ -11,19 +11,25 @@ from sqlalchemy import select, text
 
 from models import (
     AgreementHistory,
+    AgreementMod,
     BudgetLineItemStatus,
     ContractAgreement,
     ContractBudgetLineItem,
     ContractModificationEdit,
     ContractModificationRequest,
+    ModificationEditType,
+    ModType,
     OpsDBHistory,
     OpsDBHistoryType,
     OpsEvent,
     OpsEventStatus,
     OpsEventType,
+    ProcurementAction,
+    ProcurementTrackerStepStatus,
     ServicesComponent,
     User,
 )
+from models.procurement_tracker import DefaultProcurementTracker, ProcurementTrackerStepType
 from ops_api.tests.utils import BASIC_USER_ID
 from ops_api.tests.utils import cleanup_de_obligation_agreement as _cleanup
 from ops_api.tests.utils import delete_mods_and_procurement_records
@@ -42,6 +48,23 @@ def _get_edit(loaded_db, bli_id):
             ContractModificationEdit.agreement_mod_id.is_(None),
         )
     ).one_or_none()
+
+
+def _field_changes(loaded_db, row, field):
+    """The ``{old, new}`` changes to ``field`` in ``row``'s UPDATED OpsDBHistory rows, oldest first."""
+    return [
+        r.changes[field]
+        for r in loaded_db.scalars(
+            select(OpsDBHistory)
+            .where(
+                OpsDBHistory.row_key == str(row.id),
+                OpsDBHistory.class_name == type(row).__name__,
+                OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
+            )
+            .order_by(OpsDBHistory.id)
+        ).all()
+        if field in (r.changes or {})
+    ]
 
 
 def _cleanup_multi(loaded_db, agreement_id, blis, scs):
@@ -270,19 +293,7 @@ def test_bundle_correction_and_clear_record_history_and_updated_by(
             (bli1, {"old": 400000.0, "new": 380000.0}),
             (bli2, {"old": 450000.0, "new": 500000.0}),
         ):
-            amount_changes = [
-                r.changes["amount"]
-                for r in loaded_db.scalars(
-                    select(OpsDBHistory)
-                    .where(
-                        OpsDBHistory.row_key == str(bli.id),
-                        OpsDBHistory.class_name == type(bli).__name__,
-                        OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
-                    )
-                    .order_by(OpsDBHistory.id)
-                ).all()
-                if "amount" in (r.changes or {})
-            ]
+            amount_changes = _field_changes(loaded_db, bli, "amount")
             assert len(amount_changes) == 2, amount_changes
             assert amount_changes[-1] == expected_last_change
     finally:
@@ -311,19 +322,7 @@ def test_bundle_description_change_with_de_obligation_records_history(
         assert bli.line_description == "Updated via bundle"
         assert bli.updated_by == BASIC_USER_ID
 
-        description_changes = [
-            r.changes["line_description"]
-            for r in loaded_db.scalars(
-                select(OpsDBHistory)
-                .where(
-                    OpsDBHistory.row_key == str(bli.id),
-                    OpsDBHistory.class_name == type(bli).__name__,
-                    OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
-                )
-                .order_by(OpsDBHistory.id)
-            ).all()
-            if "line_description" in (r.changes or {})
-        ]
+        description_changes = _field_changes(loaded_db, bli, "line_description")
         assert description_changes == [{"old": "De-obligation test BLI", "new": "Updated via bundle"}]
     finally:
         _cleanup(loaded_db, agreement.id, bli.id, sc)
@@ -366,20 +365,104 @@ def test_bundle_de_obligation_that_joins_a_mod_in_procurement_records_history(
         assert edit.agreement_mod_id == agreement_mod_id
         assert edit.updated_by == BASIC_USER_ID
 
-        mod_id_changes = [
-            r.changes["agreement_mod_id"]
-            for r in loaded_db.scalars(
-                select(OpsDBHistory)
-                .where(
-                    OpsDBHistory.row_key == str(edit.id),
-                    OpsDBHistory.class_name == type(edit).__name__,
-                    OpsDBHistory.event_type == OpsDBHistoryType.UPDATED,
-                )
-                .order_by(OpsDBHistory.id)
-            ).all()
-            if "agreement_mod_id" in (r.changes or {})
-        ]
+        mod_id_changes = _field_changes(loaded_db, edit, "agreement_mod_id")
         assert mod_id_changes == [{"old": None, "new": agreement_mod_id}]
+    finally:
+        _cleanup_multi(loaded_db, agreement.id, [bli, other], [sc, other_sc])
+
+
+def test_bundle_clear_that_retypes_a_mod_in_procurement_records_history(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """Clearing the only de-obligation in a De-obligation mod in procurement retypes the mod to
+    As-Is in the join, after record_de_obligation_request's own flush. The mod's type change must
+    still get one history row and the saving user's updated_by."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-RETYPE")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 10000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+        loaded_db.expire_all()
+        mod = loaded_db.get(ContractModificationRequest, mod_request_id).agreement_mod
+        assert mod.mod_type == ModType.DE_OBLIGATION
+
+        response = _submit_bundle(basic_user_auth_client, [{"id": bli.id, "requested_amount": None}])
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        mod = loaded_db.get(AgreementMod, mod.id)
+        assert mod.mod_type == ModType.AS_IS
+        assert mod.updated_by == BASIC_USER_ID
+        mod_type_changes = _field_changes(loaded_db, mod, "mod_type")
+        assert mod_type_changes == [{"old": ModType.DE_OBLIGATION.name, "new": ModType.AS_IS.name}]
+    finally:
+        _cleanup(loaded_db, agreement.id, bli.id, sc)
+
+
+def test_bundle_join_that_unskips_tracker_steps_records_history(
+    modified_loe_enabled,
+    basic_user_auth_client,
+    division_director_auth_client,
+    loaded_db,
+    test_can,
+    test_project,
+    app_ctx,
+):
+    """A bundle de-obligation whose join sweeps a pending Modified LOE edit into a De-obligation
+    mod in procurement retypes the mod to Modified LOE and brings back steps 2-3, after
+    record_de_obligation_request's own flush. Each step's change must still get one history row
+    and the saving user's updated_by. The pending Modified LOE edit is seeded directly: normal
+    saves join the mod as they're made, so none is left pending while a mod is in procurement."""
+    agreement = _make_agreement(loaded_db, test_project, awarded=True, name_suffix="BUNDLE-UNSKIP")
+    bli, sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=1)
+    other, other_sc = _make_bli(loaded_db, agreement, test_can, BudgetLineItemStatus.OBLIGATED, sc_number=2)
+    try:
+        assert _submit_de_obligation(basic_user_auth_client, bli.id, 10000.00).status_code == 200
+        mod_request_id = _submit_mod(basic_user_auth_client, agreement.id).json["id"]
+        assert _review_mod(division_director_auth_client, mod_request_id, "APPROVE").status_code == 200
+        loaded_db.expire_all()
+        mod = loaded_db.get(ContractModificationRequest, mod_request_id).agreement_mod
+        assert mod.mod_type == ModType.DE_OBLIGATION
+        action = loaded_db.scalars(select(ProcurementAction).where(ProcurementAction.agreement_mod_id == mod.id)).one()
+        tracker = loaded_db.scalars(
+            select(DefaultProcurementTracker).where(DefaultProcurementTracker.procurement_action == action.id)
+        ).one()
+        restored_types = {ProcurementTrackerStepType.PRE_SOLICITATION, ProcurementTrackerStepType.SOLICITATION}
+        restored = [step for step in tracker.steps if step.step_type in restored_types]
+        assert {step.status for step in restored} == {ProcurementTrackerStepStatus.SKIPPED}
+
+        loaded_db.add(
+            ContractModificationEdit(
+                agreement_id=agreement.id,
+                budget_line_item_id=other.id,
+                modification_type=ModificationEditType.MODIFIED_LOE,
+                field="date_needed",
+                old_value="2044-01-01",
+                new_value="2044-06-01",
+                requested_by_id=BASIC_USER_ID,
+            )
+        )
+        loaded_db.commit()
+
+        response = _submit_bundle(basic_user_auth_client, [{"id": other.id, "requested_amount": 50000.00}])
+        assert response.status_code == 200, response.json
+
+        loaded_db.expire_all()
+        assert loaded_db.get(AgreementMod, mod.id).mod_type == ModType.MODIFIED_LOE
+        for step in restored:
+            step = loaded_db.get(type(step), step.id)
+            assert step.status == ProcurementTrackerStepStatus.PENDING
+            assert step.updated_by == BASIC_USER_ID
+            assert _field_changes(loaded_db, step, "status") == [
+                {"old": ProcurementTrackerStepStatus.SKIPPED.name, "new": ProcurementTrackerStepStatus.PENDING.name}
+            ]
     finally:
         _cleanup_multi(loaded_db, agreement.id, [bli, other], [sc, other_sc])
 
