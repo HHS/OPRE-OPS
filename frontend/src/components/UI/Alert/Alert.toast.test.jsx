@@ -1,5 +1,5 @@
 import { configureStore } from "@reduxjs/toolkit";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider, useSelector } from "react-redux";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
@@ -54,6 +54,9 @@ const showToast = (store, overrides = {}) =>
             })
         );
     });
+
+const showBanner = (store, overrides = {}) =>
+    showToast(store, { isToastMessage: false, isCloseable: true, ...overrides });
 
 describe("Alert as a toast", () => {
     afterEach(() => {
@@ -229,5 +232,149 @@ describe("Alert as a banner (not a toast)", () => {
         showToast(store, { isToastMessage: false });
 
         expect(screen.getByRole("status")).toHaveTextContent("Budget line 1 was updated.");
+    });
+
+    it.each([
+        ["error", "alert"],
+        ["emergency", "alert"],
+        ["warning", "alert"],
+        ["success", "status"],
+        ["info", "status"]
+    ])("reads out a %s banner as a live region (role %s)", (type, role) => {
+        const store = setupPage();
+        showBanner(store, { type });
+
+        expect(screen.getByRole(role)).toHaveTextContent("Budget line 1 was updated.");
+    });
+
+    it("has a real close button with an accessible name", () => {
+        const store = setupPage();
+        showBanner(store);
+
+        const button = screen.getByRole("button", { name: "Close notification" });
+        expect(button.tagName).toBe("BUTTON");
+        expect(button).toHaveAttribute("type", "button");
+        expect(button).toHaveAttribute("data-cy", "close-alert");
+    });
+
+    it("has no close button when the caller says isCloseable: false", () => {
+        const store = setupPage();
+        showBanner(store, { isCloseable: false });
+
+        expect(screen.queryByRole("button", { name: "Close notification" })).not.toBeInTheDocument();
+    });
+
+    it("can reach the close button with the keyboard in the normal page order", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showBanner(store);
+
+        await user.tab();
+
+        expect(screen.getByRole("button", { name: "Close notification" })).toHaveFocus();
+    });
+
+    it.each([["{Enter}"], [" "]])("closes with %s on the close button", async (key) => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        showBanner(store);
+
+        await user.tab();
+        await user.keyboard(key);
+
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+        expect(store.getState().alert.isActive).toBe(false);
+    });
+
+    it("moves focus to the page content after it when there's no control to go back to", async () => {
+        // Focus arrived from <body> (for example, a screen reader jumping to the button), so there's nowhere to return to.
+        const user = userEvent.setup();
+        const store = setupPage();
+        showBanner(store);
+
+        await user.tab();
+        await user.keyboard("{Enter}");
+
+        expect(screen.getByRole("button", { name: "Add budget line" })).toHaveFocus();
+    });
+
+    it("returns focus to the control the user came from after a keyboard close", async () => {
+        const user = userEvent.setup();
+        const store = setupPage();
+        const addButton = screen.getByRole("button", { name: "Add budget line" });
+        addButton.focus();
+        showBanner(store);
+
+        await user.tab({ shift: true });
+        await user.keyboard("{Enter}");
+
+        expect(addButton).toHaveFocus();
+    });
+
+    it("stays while the pointer is on it, then gets a fresh six seconds after the pointer leaves", () => {
+        vi.useFakeTimers();
+        const store = setupPage();
+        showBanner(store);
+        const banner = screen.getByTestId("alert");
+
+        act(() => {
+            vi.advanceTimersByTime(3000);
+        });
+        fireEvent.mouseEnter(banner);
+        act(() => {
+            vi.advanceTimersByTime(10_000);
+        });
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+
+        fireEvent.mouseLeave(banner);
+        act(() => {
+            vi.advanceTimersByTime(5999);
+        });
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+    });
+
+    it("stays while keyboard focus is inside it, then gets a fresh six seconds after focus leaves", () => {
+        vi.useFakeTimers();
+        const store = setupPage();
+        showBanner(store);
+        const close = screen.getByRole("button", { name: "Close notification" });
+
+        act(() => {
+            close.focus();
+            vi.advanceTimersByTime(10_000);
+        });
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+
+        act(() => {
+            screen.getByRole("button", { name: "Save" }).focus();
+            vi.advanceTimersByTime(5999);
+        });
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
+
+        act(() => {
+            vi.advanceTimersByTime(1);
+        });
+        expect(screen.queryByText("Budget line 1 was updated.")).not.toBeInTheDocument();
+    });
+
+    it("keeps waiting while the pointer is still on it after focus leaves", () => {
+        vi.useFakeTimers();
+        const store = setupPage();
+        showBanner(store);
+        const banner = screen.getByTestId("alert");
+
+        fireEvent.mouseEnter(banner);
+        act(() => {
+            screen.getByRole("button", { name: "Close notification" }).focus();
+            screen.getByRole("button", { name: "Save" }).focus();
+            vi.advanceTimersByTime(10_000);
+        });
+
+        expect(screen.getByText("Budget line 1 was updated.")).toBeInTheDocument();
     });
 });

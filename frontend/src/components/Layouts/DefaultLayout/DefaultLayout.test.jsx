@@ -59,4 +59,53 @@ describe("DefaultLayout", () => {
         const page = screen.getByRole("button", { name: "Save & Exit" });
         expect(isBefore(screen.getByText("Agreement saved."), page)).toBe(true);
     });
+
+    describe("a repeated banner", () => {
+        const saveFailed = { type: "error", heading: "Error", message: "The agreement could not be saved." };
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it("gets its own full six seconds instead of the first one's timer", () => {
+            vi.useFakeTimers();
+            const store = setupLayout();
+            act(() => {
+                store.dispatch(setAlert(saveFailed));
+            });
+            act(() => {
+                vi.advanceTimersByTime(4000);
+            });
+
+            act(() => {
+                store.dispatch(setAlert(saveFailed));
+            });
+            act(() => {
+                vi.advanceTimersByTime(4000);
+            });
+            expect(screen.getByText("The agreement could not be saved.")).toBeInTheDocument();
+
+            act(() => {
+                vi.advanceTimersByTime(2000);
+            });
+            expect(screen.queryByText("The agreement could not be saved.")).not.toBeInTheDocument();
+        });
+
+        it("is a new live region, so a screen reader reads it again even when the text is the same", () => {
+            const store = setupLayout();
+            act(() => {
+                store.dispatch(setAlert(saveFailed));
+            });
+            const first = screen.getByTestId("alert");
+
+            act(() => {
+                store.dispatch(setAlert(saveFailed));
+            });
+            const second = screen.getByTestId("alert");
+
+            expect(second).not.toBe(first);
+            expect(second).toHaveAttribute("role", "alert");
+            expect(first).not.toBeInTheDocument();
+        });
+    });
 });
