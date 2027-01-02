@@ -59,6 +59,19 @@ These are accessibility-relevant interactions (keyboard operability, live-region
 |----|-------|------|-----------------|-------------------------|
 | 1 | UI | System Owner | agreement ID 9 (Interoperability Initiatives) | Open agreement → Edit → add text to Description → Save → success banner appears → press Tab until the X is focused (visible focus ring; a screen reader says "Close notification, button") → press Enter → banner closes |
 | 2 | UI | System Owner | agreement ID 9 | Edit → Save → point at the banner and hold still for 10s → it stays → move the pointer away → it disappears about 6s later. Repeat using Tab to move focus into the banner instead of the mouse |
-| 3 | Test only | — | — | "a repeated alert gets a fresh 6s" in `Alert.toast.test.jsx` and "remounts on a new id" in `DefaultLayout.test.jsx` |
+| 3 | Test only | — | — | "a repeated banner › gets its own full six seconds instead of the first one's timer" and "a repeated banner › is a new live region, so a screen reader reads it again even when the text is the same" in `DefaultLayout.test.jsx`, plus "reads out a %s banner as a live region (role %s)" in `Alert.toast.test.jsx` |
 
 **Seed data to add:** None. Existing seed data covers every UI row. The issue's own reproduction (a services component with a modification in review) has no seeded record. The only modification rows, on agreements 523 and 533, are approved. The success banner on agreement 9 shows the same component.
+
+## Proof
+
+Review: `/ops-pr-review` → NOT BLOCKING after 1 fix round(s) (2027-01-01)
+Tested at: d63155d35
+Plan fingerprint: b2dc74f109c426b5703d0b5137b2f36595f6eefe
+Captures: /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ (git-ignored, not committed)
+
+| AC | Result | Evidence |
+|----|--------|----------|
+| 1 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac1-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac1-close-focused.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac1-after.png: after Save, Shift+Tab reached a real `<button>` named "Close notification" inside the banner (visible focus ring); Enter closed the banner and focus returned to "Agreement Details" |
+| 2 | PASS | /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac2-before.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac2-hovered-10s.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac2-after-pointer-left.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac2-focused-10s.png, /Users/josbell/Dev/OPRE-OPS/.claude/worktrees/scratch-vs-poc-project-feff8d/.playwright-mcp/finish-story-6725/ac2-after-focus-left.png: the banner stayed 10s+ while hovered and 10s+ while keyboard focus was in it; each time it was still up ~5s after leaving and gone by ~7s |
+| 3 | PASS | "a repeated banner › gets its own full six seconds instead of the first one's timer", "a repeated banner › is a new live region, so a screen reader reads it again even when the text is the same" (`DefaultLayout.test.jsx`) and "reads out a %s banner as a live region (role %s)" ×5 (`Alert.toast.test.jsx`) passed: 7 tests |
