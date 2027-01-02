@@ -4,7 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { useDispatch, useSelector } from "react-redux";
 import { useTrailNavigate } from "../../../hooks/useBreadcrumbTrail.hooks";
 import { clearState, setIsActive } from "./alertSlice";
-import { restoreFocus } from "./focusAfterClose";
+import { getFocusCandidatesAfterClose, restoreFocus } from "./focusAfterClose";
 import styles from "./Alert.module.scss";
 
 /**
@@ -26,7 +26,7 @@ const Alert = ({ children }) => {
     const [isAlertVisible, setIsAlertVisible] = useState(true);
     const waitTime = 6000;
     const alertRef = useRef(null);
-    // Focus goes back here when the toast closes.
+    // Focus goes back here when the alert closes.
     const cameFromRef = useRef(/** @type {HTMLElement | null} */ (null));
     const pendingFocusRef = useRef(/** @type {HTMLElement[] | null} */ (null));
     // Toasts have no timer, so they always need a close button.
@@ -84,12 +84,17 @@ const Alert = ({ children }) => {
         // Only hand focus back if it was in the alert; focus elsewhere (or already lost) isn't ours to move.
         if (alertRef.current?.contains(document.activeElement)) {
             const cameFrom = cameFromRef.current;
-            // No fallback when it's gone: the next control after the toast is near the top of the page.
-            pendingFocusRef.current = cameFrom?.isConnected ? [cameFrom] : null;
+            if (cameFrom?.isConnected) {
+                pendingFocusRef.current = [cameFrom];
+            } else {
+                // A banner sits above the page, so the next control is the page content.
+                // No fallback for a toast: the next control after it is near the top of the page.
+                pendingFocusRef.current = isToastMessage ? null : getFocusCandidatesAfterClose(alertRef.current);
+            }
         }
         dispatch(setIsActive(false));
         setIsAlertVisible(false);
-    }, [dispatch]);
+    }, [dispatch, isToastMessage]);
 
     useEffect(() => {
         if (!isToastMessage) return undefined;

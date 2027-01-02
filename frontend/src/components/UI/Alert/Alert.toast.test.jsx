@@ -286,6 +286,18 @@ describe("Alert as a banner (not a toast)", () => {
         expect(store.getState().alert.isActive).toBe(false);
     });
 
+    it("moves focus to the page content after it when there's no control to go back to", async () => {
+        // Focus arrived from <body> (for example, a screen reader jumping to the button), so there's nowhere to return to.
+        const user = userEvent.setup();
+        const store = setupPage();
+        showBanner(store);
+
+        await user.tab();
+        await user.keyboard("{Enter}");
+
+        expect(screen.getByRole("button", { name: "Add budget line" })).toHaveFocus();
+    });
+
     it("returns focus to the control the user came from after a keyboard close", async () => {
         const user = userEvent.setup();
         const store = setupPage();
