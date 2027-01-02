@@ -19,6 +19,7 @@ import Breadcrumb from "../../UI/Header/Breadcrumb";
 const DefaultLayout = ({ children, breadCrumbName, breadCrumbParent }) => {
     const { isAlertActive } = useAlert();
     const isToastMessage = useSelector((state) => state.alert.isToastMessage);
+    const alertId = useSelector((state) => state.alert.id);
 
     return (
         <div className="bg-ops-shell">
@@ -48,7 +49,8 @@ const DefaultLayout = ({ children, breadCrumbName, breadCrumbParent }) => {
                     />
                 ) : null}
                 <ToastAnnouncer />
-                {isAlertActive && !isToastMessage && <Alert />}
+                {/* Keyed on the alert's id, so a repeat gets a fresh timer and a new live region that is read out again */}
+                {isAlertActive && !isToastMessage && <Alert key={alertId} />}
                 {children}
                 {/* A toast shows at the bottom of the window, so it comes after the page in tab order too */}
                 {isAlertActive && isToastMessage && <Alert />}

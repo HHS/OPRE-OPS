@@ -46,20 +46,42 @@ const Alert = ({ children }) => {
         };
     }, [redirectUrl]);
 
-    // Manage alert visibility and auto-dismiss without affecting navigation
+    // A banner auto-dismisses, but waits while the pointer or keyboard focus is in it.
     // Toasts skip the timer (WCAG 2.2.1, Timing Adjustable).
-    useEffect(() => {
-        if (isToastMessage) return undefined;
-        const timer = setTimeout(() => {
+    const timerRef = useRef(/** @type {ReturnType<typeof setTimeout> | undefined} */ (undefined));
+    const isHoveredRef = useRef(false);
+    const hasFocusRef = useRef(false);
+
+    const stopTimer = useCallback(() => clearTimeout(timerRef.current), []);
+
+    // Always a fresh wait, so the user gets the full time again after leaving the banner.
+    const startTimer = useCallback(() => {
+        clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => {
             dispatch(clearState());
             setIsAlertVisible(false);
         }, waitTime);
+    }, [dispatch]);
 
-        return () => clearTimeout(timer);
-    }, [dispatch, waitTime, isToastMessage]);
+    const isMountedRef = useRef(false);
 
-    const closeToast = useCallback(() => {
-        // Only hand focus back if it was in the toast; focus elsewhere (or already lost) isn't ours to move.
+    // A late blur while the alert is being removed must not start a timer that would clear the next alert.
+    const resumeTimerIfIdle = () => {
+        if (!isMountedRef.current || isToastMessage || isHoveredRef.current || hasFocusRef.current) return;
+        startTimer();
+    };
+
+    useEffect(() => {
+        isMountedRef.current = true;
+        if (!isToastMessage) startTimer();
+        return () => {
+            isMountedRef.current = false;
+            stopTimer();
+        };
+    }, [isToastMessage, startTimer, stopTimer]);
+
+    const closeAlert = useCallback(() => {
+        // Only hand focus back if it was in the alert; focus elsewhere (or already lost) isn't ours to move.
         if (alertRef.current?.contains(document.activeElement)) {
             const cameFrom = cameFromRef.current;
             // No fallback when it's gone: the next control after the toast is near the top of the page.
@@ -75,11 +97,11 @@ const Alert = ({ children }) => {
         const handleKeyDown = (event) => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             if (document.querySelector('[role="dialog"]')) return;
-            closeToast();
+            closeAlert();
         };
         document.addEventListener("keydown", handleKeyDown);
         return () => document.removeEventListener("keydown", handleKeyDown);
-    }, [isToastMessage, closeToast]);
+    }, [isToastMessage, closeAlert]);
 
     useEffect(
         () => () => {
@@ -100,13 +122,10 @@ const Alert = ({ children }) => {
     const handleRole = () => {
         // ToastAnnouncer reads toasts out, so a toast is a named landmark instead of a live region.
         if (isToastMessage) return "region";
-        if (type === "emergency" || type === "error") {
+        if (type === "emergency" || type === "error" || type === "warning") {
             return "alert";
         }
-        if (type === "success") {
-            return "status";
-        }
-        return "";
+        return "status";
     };
 
     return isAlertVisible ? (
@@ -132,10 +151,26 @@ const Alert = ({ children }) => {
                 ref={alertRef}
                 data-cy="alert"
                 data-testid="alert"
+                onMouseEnter={() => {
+                    isHoveredRef.current = true;
+                    stopTimer();
+                }}
+                onMouseLeave={() => {
+                    isHoveredRef.current = false;
+                    resumeTimerIfIdle();
+                }}
                 onFocus={(event) => {
-                    if (isToastMessage && event.relatedTarget instanceof HTMLElement) {
-                        cameFromRef.current = event.relatedTarget;
-                    }
+                    hasFocusRef.current = true;
+                    stopTimer();
+                    const cameFromOutside =
+                        event.relatedTarget instanceof HTMLElement && !alertRef.current?.contains(event.relatedTarget);
+                    if (cameFromOutside) cameFromRef.current = event.relatedTarget;
+                }}
+                onBlur={(event) => {
+                    // Moving between controls inside the alert isn't leaving it.
+                    if (alertRef.current?.contains(/** @type {Node | null} */ (event.relatedTarget))) return;
+                    hasFocusRef.current = false;
+                    resumeTimerIfIdle();
                 }}
                 style={{
                     ...(isToastMessage && {
@@ -165,33 +200,20 @@ const Alert = ({ children }) => {
                         />
                         {children}
                     </div>
-                    {showCloseButton &&
-                        (isToastMessage ? (
-                            <button
-                                type="button"
-                                className="usa-button usa-button--unstyled height-2 width-2 margin-right-1 cursor-pointer"
-                                aria-label="Close notification"
-                                data-cy="close-alert"
-                                onClick={closeToast}
-                            >
-                                <FontAwesomeIcon
-                                    icon={faClose}
-                                    aria-hidden={true}
-                                />
-                            </button>
-                        ) : (
+                    {showCloseButton && (
+                        <button
+                            type="button"
+                            className="usa-button usa-button--unstyled height-2 width-2 margin-right-1 cursor-pointer"
+                            aria-label="Close notification"
+                            data-cy="close-alert"
+                            onClick={closeAlert}
+                        >
                             <FontAwesomeIcon
                                 icon={faClose}
-                                className="height-2 width-2 margin-right-1 cursor-pointer usa-tooltip"
-                                title="close"
-                                data-position="top"
-                                data-cy="close-alert"
-                                onClick={() => {
-                                    dispatch(setIsActive(false));
-                                    setIsAlertVisible(false);
-                                }}
+                                aria-hidden={true}
                             />
-                        ))}
+                        </button>
+                    )}
                 </div>
             </div>
         </>
